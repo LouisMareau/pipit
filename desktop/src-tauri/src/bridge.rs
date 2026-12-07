@@ -15,6 +15,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
+use crate::games::{detect_infinite_fusion, Detected};
 use crate::runs::{Exited, Runs, Started};
 
 /// What a command returns when it refuses. The web side switches on `code`;
@@ -80,7 +81,7 @@ fn canonical(path: &Path) -> io::Result<PathBuf> {
 
 /// A program name is one plain path component: no separators, no stream or
 /// drive colon, no `.`/`..`, nothing Windows would silently trim or reject.
-fn check_file_name(name: &str) -> BridgeResult<()> {
+pub(crate) fn check_file_name(name: &str) -> BridgeResult<()> {
     let bad = |why: &str| Err(BridgeError::new("bad_file_name", format!("{why}: {name:?}")));
     if name.is_empty() || name.len() > 255 {
         return bad("empty or too long");
@@ -364,7 +365,7 @@ pub async fn pick_folder(
     Ok(Some(PickedFolder { folder_id, display_path: path.display().to_string() }))
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckedExecutable {
     executable_id: String,
@@ -388,6 +389,67 @@ pub async fn check_executable(
     }
     let folder_path = registry.folders[&folder_id].path.display().to_string();
     Ok(CheckedExecutable { executable_id, folder_id, file_name, folder_path })
+}
+
+/// Registers a detected game: its own folder (not the one the user picked,
+/// which may only contain it) and its program. Returns what `check_executable`
+/// returns and whether the registry changed.
+fn register_game(
+    registry: &mut Registry,
+    detected: &Detected,
+) -> BridgeResult<(CheckedExecutable, bool)> {
+    let (folder_id, folder_changed) = registry.add_folder(detected.game_folder.clone())?;
+    let added = registry.add_executable(&folder_id, &detected.exe_name);
+    let (executable_id, exe_changed) = match added {
+        Ok(ids) => ids,
+        Err(e) => {
+            // Do not leave a folder behind that no entry will ever use.
+            if folder_changed {
+                registry.folders.remove(&folder_id);
+            }
+            return Err(e);
+        }
+    };
+    let folder_path = registry.folders[&folder_id].path.display().to_string();
+    let checked = CheckedExecutable {
+        executable_id,
+        folder_id,
+        file_name: detected.exe_name.clone(),
+        folder_path,
+    };
+    Ok((checked, folder_changed || exe_changed))
+}
+
+/// Opens the folder picker for Pokémon Infinite Fusion 2, finds the game in
+/// what was picked (or one folder down) and registers its own program, never
+/// a launcher. `None` when the user cancels; a wrong folder is refused with
+/// `not_the_game`, `game_no_program` or `game_ambiguous`, whose `message` is
+/// the sentence to show.
+#[tauri::command]
+pub async fn pick_infinite_fusion(
+    window: WebviewWindow,
+    bridge: State<'_, Bridge>,
+) -> BridgeResult<Option<CheckedExecutable>> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Choose the Pokémon Infinite Fusion 2 folder")
+        .set_parent(&window)
+        .pick_folder()
+        .await;
+    let Some(handle) = picked else { return Ok(None) };
+    let root = handle.path().to_path_buf();
+    if root.to_str().is_none() {
+        return Err(BridgeError::new(
+            "folder_unreadable",
+            "the folder's name is not valid Unicode",
+        ));
+    }
+    let detected = detect_infinite_fusion(&root)?;
+    let mut registry = bridge.registry.lock().unwrap();
+    let (checked, changed) = register_game(&mut registry, &detected)?;
+    if changed {
+        bridge.save(&registry);
+    }
+    Ok(Some(checked))
 }
 
 #[derive(Serialize)]
@@ -671,6 +733,43 @@ mod tests {
         registry.forget(&folder_id).unwrap();
         assert!(registry.folders.is_empty() && registry.executables.is_empty());
         assert_eq!(registry.forget(&folder_id).unwrap_err().code, "unknown_id");
+    }
+
+    /// A detected game registers its own folder (not the picked one) and its
+    /// program, which then launches from that folder; a second pick finds the
+    /// same ids.
+    #[test]
+    fn a_detected_game_registers_its_inner_folder_and_program() {
+        let dir = scratch();
+        let inner = dir.join("InfiniteFusion2");
+        fs::create_dir_all(&inner).unwrap();
+        program(&inner, GAME);
+        let detected = Detected { game_folder: inner.clone(), exe_name: GAME.to_owned() };
+        let mut registry = Registry::default();
+
+        let (checked, changed) = register_game(&mut registry, &detected).unwrap();
+        assert!(changed);
+        assert_eq!(checked.file_name, GAME);
+        assert_eq!(checked.folder_path, inner.display().to_string());
+        assert_eq!(registry.folders.len(), 1);
+        assert_eq!(registry.folders[&checked.folder_id].canonical, canonical(&inner).unwrap());
+        let (_, cwd) = registry.verify_executable(&checked.executable_id).unwrap();
+        assert_eq!(cwd, inner);
+
+        let (again, changed) = register_game(&mut registry, &detected).unwrap();
+        assert!(!changed);
+        assert_eq!(
+            (again.executable_id, again.folder_id),
+            (checked.executable_id, checked.folder_id)
+        );
+
+        // A program that vanished between detection and registration leaves
+        // no stray folder behind.
+        let other = dir.join("Other");
+        fs::create_dir_all(&other).unwrap();
+        let gone = Detected { game_folder: other, exe_name: GAME.to_owned() };
+        assert_eq!(register_game(&mut registry, &gone).unwrap_err().code, "not_found");
+        assert_eq!(registry.folders.len(), 1);
     }
 
     #[test]

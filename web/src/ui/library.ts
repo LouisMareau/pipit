@@ -3,12 +3,12 @@
 // (which drives the ROM panels and refresh()) and pinned to the strip's right end.
 
 import { programRuns } from "../features/programs";
-import { forget, isDesktop } from "../platform/desktop";
+import { forget, isDesktop, pickInfiniteFusion } from "../platform/desktop";
 import * as storage from "../platform/storage";
-import type { ProgramEntry, RomEntry, System } from "../types";
+import { INFINITE_FUSION_NAME, type ProgramEntry, type RomEntry, type System } from "../types";
 import { icon } from "./icons";
 import { ProgramDialog } from "./program-dialog";
-import { ProgramList, type Ask } from "./program-list";
+import { gameFailureText, ProgramList, type Ask } from "./program-list";
 
 /** One line of the keyboard summary: an action and the key(s) bound to it. */
 export interface KeyHelpRow {
@@ -38,9 +38,14 @@ function otherPanel(): string {
           <button type="button" class="btn btn-primary" data-action="add-program" aria-describedby="add-program-hint">Add a program…</button>
           <span class="muted small" id="add-program-hint">A program installed on this computer, started from its folder.</span>
         </div>
+        <div class="add-row">
+          <button type="button" class="btn" data-action="add-infinite-fusion" aria-describedby="add-infinite-fusion-hint">Add Pokémon Infinite Fusion 2…</button>
+          <span class="muted small" id="add-infinite-fusion-hint">Pick the folder you installed it in. Pipit finds the game and starts it without its launcher.</span>
+        </div>
         <ul class="rom-list app-list" data-list="other">
           <li class="muted empty">Nothing added yet.</li>
-        </ul>`;
+        </ul>
+        <p class="program-error" role="alert" data-error="add-game"></p>`;
 }
 
 /** A tab button, tied to its panel for screen readers. Only the selected tab is in the Tab order. */
@@ -112,6 +117,7 @@ export class Library {
       this.programDialog = new ProgramDialog();
       this.element.append(this.programDialog.element);
       this.element.querySelector('[data-action="add-program"]')!.addEventListener("click", () => void this.editProgram());
+      this.element.querySelector('[data-action="add-infinite-fusion"]')!.addEventListener("click", () => void this.addInfiniteFusion());
       const list = this.element.querySelector<HTMLUListElement>('.rom-list[data-list="other"]')!;
       this.programList = new ProgramList(list, (...question) => this.ask(...question));
       this.programList.onEdit = (entry) => void this.editProgram(entry);
@@ -277,6 +283,47 @@ export class Library {
     await this.refreshPrograms();
     // The edit button that opened the dialog was redrawn: focus its new self.
     if (entry) this.element.querySelector<HTMLElement>(`[data-program="${saved.id}"] [data-action="edit-program"]`)?.focus();
+  }
+
+  /**
+   * Adds Pokémon Infinite Fusion 2: the shell opens the folder picker, finds
+   * the game in the picked folder or one folder down and makes its own program
+   * launchable (never a launcher). A wrong folder is told under the list and
+   * the focus stays on the action; the same game twice is not added again.
+   */
+  async addInfiniteFusion() {
+    const button = this.element.querySelector<HTMLButtonElement>('[data-action="add-infinite-fusion"]')!;
+    const error = this.element.querySelector<HTMLElement>('[data-error="add-game"]')!;
+    if (button.getAttribute("aria-disabled") === "true") return;
+    button.setAttribute("aria-disabled", "true");
+    error.textContent = "";
+    const found = await pickInfiniteFusion();
+    button.setAttribute("aria-disabled", "false");
+    if (!found.ok) {
+      error.textContent = gameFailureText(found.code, found.message);
+      return;
+    }
+    if (!found.value) return; // cancelled
+    const checked = found.value;
+    const existing = (await storage.listPrograms()).find((e) => e.executableId === checked.executableId);
+    if (existing) {
+      error.textContent = `That game is already in the list, as "${existing.name}".`;
+      return;
+    }
+    const entry: ProgramEntry = {
+      id: crypto.randomUUID(),
+      kind: "infinite-fusion-2",
+      name: INFINITE_FUSION_NAME,
+      folderId: checked.folderId,
+      folderPath: checked.folderPath,
+      fileName: checked.fileName,
+      executableId: checked.executableId,
+      args: "",
+      addedAt: Date.now(),
+    };
+    await storage.putProgram(entry);
+    await this.refreshPrograms();
+    this.element.querySelector<HTMLElement>(`[data-program="${entry.id}"] [data-action="run"]`)?.focus();
   }
 
   private item(entry: RomEntry): HTMLLIElement {

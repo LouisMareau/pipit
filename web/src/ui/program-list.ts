@@ -5,10 +5,17 @@
 
 import { exitText, programRuns, programStatus, statusFromCode, type ProgramStatus } from "../features/programs";
 import * as desktop from "../platform/desktop";
-import type { BridgeCode } from "../platform/desktop";
+import type { BridgeCode, CheckedExecutable } from "../platform/desktop";
 import * as storage from "../platform/storage";
-import type { ProgramEntry } from "../types";
+import { programKind, type ProgramEntry } from "../types";
 import { explain } from "./program-dialog";
+
+/** Why Pokémon Infinite Fusion 2 could not be added or found again, in words. */
+export function gameFailureText(code: BridgeCode, message?: string): string {
+  if (code === "folder_too_broad") return "Choose the game's folder, not a whole drive.";
+  if (code === "unsupported_type") return "Pipit can start this game only on Windows; elsewhere it needs Wine, which Pipit does not set up.";
+  return explain(code, "", message);
+}
 
 /** A yes/no question; the app's ConfirmDialog answers it. */
 export type Ask = (title: string, text: string, labels: { confirm: string; cancel: string }) => Promise<boolean>;
@@ -204,17 +211,28 @@ export class ProgramList {
       if (error) this.errors.set(entry.id, error);
       this.update();
     };
-    const picked = await desktop.pickFolder();
-    if (!picked.ok) return done(explain(picked.code, entry.fileName));
-    if (!picked.value) return done(); // cancelled: nothing changes
-    const checked = await desktop.checkExecutable(picked.value.folderId, entry.fileName);
-    if (!checked.ok) return done(explain(checked.code, entry.fileName));
+    let checked: CheckedExecutable;
+    if (programKind(entry) === "infinite-fusion-2") {
+      // The game is looked for again, so a renamed program is found too.
+      const found = await desktop.pickInfiniteFusion();
+      if (!found.ok) return done(gameFailureText(found.code, found.message));
+      if (!found.value) return done(); // cancelled: nothing changes
+      checked = found.value;
+    } else {
+      const picked = await desktop.pickFolder();
+      if (!picked.ok) return done(explain(picked.code, entry.fileName));
+      if (!picked.value) return done(); // cancelled: nothing changes
+      const result = await desktop.checkExecutable(picked.value.folderId, entry.fileName);
+      if (!result.ok) return done(explain(result.code, entry.fileName));
+      checked = result.value;
+    }
 
     const updated: ProgramEntry = {
       ...entry,
-      folderId: checked.value.folderId,
-      folderPath: checked.value.folderPath,
-      executableId: checked.value.executableId,
+      folderId: checked.folderId,
+      folderPath: checked.folderPath,
+      fileName: checked.fileName,
+      executableId: checked.executableId,
     };
     await storage.putProgram(updated);
     const others = this.entries.filter((e) => e.id !== entry.id);

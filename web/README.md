@@ -48,7 +48,7 @@ In the desktop app the Other panel is a saved launcher. **Add a program…** ope
 |-------|---------|
 | `id` | Pipit's own id for the entry. It never changes, even when the folder is picked again. |
 | `name` | The label the user chose, 1 to 60 characters. |
-| `kind` | What sort of program it is. Only `"generic"` exists today. |
+| `kind` | What sort of program it is. `"generic"` for a program the user adds by file name, and `"infinite-fusion-2"` for the game added with **Add Pokémon Infinite Fusion 2…** (see [the desktop README](../desktop/README.md#pokémon-infinite-fusion-2)). |
 | `folderId`, `executableId` | The desktop shell's ids for the picked folder and the program. The page never holds a path it can launch; see [the launch bridge](../desktop/README.md#the-launch-bridge). |
 | `folderPath` | The folder as it was picked. A label for the card and for messages; it is never sent to the shell. |
 | `fileName` | The program inside that folder. |
@@ -63,7 +63,7 @@ In the desktop app the Other panel is a saved launcher. **Add a program…** ope
 
 **A moved or deleted folder.** When the panel opens, and whenever the window gets focus again, each card is checked against the shell's list. If the folder or the file has gone, the card says which path is missing and offers **Pick the folder again…**. The entry keeps its name and arguments.
 
-**The `kind` field.** It is stored as plain text and read through `programKind()`, which treats any value this build does not know as `"generic"`, so an older build still shows an entry made by a newer one. A program-specific kind, such as an emulator with its own detection and artwork, is meant to plug in like this, none of it built yet: add its name to `ProgramKind` and `PROGRAM_KINDS` in `types.ts`, and put its detection and artwork in a small module in `features/` that is looked up by kind. Cards, storage and the run table (`programRuns`) need no change, and no data needs migrating.
+**The `kind` field.** It is stored as plain text and read through `programKind()`, which treats any value this build does not know as `"generic"`, so an older build still shows an entry made by a newer one. A program-specific kind, such as an emulator with its own detection and artwork, is meant to plug in like this (`"infinite-fusion-2"` is the first, with its detection in the shell; artwork is not built yet): add its name to `ProgramKind` and `PROGRAM_KINDS` in `types.ts`, and put its detection and artwork in a small module in `features/` that is looked up by kind. Cards, storage and the run table (`programRuns`) need no change, and no data needs migrating.
 
 ## How it fits together
 

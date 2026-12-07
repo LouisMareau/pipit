@@ -6,15 +6,25 @@
 // yet, so the file name is typed and checked on save.
 
 import { checkExecutable, pickFolder, type BridgeCode, type PickedFolder } from "../platform/desktop";
-import type { ProgramEntry } from "../types";
+import { programKind, type ProgramEntry } from "../types";
 import { icon } from "./icons";
 
 /** The longest name a card shows. */
 const NAME_MAX = 60;
 
-/** A bridge refusal in plain words; `fileName` is the program the user typed. The cards' re-pick uses it too. */
-export function explain(code: BridgeCode, fileName: string): string {
+/**
+ * A bridge refusal in plain words; `fileName` is the program the user typed,
+ * `message` the shell's own text (which names the folders for `game_ambiguous`).
+ * The cards' re-pick and the Infinite Fusion add use it too.
+ */
+export function explain(code: BridgeCode, fileName: string, message?: string): string {
   switch (code) {
+    case "not_the_game":
+      return "That folder does not look like Pokémon Infinite Fusion 2. Pick the folder that holds the game's Game.ini, its Data folder and its .exe (usually named InfiniteFusion2), or the folder that contains it.";
+    case "game_no_program":
+      return "This looks like Pokémon Infinite Fusion 2, but its game program (InfiniteFusion2.exe or Game.exe) is not in the folder. Pipit does not start launchers.";
+    case "game_ambiguous":
+      return message ?? "More than one Pokémon Infinite Fusion 2 was found in that folder. Pick the one you want to play.";
     case "folder_too_broad":
       return "Choose the program's own folder, not a whole drive.";
     case "folder_unreadable":
@@ -121,6 +131,14 @@ export class ProgramDialog {
     this.editing = entry ?? null;
     this.folder = entry ? { folderId: entry.folderId, displayPath: entry.folderPath } : null;
     this.nameTouched = !!entry;
+    // A game Pipit found by itself keeps the folder and program it found: the
+    // card's re-pick runs the detection again instead.
+    const found = !!entry && programKind(entry) !== "generic";
+    this.element.querySelector<HTMLButtonElement>("[data-action=pick]")!.classList.toggle("hidden", found);
+    this.input("file").readOnly = found;
+    this.element.querySelector("#program-file-hint")!.textContent = found
+      ? "Found by Pipit in the game's folder."
+      : "The program's file name in that folder, such as Game.exe.";
     this.input("file").value = entry?.fileName ?? "";
     this.input("name").value = entry?.name ?? "";
     this.input("args").value = entry?.args ?? "";

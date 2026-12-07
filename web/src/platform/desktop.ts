@@ -32,7 +32,11 @@ export type BridgeCode =
   | "bad_args"
   | "spawn_failed"
   | "unknown_run"
-  | "stop_failed";
+  | "stop_failed"
+  // Pokémon Infinite Fusion 2's folder: its `message` is the sentence to show.
+  | "not_the_game"
+  | "game_no_program"
+  | "game_ambiguous";
 
 export type BridgeResult<T> =
   | { ok: true; value: T }
@@ -116,6 +120,13 @@ export const pickFolder = () => call<PickedFolder | null>("pick_folder");
 export const checkExecutable = (folderId: string, fileName: string) =>
   call<CheckedExecutable>("check_executable", { folderId, fileName });
 
+/**
+ * Opens the folder picker for Pokémon Infinite Fusion 2; the shell finds the
+ * game in the picked folder or one folder down and makes its own program (never
+ * a launcher) launchable, in the game's folder. `null` when the user cancels.
+ */
+export const pickInfiniteFusion = () => call<CheckedExecutable | null>("pick_infinite_fusion");
+
 /** Every folder and program the user added, each re-checked on disk. */
 export const listRegistry = () => call<RegistryListing>("list_registry");
 
@@ -140,6 +151,6 @@ export const onExited = (handler: (exit: RunExit) => void) => on("desktop://exit
 
 /** `window.pipitDesktop` in dev builds: the bridge from the dev console, e.g. `await pipitDesktop.pickFolder()`. */
 export function exposeForDevConsole() {
-  const bridge = { isDesktop, pickFolder, checkExecutable, listRegistry, forget, launch, stop, listRuns, onStarted, onExited };
+  const bridge = { isDesktop, pickFolder, checkExecutable, pickInfiniteFusion, listRegistry, forget, launch, stop, listRuns, onStarted, onExited };
   (window as unknown as { pipitDesktop: typeof bridge }).pipitDesktop = bridge;
 }

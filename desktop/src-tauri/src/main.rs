@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod games;
 mod runs;
 
 fn main() {
@@ -18,6 +19,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             bridge::pick_folder,
             bridge::check_executable,
+            bridge::pick_infinite_fusion,
             bridge::list_registry,
             bridge::forget,
             bridge::launch,

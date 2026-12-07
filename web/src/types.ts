@@ -168,12 +168,16 @@ export interface RomEntry {
 }
 
 /**
- * What sort of program an entry of the Other tab is. Only "generic" for now; a
- * later kind brings its own detection and artwork. Read with `programKind()`,
+ * What sort of program an entry of the Other tab is: "generic" (a folder and a
+ * file the user named) or a game the shell finds in a folder by itself
+ * ("infinite-fusion-2", Pokémon Infinite Fusion 2). Read with `programKind()`,
  * so a kind this build does not know still shows as a generic entry.
  */
-export type ProgramKind = "generic";
-export const PROGRAM_KINDS: ProgramKind[] = ["generic"];
+export type ProgramKind = "generic" | "infinite-fusion-2";
+export const PROGRAM_KINDS: ProgramKind[] = ["generic", "infinite-fusion-2"];
+
+/** The name a new Pokémon Infinite Fusion 2 entry gets; the user may rename it. */
+export const INFINITE_FUSION_NAME = "Pokémon Infinite Fusion 2";
 
 /**
  * A program the Other tab launches through the desktop shell. The page never

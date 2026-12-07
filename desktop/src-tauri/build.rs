@@ -2,8 +2,16 @@
 // permission for each and refuse any call a capability does not grant
 // (`capabilities/main.json`). Without the list every command is open to every
 // page in every window.
-const COMMANDS: &[&str] =
-    &["pick_folder", "check_executable", "list_registry", "forget", "launch", "stop", "list_runs"];
+const COMMANDS: &[&str] = &[
+    "pick_folder",
+    "check_executable",
+    "pick_infinite_fusion",
+    "list_registry",
+    "forget",
+    "launch",
+    "stop",
+    "list_runs",
+];
 
 fn main() {
     tauri_build::try_build(

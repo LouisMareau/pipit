@@ -36,6 +36,7 @@ The Rust side is `src-tauri/src/bridge.rs` (folders, programs, the saved list) a
 |---------|--------------|
 | `pick_folder` | Opens the system folder dialog and remembers the folder. Returns an id and the path to show, or nothing if the user cancels. Drive roots are refused. |
 | `check_executable(folderId, fileName)` | Checks that the file is in that folder and remembers it as a program that can be launched. On Windows only `.exe` is accepted. |
+| `pick_infinite_fusion` | Opens the folder dialog, looks for Pokémon Infinite Fusion 2 in what was picked (see [below](#pokémon-infinite-fusion-2)) and remembers the game's own folder and program. Returns the same answer as `check_executable`, or nothing if the user cancels. |
 | `list_registry`, `forget(id)` | Show what is remembered; forget a folder (with its programs) or one program. |
 | `launch(executableId, args?)` | Starts a remembered program with its folder as the working directory. Returns a run id and the process id. |
 | `stop(runId)` | Ends a running program and the processes it started. |
@@ -49,7 +50,7 @@ The page never sends a path or a command line. The shell keeps the folders the u
 
 ### Capabilities
 
-`src-tauri/build.rs` lists the seven commands, so Tauri gives each one a permission and refuses any call that is not granted. `src-tauri/capabilities/main.json` grants those seven plus listening to events, for the window `main` only. It has no `remote` entry, so a page from another origin gets nothing.
+`src-tauri/build.rs` lists the eight commands, so Tauri gives each one a permission and refuses any call that is not granted. `src-tauri/capabilities/main.json` grants those eight plus listening to events, for the window `main` only. It has no `remote` entry, so a page from another origin gets nothing.
 
 ### What the web app keeps
 
@@ -60,6 +61,26 @@ The shell remembers only folders and programs, under ids. What the user sees in 
 - **A restart forgets what is running.** The run table is in memory, so after Pipit is closed and opened again a program started earlier shows as idle in the card.
 - **Entries belong to one origin.** The dev window (`npm run dev`) and the installed app serve the page from different origins, so each has its own list, while `registry.json` is shared.
 - **The shell cannot list a folder's files yet.** The add dialog asks for the program's file name and checks it with `check_executable`.
+
+### Pokémon Infinite Fusion 2
+
+The Other tab has a second add button, **Add Pokémon Infinite Fusion 2…**, for the fan game of that name. You do not type a file name: Pipit finds the game itself.
+
+**How to add it.** Click the button and pick the folder where you keep the game. Pipit adds a card named "Pokémon Infinite Fusion 2" (you can rename it with Edit). Launch starts the game, the card shows Running while it is open, and it goes back to idle when you close the game or press Stop.
+
+**Which folder.** The folder that holds the game's `Game.ini`, its `Data` folder and its `.exe` (usually called `InfiniteFusion2`), or the folder that contains it. Pipit looks in the picked folder and in its direct subfolders, and no deeper. If the game is found one level down, that inner folder is the one Pipit remembers. A folder that is not the game gets this message, and nothing is added:
+
+> That folder does not look like Pokémon Infinite Fusion 2. Pick the folder that holds the game's Game.ini, its Data folder and its .exe (usually named InfiniteFusion2), or the folder that contains it.
+
+The first Pokémon Infinite Fusion (the Kanto game, whose title is plain `infinitefusion`) is refused with the same message, because it is another game and this entry is named and checked for the Hoenn one. A parent folder that holds both games finds only Infinite Fusion 2. A game folder with no usable program gets its own message, and a folder with two games in it names both so you can pick one. The same game added twice is refused ("already in the list"). Detection is `detect_infinite_fusion` in `src-tauri/src/games.rs`; it reads `Game.ini` (its `Scripts=` line and a `Title=` that, with spaces, dashes and underscores removed, contains "infinitefusionhoenn"; the copy seen has `infinitefusion-hoenn`) and checks that `Data\Scripts.rxdata` exists. Its tests build fixture folders at test time, so no game file is in the repository.
+
+**What Pipit starts.** The game's own program: `InfiniteFusion2.exe`, else `Game.exe`, else the only other plain `.exe`. The `-performance` variant is used only if nothing else is there. It is started with no arguments and the game folder as working directory, through the same bridge and the same rules as any program: by id, never through a shell. Launchers and installers (names with `launcher`, `unins`, `setup`, `updater`, `crash` or `redist`) are never started. Windows only: elsewhere the game would need Wine, which Pipit does not set up.
+
+**The launcher finding.** This copy has no launcher: it is a plain game folder (a clone of the public `infinitefusion-hoenn-public` repository), and its `.exe` starts the game directly. So no workaround is needed. If another copy ships a launcher beside the game, Pipit still starts only the game's program and never the launcher. A copy where the game program sits inside the launcher's own files is not handled: Pipit says the program was not found, and you can add that program with the generic **Add a program…**. That case has not been seen or tested. The research is in the vault note *Pokémon Infinite Fusion 2 install and start*.
+
+**Saves.** The game keeps its saves and settings in your user data folder (`%APPDATA%` on Windows), not in the game folder. Pipit does not read, move or back them up. *Which subfolder the game uses was not confirmed.*
+
+**Pipit bundles and downloads nothing of the game.** It reads two things in the folder you pick (`Game.ini` and the presence of `Data\Scripts.rxdata`) and lists folders; it copies nothing and writes nothing into the game folder. Any sprites or data the game fetches while it runs are the game's own doing. You install the game yourself. See [docs/legal.md](../docs/legal.md).
 
 ### Why no shell or file plugin
 

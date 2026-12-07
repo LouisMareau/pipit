@@ -1743,6 +1743,11 @@ body[data-chrome="drawer"] .toast {
   white-space: nowrap;
 }
 
+/* The generic add and the game's add read as one group. */
+#panel-other .add-row:has(+ .add-row) {
+  margin-bottom: 10px;
+}
+
 .program-dialog .row > span:first-child {
   flex: 0 0 110px;
 }
