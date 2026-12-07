@@ -121,19 +121,28 @@ select {
   margin: 0 0 20px;
 }
 
-/* One tab per system. Tabs for systems without a core yet stay hidden. */
+/* One tab per system, then Other. On a narrow screen the strip scrolls sideways
+   rather than wrapping. The baseline is an inset shadow, not a border, so the
+   active tab's underline covers it without spilling out of the scroll box
+   (which would add a vertical scroll). */
 .tabs {
   display: flex;
   gap: 4px;
   margin-bottom: 20px;
-  border-bottom: 1px solid var(--surface-2);
+  box-shadow: inset 0 -1px 0 var(--surface-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tab {
   appearance: none;
+  flex: none;
   border: 0;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
   padding: 8px 16px;
   background: none;
   color: var(--muted);
@@ -151,12 +160,29 @@ select {
   border-bottom-color: var(--accent);
 }
 
+/* Not a console: pushed to the right end, the console tabs stay grouped on the left.
+   Sticky so it stays in view when the strip scrolls on a narrow screen. */
+.tab-other {
+  margin-left: auto;
+  position: sticky;
+  right: 0;
+  background: var(--bg);
+  background-clip: padding-box; /* the strip's baseline shows under its border */
+}
+
 .add-row {
   position: relative; /* anchors the (i) popover to the whole row */
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 20px;
+}
+
+/* Shown but inactive (the Other panel's add button until the desktop app can launch programs). */
+.btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: none;
 }
 
 .add-rom {

@@ -32,6 +32,12 @@ crate in `Cargo.lock`:
 cargo install wasm-bindgen-cli --version <version>
 ```
 
+## The library's tabs
+
+The startup page (`ui/library.ts`) has one tab per console, then an **Other** tab pinned to the right end of the strip. Each console tab comes from the `SYSTEMS` list and holds an Add ROM row and its list of games; `refresh()` only walks that list. **Other** is not a console, so it is written by hand after the console tabs and is not in `SYSTEMS`. It has its own panel (`data-panel="other"`, built by `otherPanel()`) that will hold external programs and emulators, with an empty list ("Nothing added yet") for now. Every tab, Other included, goes through `showTab()`. The library opens on GBA every time; no tab, Other included, is remembered.
+
+Launching a program needs the desktop app. In a browser or on a phone the Other panel says so. In the desktop app it shows the empty list and an **Add a program** button that stays inactive ("Coming soon") until the launch bridge between the web app and the desktop shell is built. The panel tells the two apart with `isDesktop()` from `platform/desktop.ts`, which checks for Tauri's `__TAURI_INTERNALS__` marker on `window`. `main.ts` uses the same helper to skip the service worker inside the desktop app.
+
 ## How it fits together
 
 - The emulator core runs in a Web Worker (`platform/worker.ts`). It paces itself to

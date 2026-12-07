@@ -1,5 +1,8 @@
-// The ROM library: the games stored on this device, one tab per console.
+// The ROM library: the games stored on this device, one tab per console, and an
+// "Other" tab for programs that are not consoles. Other is kept out of SYSTEMS
+// (which drives the ROM panels and refresh()) and pinned to the strip's right end.
 
+import { isDesktop } from "../platform/desktop";
 import * as storage from "../platform/storage";
 import type { RomEntry, System } from "../types";
 import { icon } from "./icons";
@@ -18,6 +21,31 @@ const SYSTEMS: { id: System; name: string; accept: string; files: string }[] = [
   { id: "nds", name: "DS", accept: ".nds,application/octet-stream", files: ".nds" },
 ];
 
+/**
+ * The Other panel: programs that are not consoles. Only the desktop app can
+ * start them, so a browser or a phone gets a plain note instead. The add button
+ * stays inactive until the desktop app can pick and launch programs; it keeps
+ * aria-disabled rather than disabled so it stays focusable and its hint is read out.
+ */
+function otherPanel(): string {
+  if (!isDesktop()) {
+    return `<p class="muted empty">Starting other programs from Pipit needs the desktop app.</p>`;
+  }
+  return `
+        <div class="add-row">
+          <button type="button" class="btn btn-primary" data-action="add-program" aria-disabled="true" aria-describedby="add-program-hint">Add a program</button>
+          <span class="muted small" id="add-program-hint">Coming soon.</span>
+        </div>
+        <ul class="rom-list app-list" data-list="other">
+          <li class="muted empty">Nothing added yet.</li>
+        </ul>`;
+}
+
+/** A tab button, tied to its panel for screen readers. Only the selected tab is in the Tab order. */
+function tabButton(id: string, name: string, selected: boolean, extraClass = ""): string {
+  return `<button class="tab${extraClass}${selected ? " active" : ""}" role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" data-tab="${id}">${name}</button>`;
+}
+
 /** How long a game is held before it is sent. */
 const HOLD_MS = 600;
 
@@ -34,7 +62,7 @@ export class Library {
     this.element.className = "library";
     const panels = SYSTEMS.map(
       (s) => `
-      <section class="tab-panel${s.id === "gba" ? "" : " hidden"}" role="tabpanel" data-panel="${s.id}">
+      <section class="tab-panel${s.id === "gba" ? "" : " hidden"}" role="tabpanel" id="panel-${s.id}" aria-labelledby="tab-${s.id}" data-panel="${s.id}">
         <div class="add-row">
           <label class="add-rom">
             <input type="file" accept="${s.accept}" multiple hidden />
@@ -56,10 +84,12 @@ export class Library {
         <p class="muted">Your games stay on this device. Nothing is uploaded.</p>
         <p class="library-transfer"><button class="btn" data-action="receive">Receive from another device…</button><span class="muted small">Hold a game to send it to another device.</span></p>
       </header>
-      <nav class="tabs" role="tablist" aria-label="Systems">
-        ${SYSTEMS.map((s) => `<button class="tab${s.id === "gba" ? " active" : ""}" role="tab" aria-selected="${s.id === "gba"}" data-tab="${s.id}">${s.name}</button>`).join("")}
+      <nav class="tabs" role="tablist" aria-label="Library">
+        ${SYSTEMS.map((s) => tabButton(s.id, s.name, s.id === "gba")).join("")}
+        ${tabButton("other", "Other", false, " tab-other")}
       </nav>
       ${panels.join("")}
+      <section class="tab-panel hidden" role="tabpanel" id="panel-other" aria-labelledby="tab-other" data-panel="other">${otherPanel()}</section>
       <aside class="alert keys-help">
         <span class="alert-icon">${icon("info", 20)}</span>
         <div class="alert-body">
@@ -78,9 +108,46 @@ export class Library {
       });
     }
 
-    for (const tab of this.element.querySelectorAll<HTMLButtonElement>(".tab")) {
+    const tabs = Array.from(this.element.querySelectorAll<HTMLButtonElement>(".tab"));
+    for (const tab of tabs) {
       tab.addEventListener("click", () => this.showTab(tab.dataset["tab"]!));
     }
+    const strip = this.element.querySelector<HTMLElement>(".tabs")!;
+    const other = strip.querySelector<HTMLElement>(".tab-other")!;
+    // A focused tab must not sit under the sticky Other tab (or off the left
+    // edge) when the strip scrolls; the browser's own scroll-into-view ignores
+    // sticky overlays. The margin keeps the focus ring in view too.
+    const reveal = (tab: HTMLElement) => {
+      if (tab === other) return;
+      const margin = 4;
+      const r = tab.getBoundingClientRect();
+      const end = other.getBoundingClientRect().left - margin;
+      const start = strip.getBoundingClientRect().left + margin;
+      if (r.right > end) strip.scrollLeft += r.right - end;
+      else if (r.left < start) strip.scrollLeft -= start - r.left;
+    };
+    strip.addEventListener("focusin", (e) => reveal(e.target as HTMLElement));
+
+    // The ARIA tabs pattern: arrows move between tabs (wrapping), Home and End
+    // jump to the ends, and the tab reached is selected at once.
+    strip.addEventListener("keydown", (e) => {
+      const key = (e as KeyboardEvent).key;
+      const at = tabs.indexOf(document.activeElement as HTMLButtonElement);
+      if (at < 0) return;
+      const n = tabs.length;
+      const to =
+        key === "ArrowRight" ? (at + 1) % n
+        : key === "ArrowLeft" ? (at + n - 1) % n
+        : key === "Home" ? 0
+        : key === "End" ? n - 1
+        : -1;
+      if (to < 0) return;
+      e.preventDefault();
+      const tab = tabs[to]!;
+      this.showTab(tab.dataset["tab"]!);
+      tab.focus();
+      reveal(tab); // after focus(), whose own scrolling may have moved the strip
+    });
 
     // The (i) popovers: a tap toggles one; a tap anywhere else or Escape closes them.
     // (With a mouse, hovering shows them too; see the CSS.)
@@ -107,6 +174,7 @@ export class Library {
       const on = tab.dataset["tab"] === id;
       tab.classList.toggle("active", on);
       tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
     }
     for (const panel of this.element.querySelectorAll<HTMLElement>(".tab-panel")) {
       panel.classList.toggle("hidden", panel.dataset["panel"] !== id);

@@ -67,6 +67,8 @@ Checked items are done and covered by tests.
 ## Desktop
 
 - [x] Tauri shell (`desktop/`, installers via `npm run build`)
+- [x] An Other tab on the startup page, pinned right, for programs and emulators that are not consoles (`web/src/ui/library.ts`); its panel is empty, and in a browser it says launching programs needs the desktop app
+- [ ] Launching programs from the Other tab (desktop app only; the Add a program button stays inactive until the launch bridge lands)
 - [ ] Native file associations (.gba double-click)
 - [ ] Code-signed releases
 
