@@ -51,6 +51,16 @@ The page never sends a path or a command line. The shell keeps the folders the u
 
 `src-tauri/build.rs` lists the seven commands, so Tauri gives each one a permission and refuses any call that is not granted. `src-tauri/capabilities/main.json` grants those seven plus listening to events, for the window `main` only. It has no `remote` entry, so a page from another origin gets nothing.
 
+### What the web app keeps
+
+The shell remembers only folders and programs, under ids. What the user sees in the Other tab (the name, the arguments, the kind of program) is a saved entry that the web app keeps in its own IndexedDB, in the `programs` store next to the ROM library, and that points at the shell's ids. [web/README.md](../web/README.md#saved-programs-the-other-tab) describes the entry and its fields.
+
+- **Removing an entry never touches files.** The web app deletes its row and asks the shell to `forget` the program, and the folder when no other entry uses it. `forget` edits `registry.json` only.
+- **Ids survive a restart.** The shell re-checks `registry.json` when it starts and drops what is gone, so an entry works again after a restart as long as its file is still in its folder. When it is not, the card offers to pick the folder again, which gives the entry new ids and keeps its name and arguments.
+- **A restart forgets what is running.** The run table is in memory, so after Pipit is closed and opened again a program started earlier shows as idle in the card.
+- **Entries belong to one origin.** The dev window (`npm run dev`) and the installed app serve the page from different origins, so each has its own list, while `registry.json` is shared.
+- **The shell cannot list a folder's files yet.** The add dialog asks for the program's file name and checks it with `check_executable`.
+
 ### Why no shell or file plugin
 
 Those plugins let a page run commands or read and write files, limited only by a rule list. Here the page should not name a program or a path at all. Our own commands, which take ids, are the narrowest thing that does the job. The folder dialog is called from Rust (`rfd`), so the page cannot ask for any other dialog.

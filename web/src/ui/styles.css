@@ -178,7 +178,7 @@ select {
   margin-bottom: 20px;
 }
 
-/* Shown but inactive (the Other panel's add button until the desktop app can launch programs). */
+/* Shown but inactive: kept focusable (aria-disabled, not disabled) so its hint is read out. */
 .btn[aria-disabled="true"] {
   opacity: 0.55;
   cursor: not-allowed;
@@ -1734,4 +1734,131 @@ body[data-chrome="drawer"] .toast {
 
 .rom.holding::before {
   opacity: 1;
+}
+
+/* The Other tab's programs (desktop app): the add and edit dialog, and the
+   entry, whose name is not a button as a game's is. */
+#panel-other .add-row .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.program-dialog .row > span:first-child {
+  flex: 0 0 110px;
+}
+
+.program-dialog .row > input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.program-folder-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.program-hint {
+  margin: 2px 0 0 122px;
+}
+
+.program-error {
+  margin: 10px 0 0;
+  color: var(--danger);
+}
+
+.program-error:empty {
+  display: none;
+}
+
+.program .rom-main {
+  cursor: default;
+}
+
+.program .rom-main:hover {
+  background: none;
+}
+
+.program .rom-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.program .btn-icon {
+  align-self: center;
+  margin-right: 8px;
+}
+
+@media (max-width: 420px) {
+  .program-dialog .row {
+    flex-wrap: wrap;
+  }
+
+  .program-hint {
+    margin-left: 2px;
+  }
+}
+
+/* A program's card: Launch or Stop, Edit and Remove beside its name, and a
+   line saying it runs (with a dot), how it last ended, or why it failed. */
+.program-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 8px;
+}
+
+/* Launch and Stop take the same room, so the buttons beside it do not move. */
+.program-actions [data-action="run"] {
+  min-width: 92px;
+}
+
+.program-actions .rom-delete {
+  align-self: stretch;
+  height: auto;
+  margin-right: 0;
+}
+
+.program-state:empty {
+  display: none;
+}
+
+.program.running .program-state {
+  color: var(--accent);
+}
+
+.program.running .program-state::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+
+.program.failed .program-state {
+  color: var(--danger);
+}
+
+@media (max-width: 420px) {
+  .program {
+    flex-wrap: wrap;
+  }
+
+  .program-actions {
+    width: 100%;
+    padding: 0 0 8px 16px;
+  }
 }

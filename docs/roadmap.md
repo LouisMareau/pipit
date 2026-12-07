@@ -67,8 +67,8 @@ Checked items are done and covered by tests.
 ## Desktop
 
 - [x] Tauri shell (`desktop/`, installers via `npm run build`)
-- [x] An Other tab on the startup page, pinned right, for programs and emulators that are not consoles (`web/src/ui/library.ts`); its panel is empty, and in a browser it says launching programs needs the desktop app
-- [ ] Launching programs from the Other tab (desktop app only; the Add a program button stays inactive until the launch bridge lands)
+- [x] An Other tab on the startup page, pinned right, for programs and emulators that are not consoles (`web/src/ui/library.ts`); in a browser its panel says launching programs needs the desktop app
+- [x] A saved list of programs in the Other tab (desktop app only): add a program from its folder, launch and stop it, see whether it runs, edit or remove the entry, and pick the folder again when it has moved (`web/src/ui/program-list.ts`, [web/README.md](../web/README.md#saved-programs-the-other-tab)). The add dialog asks for the file name because the shell cannot list a folder's files yet. Checked on the desktop dev build; the release build and the native picker by hand are not (see [saved-programs.md](research/saved-programs.md))
 - [ ] Native file associations (.gba double-click)
 - [ ] Code-signed releases
 

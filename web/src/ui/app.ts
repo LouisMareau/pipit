@@ -242,6 +242,16 @@ export class App {
     this.wireTransfer();
 
     this.library.onPlay = (entry) => this.play(entry);
+    // The dialog lives in the player (so it shows when the player is
+    // fullscreen), which is hidden over the library: it visits the root meanwhile.
+    this.library.ask = async (title, text, labels) => {
+      this.root.append(this.confirmDialog.element);
+      try {
+        return await this.confirmDialog.ask(title, text, labels);
+      } finally {
+        this.player.append(this.confirmDialog.element);
+      }
+    };
     this.wireToolbar();
     this.wireSettings();
     this.wireEmulator();

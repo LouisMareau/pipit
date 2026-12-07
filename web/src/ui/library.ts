@@ -2,10 +2,13 @@
 // "Other" tab for programs that are not consoles. Other is kept out of SYSTEMS
 // (which drives the ROM panels and refresh()) and pinned to the strip's right end.
 
-import { isDesktop } from "../platform/desktop";
+import { programRuns } from "../features/programs";
+import { forget, isDesktop } from "../platform/desktop";
 import * as storage from "../platform/storage";
-import type { RomEntry, System } from "../types";
+import type { ProgramEntry, RomEntry, System } from "../types";
 import { icon } from "./icons";
+import { ProgramDialog } from "./program-dialog";
+import { ProgramList, type Ask } from "./program-list";
 
 /** One line of the keyboard summary: an action and the key(s) bound to it. */
 export interface KeyHelpRow {
@@ -23,9 +26,8 @@ const SYSTEMS: { id: System; name: string; accept: string; files: string }[] = [
 
 /**
  * The Other panel: programs that are not consoles. Only the desktop app can
- * start them, so a browser or a phone gets a plain note instead. The add button
- * stays inactive until the desktop app can pick and launch programs; it keeps
- * aria-disabled rather than disabled so it stays focusable and its hint is read out.
+ * start them, so a browser or a phone gets a plain note instead, and never
+ * reads the saved programs.
  */
 function otherPanel(): string {
   if (!isDesktop()) {
@@ -33,8 +35,8 @@ function otherPanel(): string {
   }
   return `
         <div class="add-row">
-          <button type="button" class="btn btn-primary" data-action="add-program" aria-disabled="true" aria-describedby="add-program-hint">Add a program</button>
-          <span class="muted small" id="add-program-hint">Coming soon.</span>
+          <button type="button" class="btn btn-primary" data-action="add-program" aria-describedby="add-program-hint">Add a program…</button>
+          <span class="muted small" id="add-program-hint">A program installed on this computer, started from its folder.</span>
         </div>
         <ul class="rom-list app-list" data-list="other">
           <li class="muted empty">Nothing added yet.</li>
@@ -56,6 +58,12 @@ export class Library {
   onHold: (entry: RomEntry) => void = () => {};
   /** "Receive from another device" was chosen. */
   onReceive: () => void = () => {};
+  /** Adds and edits the Other tab's programs; only in the desktop app. */
+  private programDialog: ProgramDialog | null = null;
+  /** The Other tab's program cards; only in the desktop app. */
+  private programList: ProgramList | null = null;
+  /** Asks before removing a program; the app points it at its ConfirmDialog. */
+  ask: Ask = async (_title, text) => confirm(text);
 
   constructor() {
     this.element = document.createElement("div");
@@ -100,6 +108,14 @@ export class Library {
       </aside>`;
 
     this.element.querySelector('[data-action="receive"]')!.addEventListener("click", () => this.onReceive());
+    if (isDesktop()) {
+      this.programDialog = new ProgramDialog();
+      this.element.append(this.programDialog.element);
+      this.element.querySelector('[data-action="add-program"]')!.addEventListener("click", () => void this.editProgram());
+      const list = this.element.querySelector<HTMLUListElement>('.rom-list[data-list="other"]')!;
+      this.programList = new ProgramList(list, (...question) => this.ask(...question));
+      this.programList.onEdit = (entry) => void this.editProgram(entry);
+    }
     for (const input of this.element.querySelectorAll<HTMLInputElement>("input[type=file]")) {
       input.addEventListener("change", async () => {
         for (const file of input.files ?? []) await storage.addRom(file);
@@ -179,6 +195,8 @@ export class Library {
     for (const panel of this.element.querySelectorAll<HTMLElement>(".tab-panel")) {
       panel.classList.toggle("hidden", panel.dataset["panel"] !== id);
     }
+    // A folder may have moved since the list was drawn.
+    if (id === "other") void this.programList?.check();
   }
 
   /** Fills the keyboard summary from the current bindings. */
@@ -224,6 +242,41 @@ export class Library {
       }
       for (const entry of mine) list.append(this.item(entry));
     }
+    if (this.programDialog) await this.refreshPrograms();
+  }
+
+  /** Lists the saved programs in the Other panel (desktop app only). */
+  async refreshPrograms() {
+    await this.programList?.refresh();
+  }
+
+  /**
+   * Opens the add dialog, or the edit dialog for `entry`, and saves the result.
+   * When the edit re-picked the folder, the shell forgets the old folder and
+   * program if no other entry uses them (its list only, never the disk).
+   * A running program is not edited (its card's Edit is inactive then): a new
+   * folder or file would leave Stop aiming at the old program.
+   */
+  async editProgram(entry?: ProgramEntry) {
+    if (!this.programDialog) return;
+    if (entry && programRuns.state(entry.executableId).running) return;
+    const saved = await this.programDialog.open(entry);
+    if (!saved) return;
+    // It may have been started meanwhile (by another entry for the same file).
+    if (entry && saved.executableId !== entry.executableId && programRuns.state(entry.executableId).running) return;
+    await storage.putProgram(saved);
+    if (entry) {
+      const others = (await storage.listPrograms()).filter((e) => e.id !== saved.id);
+      if (entry.executableId !== saved.executableId && !others.some((e) => e.executableId === entry.executableId)) {
+        await forget(entry.executableId);
+      }
+      if (entry.folderId !== saved.folderId && !others.some((e) => e.folderId === entry.folderId)) {
+        await forget(entry.folderId);
+      }
+    }
+    await this.refreshPrograms();
+    // The edit button that opened the dialog was redrawn: focus its new self.
+    if (entry) this.element.querySelector<HTMLElement>(`[data-program="${saved.id}"] [data-action="edit-program"]`)?.focus();
   }
 
   private item(entry: RomEntry): HTMLLIElement {

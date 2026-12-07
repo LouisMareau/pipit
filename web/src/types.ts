@@ -167,6 +167,43 @@ export interface RomEntry {
   transferredAt?: number;
 }
 
+/**
+ * What sort of program an entry of the Other tab is. Only "generic" for now; a
+ * later kind brings its own detection and artwork. Read with `programKind()`,
+ * so a kind this build does not know still shows as a generic entry.
+ */
+export type ProgramKind = "generic";
+export const PROGRAM_KINDS: ProgramKind[] = ["generic"];
+
+/**
+ * A program the Other tab launches through the desktop shell. The page never
+ * holds a path it can launch: `folderId` and `executableId` are the shell's
+ * ids (kept across restarts in its registry), and `folderPath` is only a label.
+ */
+export interface ProgramEntry {
+  /** The page's own id; it stays when the folder is picked again. */
+  id: string;
+  /** The user's label. */
+  name: string;
+  kind: ProgramKind;
+  /** The shell's id of the picked folder. */
+  folderId: string;
+  /** The folder as the user picked it, for showing and error messages only; never sent to the shell. */
+  folderPath: string;
+  /** The program inside that folder, such as "Game.exe". */
+  fileName: string;
+  /** The shell's id of the program; replaced when the folder is picked again. */
+  executableId: string;
+  /** The arguments as the user typed them; split only at launch. */
+  args: string;
+  addedAt: number;
+}
+
+/** An entry's kind, with anything unknown read as "generic". */
+export function programKind(entry: { kind?: string }): ProgramKind {
+  return PROGRAM_KINDS.find((kind) => kind === entry.kind) ?? "generic";
+}
+
 /** Keys in the order the remapping screens list them (X and Y are the DS's). */
 export const KEY_NAMES: KeyName[] = ["A", "B", "X", "Y", "L", "R", "Start", "Select", "Up", "Down", "Left", "Right"];
 

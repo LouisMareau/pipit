@@ -1,10 +1,12 @@
 // IndexedDB storage. Everything stays on the device: ROMs, saves and settings.
 
-import type { RomEntry, Settings, System } from "../types";
-import { DEFAULT_SETTINGS } from "../types";
+import type { ProgramEntry, RomEntry, Settings, System } from "../types";
+import { DEFAULT_SETTINGS, programKind } from "../types";
 
 const DB_NAME = "pipit";
-const DB_VERSION = 2;
+// 3 added "programs". An upgrade only creates the stores that are missing, so
+// the library, saves and states of an older version stay as they are.
+const DB_VERSION = 3;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -20,12 +22,25 @@ function open(): Promise<IDBDatabase> {
         ["saves", "id"],
         ["settings", "key"],
         ["states", "key"],
+        ["programs", "id"],
       ] as const) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      // A newer build opened in another tab wants to upgrade: let go, or its
+      // upgrade waits until this tab closes. The next call here reopens.
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error);
+    };
   });
   return dbPromise;
 }
@@ -162,6 +177,22 @@ export async function loadSettings(): Promise<Settings> {
 
 export async function saveSettings(settings: Settings) {
   await tx("settings", "readwrite", (s) => s.put({ key: "settings", value: settings }));
+}
+
+/** The Other tab's programs, oldest first. */
+export async function listPrograms(): Promise<ProgramEntry[]> {
+  const entries = await tx<ProgramEntry[]>("programs", "readonly", (s) => s.getAll());
+  return entries.map((e) => ({ ...e, kind: programKind(e) })).sort((a, b) => a.addedAt - b.addedAt);
+}
+
+/** Adds a program, or replaces the one with the same id. */
+export async function putProgram(entry: ProgramEntry) {
+  await tx("programs", "readwrite", (s) => s.put(entry));
+}
+
+/** Drops a program from the list; its files on disk are not touched. */
+export async function deleteProgram(id: string) {
+  await tx("programs", "readwrite", (s) => s.delete(id));
 }
 
 async function hash(data: ArrayBuffer): Promise<string> {

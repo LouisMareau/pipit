@@ -34,9 +34,36 @@ cargo install wasm-bindgen-cli --version <version>
 
 ## The library's tabs
 
-The startup page (`ui/library.ts`) has one tab per console, then an **Other** tab pinned to the right end of the strip. Each console tab comes from the `SYSTEMS` list and holds an Add ROM row and its list of games; `refresh()` only walks that list. **Other** is not a console, so it is written by hand after the console tabs and is not in `SYSTEMS`. It has its own panel (`data-panel="other"`, built by `otherPanel()`) that will hold external programs and emulators, with an empty list ("Nothing added yet") for now. Every tab, Other included, goes through `showTab()`. The library opens on GBA every time; no tab, Other included, is remembered.
+The startup page (`ui/library.ts`) has one tab per console, then an **Other** tab pinned to the right end of the strip. Each console tab comes from the `SYSTEMS` list and holds an Add ROM row and its list of games; `refresh()` only walks that list. **Other** is not a console, so it is written by hand after the console tabs and is not in `SYSTEMS`. It has its own panel (`data-panel="other"`, built by `otherPanel()`) that holds the user's saved programs and emulators. Every tab, Other included, goes through `showTab()`. The library opens on GBA every time; no tab, Other included, is remembered.
 
-Launching a program needs the desktop app. In a browser or on a phone the Other panel says so. In the desktop app it shows the empty list and an **Add a program** button that stays inactive ("Coming soon") until the launch bridge between the web app and the desktop shell is built. The panel tells the two apart with `isDesktop()` from `platform/desktop.ts`, which checks for Tauri's `__TAURI_INTERNALS__` marker on `window`. `main.ts` uses the same helper to skip the service worker inside the desktop app.
+Launching a program needs the desktop app. In a browser or on a phone the Other panel only says so: no button, no list, and the programs store is never opened. The panel tells the two apart with `isDesktop()` from `platform/desktop.ts`, which checks for Tauri's `__TAURI_INTERNALS__` marker on `window`. `main.ts` uses the same helper to skip the service worker inside the desktop app.
+
+## Saved programs (the Other tab)
+
+In the desktop app the Other panel is a saved launcher. **Add a program…** opens a dialog (`ui/program-dialog.ts`): pick the program's installed folder with the system folder picker, type the program's file name in it (such as `Game.exe`; the shell cannot list a folder's files yet), then give it a name and, if you like, arguments. Pipit checks that the file is in the folder before it saves. Each saved program is a card (`ui/program-list.ts`) with Launch or Stop, a **Running** mark while the program is open, Edit and Remove. The design and its reasons are in [docs/research/saved-programs.md](../docs/research/saved-programs.md).
+
+**What an entry holds** (`ProgramEntry` in `types.ts`):
+
+| Field | Meaning |
+|-------|---------|
+| `id` | Pipit's own id for the entry. It never changes, even when the folder is picked again. |
+| `name` | The label the user chose, 1 to 60 characters. |
+| `kind` | What sort of program it is. Only `"generic"` exists today. |
+| `folderId`, `executableId` | The desktop shell's ids for the picked folder and the program. The page never holds a path it can launch; see [the launch bridge](../desktop/README.md#the-launch-bridge). |
+| `folderPath` | The folder as it was picked. A label for the card and for messages; it is never sent to the shell. |
+| `fileName` | The program inside that folder. |
+| `args` | The arguments exactly as typed. They are split at launch: spaces separate them, double quotes group, and a backslash only escapes a quote, so `C:\Games` is passed as it is. At most 64 arguments of 4096 bytes. |
+| `addedAt` | When the entry was added; the list is oldest first. |
+
+**Where it is stored.** In the `programs` store of the same IndexedDB database as the ROM library (`platform/storage.ts`, `listPrograms`, `putProgram`, `deleteProgram`), so entries survive a restart. The database moved from version 2 to 3 to add the store; nothing was migrated and games, saves, save states and settings are untouched. IndexedDB belongs to one origin, so the desktop app's dev window (`localhost`) and its installed build do not share entries, and neither does a browser. Entries never leave the device and are not part of save export or sending a game.
+
+**Removing never touches files.** Remove asks first ("The program and its files stay where they are.") and is unavailable while the program runs. It deletes the entry and tells the shell to forget the program and, when no other entry uses it, its folder. That edits only the shell's own list, never the disk.
+
+**Running and restarts.** The Running mark follows the shell's started and exited events (`features/programs.ts`). A program that ends with a non-zero code shows it ("Exited with code 0xC0000005"); one that Pipit stopped, or that ended normally, just goes idle. After Pipit itself is closed and opened again, the shell no longer remembers what it started, so a program still open from before shows as idle, and Launch would start a second copy. A launcher that starts another program and exits at once also shows as idle.
+
+**A moved or deleted folder.** When the panel opens, and whenever the window gets focus again, each card is checked against the shell's list. If the folder or the file has gone, the card says which path is missing and offers **Pick the folder again…**. The entry keeps its name and arguments.
+
+**The `kind` field.** It is stored as plain text and read through `programKind()`, which treats any value this build does not know as `"generic"`, so an older build still shows an entry made by a newer one. A program-specific kind, such as an emulator with its own detection and artwork, is meant to plug in like this, none of it built yet: add its name to `ProgramKind` and `PROGRAM_KINDS` in `types.ts`, and put its detection and artwork in a small module in `features/` that is looked up by kind. Cards, storage and the run table (`programRuns`) need no change, and no data needs migrating.
 
 ## How it fits together
 
