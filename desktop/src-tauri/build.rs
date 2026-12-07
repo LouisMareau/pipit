@@ -1,3 +1,14 @@
+// Listing the app's own commands makes Tauri generate an `allow-<command>`
+// permission for each and refuse any call a capability does not grant
+// (`capabilities/main.json`). Without the list every command is open to every
+// page in every window.
+const COMMANDS: &[&str] =
+    &["pick_folder", "check_executable", "list_registry", "forget", "launch", "stop", "list_runs"];
+
 fn main() {
-    tauri_build::build()
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
+    .expect("failed to run the Tauri build script");
 }

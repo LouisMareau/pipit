@@ -173,4 +173,4 @@ caches are not modelled: accesses outside the TCMs cost one bus cycle per
   introduced by a PeerJS server (the host's code is its id), the public one or
   your own (see hosting-online-play.md); `?link=local` joins tabs of one browser
   instead, which is what the smoke test uses.
-- `desktop/` wraps the same web app with Tauri (installers via `npm run build`).
+- `desktop/` wraps the same web app with Tauri (installers via `npm run build`). It also holds an optional native bridge that lets the web app start a program the user picked; the browser and phone builds never use it (see `desktop/README.md`).

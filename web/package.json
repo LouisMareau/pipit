@@ -18,6 +18,7 @@
     "vite-plugin-pwa": "^0.21.1"
   },
   "dependencies": {
+    "@tauri-apps/api": "~2.12.1",
     "peerjs": "^1.5.5",
     "qrcode-generator": "^1.4.4"
   }

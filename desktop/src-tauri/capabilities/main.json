@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The launch bridge, for the app's own pages in the main window only (no remote origins)",
+  "windows": ["main"],
+  "permissions": [
+    "allow-pick-folder",
+    "allow-check-executable",
+    "allow-list-registry",
+    "allow-forget",
+    "allow-launch",
+    "allow-stop",
+    "allow-list-runs",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

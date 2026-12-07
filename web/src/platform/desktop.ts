@@ -6,3 +6,140 @@
 export function isDesktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
+
+// The launch bridge: the shell's own commands for picking a folder and starting
+// a program in it (design: docs/research/desktop-launch-bridge.md). The page
+// only ever holds opaque ids; the shell keeps the paths and re-checks them.
+// `@tauri-apps/api` is imported on first use and only inside the shell, so the
+// website and phone builds never load it.
+
+/** Why a call did not happen: one of the shell's error codes, or `not_available` (no shell, or the call was refused). */
+export type BridgeCode =
+  | "not_available"
+  | "folder_too_broad"
+  | "folder_unreadable"
+  | "dialog_failed"
+  | "unknown_folder"
+  | "bad_file_name"
+  | "not_found"
+  | "not_a_file"
+  | "outside_folder"
+  | "unsupported_type"
+  | "unknown_id"
+  | "unknown_executable"
+  | "file_missing"
+  | "already_running"
+  | "bad_args"
+  | "spawn_failed"
+  | "unknown_run"
+  | "stop_failed";
+
+export type BridgeResult<T> =
+  | { ok: true; value: T }
+  /** `runId` is set with `already_running`: the run still alive. */
+  | { ok: false; code: BridgeCode; message?: string; runId?: string };
+
+export interface PickedFolder {
+  folderId: string;
+  /** The folder as the user picked it, for showing only. */
+  displayPath: string;
+}
+
+export interface CheckedExecutable {
+  executableId: string;
+  folderId: string;
+  fileName: string;
+  folderPath: string;
+}
+
+export interface RegistryListing {
+  folders: { folderId: string; displayPath: string; exists: boolean }[];
+  executables: { executableId: string; folderId: string; fileName: string; exists: boolean }[];
+}
+
+export interface Run {
+  runId: string;
+  executableId: string;
+  pid: number;
+}
+
+export interface RunExit {
+  runId: string;
+  executableId: string;
+  /** The exit code; a Windows code above 0x7FFFFFFF arrives negative (`code >>> 0` gives it back). */
+  code: number | null;
+  /** The signal that ended it (Unix only). */
+  signal: number | null;
+  /** True when the exit followed a `stop`. */
+  stopped: boolean;
+}
+
+const NOT_AVAILABLE = { ok: false, code: "not_available" } as const;
+
+let core: Promise<typeof import("@tauri-apps/api/core")> | null = null;
+let events: Promise<typeof import("@tauri-apps/api/event")> | null = null;
+
+/** A refusal from a command is `{ code, message, runId? }`; anything else (no permission, no such command) is not available. */
+function failure(error: unknown): BridgeResult<never> {
+  if (typeof error === "object" && error !== null && typeof (error as { code?: unknown }).code === "string") {
+    const { code, message, runId } = error as { code: BridgeCode; message?: string; runId?: string };
+    return { ok: false, code, message, runId };
+  }
+  return { ok: false, code: "not_available", message: String(error) };
+}
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<BridgeResult<T>> {
+  if (!isDesktop()) return NOT_AVAILABLE;
+  try {
+    core ??= import("@tauri-apps/api/core");
+    return { ok: true, value: await (await core).invoke<T>(command, args) };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+async function on<T>(event: string, handler: (payload: T) => void): Promise<BridgeResult<() => void>> {
+  if (!isDesktop()) return NOT_AVAILABLE;
+  try {
+    events ??= import("@tauri-apps/api/event");
+    const unlisten = await (await events).listen<T>(event, (e) => handler(e.payload));
+    return { ok: true, value: unlisten };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Opens the native folder picker; `null` when the user cancels. */
+export const pickFolder = () => call<PickedFolder | null>("pick_folder");
+
+/** Checks that `fileName` is a program directly inside the picked folder, and makes it launchable. */
+export const checkExecutable = (folderId: string, fileName: string) =>
+  call<CheckedExecutable>("check_executable", { folderId, fileName });
+
+/** Every folder and program the user added, each re-checked on disk. */
+export const listRegistry = () => call<RegistryListing>("list_registry");
+
+/** Removes a program, or a folder with its programs. */
+export const forget = (id: string) => call<boolean>("forget", { id });
+
+/** Starts a program the user added, in its folder; each argument reaches it as is, never through a shell. */
+export const launch = (executableId: string, args: string[] = []) =>
+  call<{ runId: string; pid: number }>("launch", { executableId, args });
+
+/** Ends a run (and on Windows the programs it started). */
+export const stop = (runId: string) => call<boolean>("stop", { runId });
+
+/** Runs still alive, for a page that reloaded while a program ran. */
+export const listRuns = () => call<Run[]>("list_runs");
+
+/** Calls `handler` each time a program starts; the value is the function that stops listening. */
+export const onStarted = (handler: (run: Run) => void) => on("desktop://started", handler);
+
+/** Calls `handler` once per run when its program exits; the value is the function that stops listening. */
+export const onExited = (handler: (exit: RunExit) => void) => on("desktop://exited", handler);
+
+/** `window.pipitDesktop` in dev builds: the bridge from the dev console, e.g. `await pipitDesktop.pickFolder()`. */
+export function exposeForDevConsole() {
+  const bridge = { isDesktop, pickFolder, checkExecutable, listRegistry, forget, launch, stop, listRuns, onStarted, onExited };
+  (window as unknown as { pipitDesktop: typeof bridge }).pipitDesktop = bridge;
+}

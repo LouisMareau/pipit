@@ -23,3 +23,38 @@ npm run build       # builds the web app first, then the native app + installers
 ```
 
 `npm run dev` opens a window on the Vite dev server with hot reload.
+
+## The launch bridge
+
+Besides the window, the shell offers the web app a small native bridge: the user picks a folder, adds a program from it, and Pipit can start that program, tell when it ends and stop it. A web page cannot do this alone. The bridge exists only in this app; the browser and phone builds never use it, and in them every call answers "not available".
+
+The Rust side is `src-tauri/src/bridge.rs` (folders, programs, the saved list) and `src-tauri/src/runs.rs` (running programs). The web side is `web/src/platform/desktop.ts`. The design and its reasons are in [docs/research/desktop-launch-bridge.md](../docs/research/desktop-launch-bridge.md).
+
+### Commands
+
+| Command | What it does |
+|---------|--------------|
+| `pick_folder` | Opens the system folder dialog and remembers the folder. Returns an id and the path to show, or nothing if the user cancels. Drive roots are refused. |
+| `check_executable(folderId, fileName)` | Checks that the file is in that folder and remembers it as a program that can be launched. On Windows only `.exe` is accepted. |
+| `list_registry`, `forget(id)` | Show what is remembered; forget a folder (with its programs) or one program. |
+| `launch(executableId, args?)` | Starts a remembered program with its folder as the working directory. Returns a run id and the process id. |
+| `stop(runId)` | Ends a running program and the processes it started. |
+| `list_runs` | Lists the programs running now. |
+
+Two events go to the main window: `desktop://started` (run id, program id, process id) and `desktop://exited` (run id, program id, exit code or signal, and whether `stop` ended it). `exited` always comes after `started`, once per run. A second launch of a program that is still running is refused. Closing the window kills nothing.
+
+### The rule: ids, never paths
+
+The page never sends a path or a command line. The shell keeps the folders the user picked and the programs checked inside them under random ids, saved as `registry.json` in the app's data folder. `launch` takes one of those ids plus plain text arguments. Before every launch the shell re-checks that the file still exists and still sits directly in its picked folder. Arguments are passed one by one to the program, never through a shell (at most 64, each up to 4096 bytes). A file name with a separator, `..` or a forbidden character is refused. Paths with spaces and non-ASCII characters work.
+
+### Capabilities
+
+`src-tauri/build.rs` lists the seven commands, so Tauri gives each one a permission and refuses any call that is not granted. `src-tauri/capabilities/main.json` grants those seven plus listening to events, for the window `main` only. It has no `remote` entry, so a page from another origin gets nothing.
+
+### Why no shell or file plugin
+
+Those plugins let a page run commands or read and write files, limited only by a rule list. Here the page should not name a program or a path at all. Our own commands, which take ids, are the narrowest thing that does the job. The folder dialog is called from Rust (`rfd`), so the page cannot ask for any other dialog.
+
+### The CSP choice
+
+The shell used to set no content security policy (`csp: null`), which lets any script in the page call the commands. `tauri.conf.json` now sets a policy: scripts only from the app itself (plus `wasm-unsafe-eval` for the emulator), the shell's own channel allowed for calls, and `https:` and `wss:` kept for online play. `devCsp` adds the Vite dev socket. The policy limits what can run in the page; it is not the lock. The commands are: they check every id and name themselves.

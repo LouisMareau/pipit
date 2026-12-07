@@ -1,0 +1,698 @@
+//! The launch bridge: the only native commands the web app can reach.
+//!
+//! The page never hands the shell a path. The user picks a folder through a
+//! native dialog the page cannot steer, then names a program inside it; the
+//! shell keeps both in an allowlist under random ids and re-checks every entry
+//! on each use. Design and threat model: `docs/research/desktop-launch-bridge.md`.
+
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+
+use crate::runs::{Exited, Runs, Started};
+
+/// What a command returns when it refuses. The web side switches on `code`;
+/// `message` is only for logs.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeError {
+    pub code: &'static str,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+}
+
+impl BridgeError {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self { code, message: message.into(), run_id: None }
+    }
+}
+
+pub type BridgeResult<T> = Result<T, BridgeError>;
+
+/// A folder the user picked: the path as the dialog gave it (shown, and used as
+/// the working directory) and its canonical form (used for every comparison).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Folder {
+    pub path: PathBuf,
+    pub canonical: PathBuf,
+}
+
+/// A program the user named inside one of their folders.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Executable {
+    pub folder_id: String,
+    pub file_name: String,
+    pub canonical: PathBuf,
+}
+
+/// The allowlist. Ids are opaque and random so the page cannot guess one it
+/// was never given.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Registry {
+    pub folders: BTreeMap<String, Folder>,
+    pub executables: BTreeMap<String, Executable>,
+}
+
+/// 128 random bits in hex behind a kind prefix (`f_`, `x_`, `r_`).
+pub fn new_id(prefix: &str) -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("the OS random source failed");
+    let mut id = String::with_capacity(prefix.len() + 32);
+    id.push_str(prefix);
+    for b in bytes {
+        id.push_str(&format!("{b:02x}"));
+    }
+    id
+}
+
+/// `dunce` keeps the `\\?\` prefix off Windows paths where it can: several
+/// programs misbehave when their working directory carries it.
+fn canonical(path: &Path) -> io::Result<PathBuf> {
+    dunce::canonicalize(path)
+}
+
+/// A program name is one plain path component: no separators, no stream or
+/// drive colon, no `.`/`..`, nothing Windows would silently trim or reject.
+fn check_file_name(name: &str) -> BridgeResult<()> {
+    let bad = |why: &str| Err(BridgeError::new("bad_file_name", format!("{why}: {name:?}")));
+    if name.is_empty() || name.len() > 255 {
+        return bad("empty or too long");
+    }
+    if name.chars().any(|c| {
+        matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()
+    }) {
+        return bad("forbidden character");
+    }
+    if name.ends_with('.') || name.ends_with(' ') || name.starts_with(' ') {
+        return bad("leading space or trailing dot or space");
+    }
+    let mut components = Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(c)), None) if c == OsStr::new(name) => Ok(()),
+        _ => bad("not a single file name"),
+    }
+}
+
+/// Only `.exe` on Windows: batch files run through `cmd.exe`, whose argument
+/// parsing cannot be made safe. Elsewhere the file must be executable.
+#[cfg(windows)]
+fn check_runnable(path: &Path) -> BridgeResult<()> {
+    match path.extension() {
+        Some(ext) if ext.eq_ignore_ascii_case("exe") => Ok(()),
+        _ => Err(BridgeError::new("unsupported_type", "only .exe programs can be added")),
+    }
+}
+
+#[cfg(unix)]
+fn check_runnable(path: &Path) -> BridgeResult<()> {
+    use std::os::unix::fs::PermissionsExt;
+    match fs::metadata(path) {
+        Ok(meta) if meta.permissions().mode() & 0o111 != 0 => Ok(()),
+        _ => Err(BridgeError::new("unsupported_type", "the file is not executable")),
+    }
+}
+
+/// Resolves `name` inside `folder` and proves it is a runnable file sitting
+/// directly in that folder once links and junctions are resolved.
+fn resolve_executable(folder: &Folder, name: &str) -> BridgeResult<PathBuf> {
+    check_file_name(name)?;
+    let joined = folder.canonical.join(name);
+    let resolved = match canonical(&joined) {
+        Ok(path) => path,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Err(BridgeError::new("not_found", format!("no {name:?} in the folder")))
+        }
+        Err(e) => return Err(BridgeError::new("not_found", e.to_string())),
+    };
+    if resolved.parent() != Some(folder.canonical.as_path()) {
+        return Err(BridgeError::new(
+            "outside_folder",
+            format!("{name:?} leads outside the folder"),
+        ));
+    }
+    if !resolved.is_file() {
+        return Err(BridgeError::new("not_a_file", format!("{name:?} is not a file")));
+    }
+    check_runnable(&resolved)?;
+    Ok(resolved)
+}
+
+/// Whether a stored folder still exists and still resolves to the same place.
+fn folder_alive(folder: &Folder) -> bool {
+    folder.path.is_dir() && canonical(&folder.path).is_ok_and(|c| c == folder.canonical)
+}
+
+impl Registry {
+    /// Adds a folder the dialog returned, or finds the id it already has.
+    /// Returns the id and whether the registry changed.
+    pub fn add_folder(&mut self, path: PathBuf) -> BridgeResult<(String, bool)> {
+        if path.to_str().is_none() {
+            return Err(BridgeError::new(
+                "folder_unreadable",
+                "the folder's name is not valid Unicode",
+            ));
+        }
+        let canonical = canonical(&path).ok().filter(|c| c.is_dir()).ok_or_else(|| {
+            BridgeError::new("folder_unreadable", format!("cannot open {}", path.display()))
+        })?;
+        if canonical.parent().is_none() {
+            return Err(BridgeError::new("folder_too_broad", "pick a folder, not a whole drive"));
+        }
+        if let Some((id, _)) = self.folders.iter().find(|(_, f)| f.canonical == canonical) {
+            return Ok((id.clone(), false));
+        }
+        let id = new_id("f_");
+        self.folders.insert(id.clone(), Folder { path, canonical });
+        Ok((id, true))
+    }
+
+    /// Registers a program in a known folder, or finds the id it already has.
+    /// Returns the id and whether the registry changed.
+    pub fn add_executable(
+        &mut self,
+        folder_id: &str,
+        file_name: &str,
+    ) -> BridgeResult<(String, bool)> {
+        let folder = self
+            .folders
+            .get(folder_id)
+            .ok_or_else(|| BridgeError::new("unknown_folder", "no such folder id"))?;
+        if !folder_alive(folder) {
+            return Err(BridgeError::new("not_found", "the folder no longer exists"));
+        }
+        let resolved = resolve_executable(folder, file_name)?;
+        if let Some((id, _)) = self.executables.iter().find(|(_, x)| x.canonical == resolved) {
+            return Ok((id.clone(), false));
+        }
+        let id = new_id("x_");
+        let entry = Executable {
+            folder_id: folder_id.to_owned(),
+            file_name: file_name.to_owned(),
+            canonical: resolved,
+        };
+        self.executables.insert(id.clone(), entry);
+        Ok((id, true))
+    }
+
+    /// Re-checks a registered program right before it is used. Returns the
+    /// program's canonical path and the folder to run it in.
+    pub fn verify_executable(&self, executable_id: &str) -> BridgeResult<(PathBuf, PathBuf)> {
+        let exe = self
+            .executables
+            .get(executable_id)
+            .ok_or_else(|| BridgeError::new("unknown_executable", "no such program id"))?;
+        let folder = self
+            .folders
+            .get(&exe.folder_id)
+            .filter(|f| folder_alive(f))
+            .ok_or_else(|| BridgeError::new("file_missing", "the program's folder is gone"))?;
+        match resolve_executable(folder, &exe.file_name) {
+            Ok(resolved) if resolved == exe.canonical => Ok((resolved, folder.path.clone())),
+            Ok(_) => Err(BridgeError::new("outside_folder", "the program now resolves elsewhere")),
+            Err(e) if e.code == "outside_folder" => Err(e),
+            Err(e) => Err(BridgeError::new("file_missing", e.message)),
+        }
+    }
+
+    /// Drops an id; a folder takes its programs with it.
+    pub fn forget(&mut self, id: &str) -> BridgeResult<()> {
+        if self.folders.remove(id).is_some() {
+            self.executables.retain(|_, x| x.folder_id != id);
+            Ok(())
+        } else if self.executables.remove(id).is_some() {
+            Ok(())
+        } else {
+            Err(BridgeError::new("unknown_id", "no such id"))
+        }
+    }
+
+    /// Drops every entry that no longer checks out. Returns whether any went.
+    pub fn prune(&mut self) -> bool {
+        let before = (self.folders.len(), self.executables.len());
+        self.folders.retain(|_, f| folder_alive(f));
+        let alive: Vec<String> = self
+            .executables
+            .keys()
+            .filter(|id| self.verify_executable(id).is_ok())
+            .cloned()
+            .collect();
+        self.executables.retain(|id, _| alive.contains(id));
+        before != (self.folders.len(), self.executables.len())
+    }
+}
+
+/// The allowlist plus where it is saved, and the programs running now; held
+/// in Tauri's managed state.
+pub struct Bridge {
+    pub registry: Mutex<Registry>,
+    file: Option<PathBuf>,
+    pub runs: Runs,
+}
+
+impl Bridge {
+    /// Loads `registry.json`, dropping entries whose files went away.
+    fn load(file: Option<PathBuf>) -> Self {
+        let mut registry = file
+            .as_deref()
+            .and_then(|f| fs::read(f).ok())
+            .and_then(|bytes| match serde_json::from_slice::<Registry>(&bytes) {
+                Ok(r) => Some(r),
+                Err(e) => {
+                    eprintln!("launch bridge: ignoring an unreadable registry: {e}");
+                    None
+                }
+            })
+            .unwrap_or_default();
+        let pruned = registry.prune();
+        let bridge = Self { registry: Mutex::new(registry), file, runs: Runs::default() };
+        if pruned {
+            bridge.save(&bridge.registry.lock().unwrap());
+        }
+        bridge
+    }
+
+    /// Writes the registry through a temporary file so a crash never leaves
+    /// half a file behind. A failed save is logged, not fatal: the session
+    /// keeps working from memory.
+    pub fn save(&self, registry: &Registry) {
+        let Some(file) = &self.file else { return };
+        let result = (|| -> io::Result<()> {
+            if let Some(dir) = file.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            let tmp = file.with_extension("json.tmp");
+            fs::write(&tmp, serde_json::to_vec_pretty(registry)?)?;
+            fs::rename(&tmp, file)
+        })();
+        if let Err(e) = result {
+            eprintln!("launch bridge: could not save {}: {e}", file.display());
+        }
+    }
+
+    /// Starts a registered program after checking it again: the file may have
+    /// changed since it was added. (A swap between this check and the spawn
+    /// cannot be ruled out; the folder is the user's own.)
+    pub fn launch(
+        &self,
+        executable_id: &str,
+        args: &[String],
+        on_start: impl FnOnce(&Started),
+        on_exit: impl FnOnce(Exited) + Send + 'static,
+    ) -> BridgeResult<Started> {
+        check_args(args)?;
+        let (exe, cwd) = self.registry.lock().unwrap().verify_executable(executable_id)?;
+        self.runs.start(executable_id, &exe, &cwd, args, on_start, on_exit)
+    }
+}
+
+/// Arguments reach the program as separate argv entries, never through a
+/// shell; these limits only keep a hostile page from passing absurd amounts.
+fn check_args(args: &[String]) -> BridgeResult<()> {
+    const MAX_ARGS: usize = 64;
+    const MAX_ARG_BYTES: usize = 4096;
+    if args.len() > MAX_ARGS {
+        return Err(BridgeError::new("bad_args", format!("at most {MAX_ARGS} arguments")));
+    }
+    if args.iter().any(|a| a.len() > MAX_ARG_BYTES || a.contains('\0')) {
+        return Err(BridgeError::new(
+            "bad_args",
+            format!("an argument is over {MAX_ARG_BYTES} bytes or holds NUL"),
+        ));
+    }
+    Ok(())
+}
+
+/// Registers the bridge's state; called from the builder's `setup`.
+pub fn setup(app: &AppHandle) {
+    let file = app.path().app_data_dir().ok().map(|dir| dir.join("registry.json"));
+    app.manage(Bridge::load(file));
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedFolder {
+    folder_id: String,
+    display_path: String,
+}
+
+/// Opens the native folder picker over the main window. The page can only ask
+/// for it to open; title, start folder and filters are the shell's.
+#[tauri::command]
+pub async fn pick_folder(
+    window: WebviewWindow,
+    bridge: State<'_, Bridge>,
+) -> BridgeResult<Option<PickedFolder>> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Choose the folder of the program")
+        .set_parent(&window)
+        .pick_folder()
+        .await;
+    let Some(handle) = picked else { return Ok(None) };
+    let path = handle.path().to_path_buf();
+    let mut registry = bridge.registry.lock().unwrap();
+    let (folder_id, changed) = registry.add_folder(path.clone())?;
+    if changed {
+        bridge.save(&registry);
+    }
+    Ok(Some(PickedFolder { folder_id, display_path: path.display().to_string() }))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckedExecutable {
+    executable_id: String,
+    folder_id: String,
+    file_name: String,
+    folder_path: String,
+}
+
+/// Checks that `file_name` is a program directly inside the picked folder and
+/// registers it as launchable.
+#[tauri::command]
+pub async fn check_executable(
+    folder_id: String,
+    file_name: String,
+    bridge: State<'_, Bridge>,
+) -> BridgeResult<CheckedExecutable> {
+    let mut registry = bridge.registry.lock().unwrap();
+    let (executable_id, changed) = registry.add_executable(&folder_id, &file_name)?;
+    if changed {
+        bridge.save(&registry);
+    }
+    let folder_path = registry.folders[&folder_id].path.display().to_string();
+    Ok(CheckedExecutable { executable_id, folder_id, file_name, folder_path })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderEntry {
+    folder_id: String,
+    display_path: String,
+    exists: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutableEntry {
+    executable_id: String,
+    folder_id: String,
+    file_name: String,
+    exists: bool,
+}
+
+#[derive(Serialize)]
+pub struct RegistryListing {
+    folders: Vec<FolderEntry>,
+    executables: Vec<ExecutableEntry>,
+}
+
+/// Everything in the allowlist, each entry re-checked on disk.
+#[tauri::command]
+pub async fn list_registry(bridge: State<'_, Bridge>) -> BridgeResult<RegistryListing> {
+    let registry = bridge.registry.lock().unwrap();
+    let folders = registry
+        .folders
+        .iter()
+        .map(|(id, f)| FolderEntry {
+            folder_id: id.clone(),
+            display_path: f.path.display().to_string(),
+            exists: folder_alive(f),
+        })
+        .collect();
+    let executables = registry
+        .executables
+        .iter()
+        .map(|(id, x)| ExecutableEntry {
+            executable_id: id.clone(),
+            folder_id: x.folder_id.clone(),
+            file_name: x.file_name.clone(),
+            exists: registry.verify_executable(id).is_ok(),
+        })
+        .collect();
+    Ok(RegistryListing { folders, executables })
+}
+
+/// Removes a folder (with its programs) or a single program from the allowlist.
+#[tauri::command]
+pub async fn forget(id: String, bridge: State<'_, Bridge>) -> BridgeResult<bool> {
+    let mut registry = bridge.registry.lock().unwrap();
+    registry.forget(&id)?;
+    bridge.save(&registry);
+    Ok(true)
+}
+
+/// Sent to the main window when a program starts and when it ends.
+const STARTED_EVENT: &str = "desktop://started";
+const EXITED_EVENT: &str = "desktop://exited";
+
+fn emit(app: &AppHandle, event: &str, payload: impl Serialize + Clone) {
+    if let Err(e) = app.emit_to("main", event, payload) {
+        eprintln!("launch bridge: could not send {event}: {e}");
+    }
+}
+
+/// Starts a program the user registered, in its folder. `desktop://started`
+/// is sent before this returns and `desktop://exited` exactly once later.
+/// Closing the window does not stop the program: it is the user's own.
+#[tauri::command]
+pub async fn launch(
+    app: AppHandle,
+    executable_id: String,
+    args: Option<Vec<String>>,
+    bridge: State<'_, Bridge>,
+) -> BridgeResult<Started> {
+    let exit_app = app.clone();
+    bridge.launch(
+        &executable_id,
+        &args.unwrap_or_default(),
+        |started| emit(&app, STARTED_EVENT, started.clone()),
+        move |exited| emit(&exit_app, EXITED_EVENT, exited),
+    )
+}
+
+/// Stops a live run (on Windows with the programs it started). Its
+/// `desktop://exited` follows with `stopped: true`.
+#[tauri::command]
+pub async fn stop(app: AppHandle, run_id: String) -> BridgeResult<bool> {
+    // taskkill takes a moment: keep it off the async workers.
+    tauri::async_runtime::spawn_blocking(move || app.state::<Bridge>().runs.stop(&run_id))
+        .await
+        .map_err(|e| BridgeError::new("stop_failed", e.to_string()))??;
+    Ok(true)
+}
+
+/// The runs still alive, so a reloaded page can catch up.
+#[tauri::command]
+pub async fn list_runs(bridge: State<'_, Bridge>) -> BridgeResult<Vec<Started>> {
+    Ok(bridge.runs.list())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh folder under the build directory (not the system temp, which
+    /// may sit on a full drive), with spaces and non-ASCII in its name.
+    fn scratch() -> PathBuf {
+        let base = std::env::current_exe().unwrap().parent().unwrap().join("bridge-tests");
+        let dir = base.join(new_id("t_")).join("Jeux é 日本");
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn program(dir: &Path, name: &str) {
+        fs::write(dir.join(name), b"MZ").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    #[cfg(windows)]
+    const GAME: &str = "Mon Jeu é.exe";
+    #[cfg(unix)]
+    const GAME: &str = "Mon Jeu é";
+
+    #[test]
+    fn launch_refuses_unknown_ids_raw_paths_and_bad_args() {
+        let dir = scratch();
+        program(&dir, GAME);
+        let bridge = Bridge::load(None);
+        let launch =
+            |id: &str, args: &[String]| bridge.launch(id, args, |_| {}, |_| {}).unwrap_err().code;
+        assert_eq!(launch("x_nope", &[]), "unknown_executable");
+        assert_eq!(launch(dir.join(GAME).to_str().unwrap(), &[]), "unknown_executable");
+        assert_eq!(launch("cmd.exe /c calc", &[]), "unknown_executable");
+
+        let exe_id = {
+            let mut registry = bridge.registry.lock().unwrap();
+            let (folder_id, _) = registry.add_folder(dir.clone()).unwrap();
+            registry.add_executable(&folder_id, GAME).unwrap().0
+        };
+        assert_eq!(launch(&exe_id, &vec!["a".to_owned(); 65]), "bad_args");
+        assert_eq!(launch(&exe_id, &["x".repeat(4097)]), "bad_args");
+        assert_eq!(launch(&exe_id, &["a\0b".to_owned()]), "bad_args");
+        fs::remove_file(dir.join(GAME)).unwrap();
+        assert_eq!(launch(&exe_id, &[]), "file_missing");
+        assert!(bridge.runs.list().is_empty());
+    }
+
+    /// The whole path a launch takes: a program registered in a folder with
+    /// spaces and non-ASCII runs there and its exit code comes back.
+    #[cfg(windows)]
+    #[test]
+    fn a_registered_program_launches_in_its_folder() {
+        let dir = scratch();
+        let system = std::env::var_os("SystemRoot").unwrap();
+        fs::copy(Path::new(&system).join("System32").join("cmd.exe"), dir.join(GAME)).unwrap();
+        let bridge = Bridge::load(None);
+        let exe_id = {
+            let mut registry = bridge.registry.lock().unwrap();
+            let (folder_id, _) = registry.add_folder(dir.clone()).unwrap();
+            registry.add_executable(&folder_id, GAME).unwrap().0
+        };
+        fs::write(dir.join("ici.txt"), b"").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let args = ["/d", "/c", "if exist ici.txt (exit 5) else (exit 9)"].map(String::from);
+        let started = bridge.launch(&exe_id, &args, |_| {}, move |e| tx.send(e).unwrap()).unwrap();
+        let exited = rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+        assert_eq!(
+            (exited.run_id, exited.executable_id, exited.code),
+            (started.run_id, exe_id, Some(5))
+        );
+    }
+
+    #[test]
+    fn ids_are_random_and_prefixed() {
+        let (a, b) = (new_id("f_"), new_id("f_"));
+        assert!(a.starts_with("f_") && a.len() == 34);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn file_names_must_be_one_plain_component() {
+        for name in [
+            "",
+            ".",
+            "..",
+            "..\\x.exe",
+            "../x.exe",
+            "a/b.exe",
+            "a\\b.exe",
+            "x.exe:stream",
+            "C:x.exe",
+            "x.exe.",
+            "x.exe ",
+            "x\0.exe",
+            "*.exe",
+        ] {
+            assert_eq!(check_file_name(name).unwrap_err().code, "bad_file_name", "{name:?}");
+        }
+        for name in ["game.exe", "Mon Jeu é.exe", "日本.exe", ".hidden.exe"] {
+            assert!(check_file_name(name).is_ok(), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_program_in_a_unicode_folder_with_spaces_registers_once() {
+        let dir = scratch();
+        program(&dir, GAME);
+        let mut registry = Registry::default();
+        let (folder_id, changed) = registry.add_folder(dir.clone()).unwrap();
+        assert!(changed);
+        assert_eq!(registry.add_folder(dir.clone()).unwrap(), (folder_id.clone(), false));
+
+        let (exe_id, changed) = registry.add_executable(&folder_id, GAME).unwrap();
+        assert!(changed && exe_id.starts_with("x_"));
+        assert_eq!(registry.add_executable(&folder_id, GAME).unwrap(), (exe_id.clone(), false));
+
+        let (path, cwd) = registry.verify_executable(&exe_id).unwrap();
+        assert_eq!(path, canonical(&dir.join(GAME)).unwrap());
+        assert_eq!(cwd, dir);
+    }
+
+    #[test]
+    fn refusals_carry_their_codes() {
+        let dir = scratch();
+        program(&dir, GAME);
+        fs::create_dir(dir.join("sub.exe")).unwrap();
+        let mut registry = Registry::default();
+        let (folder_id, _) = registry.add_folder(dir.clone()).unwrap();
+        let code = |r: &mut Registry, f: &str, n: &str| r.add_executable(f, n).unwrap_err().code;
+
+        assert_eq!(code(&mut registry, "f_nope", GAME), "unknown_folder");
+        assert_eq!(code(&mut registry, &folder_id, "missing.exe"), "not_found");
+        assert_eq!(code(&mut registry, &folder_id, "sub.exe"), "not_a_file");
+        assert_eq!(code(&mut registry, &folder_id, "..\\x.exe"), "bad_file_name");
+        #[cfg(windows)]
+        {
+            program(&dir, "run.bat");
+            assert_eq!(code(&mut registry, &folder_id, "run.bat"), "unsupported_type");
+        }
+        assert_eq!(registry.verify_executable("x_nope").unwrap_err().code, "unknown_executable");
+        assert_eq!(
+            registry.verify_executable(dir.join(GAME).to_str().unwrap()).unwrap_err().code,
+            "unknown_executable"
+        );
+
+        let root = dir.ancestors().last().unwrap().to_path_buf();
+        assert_eq!(registry.add_folder(root).unwrap_err().code, "folder_too_broad");
+        assert_eq!(registry.add_folder(dir.join("gone")).unwrap_err().code, "folder_unreadable");
+    }
+
+    #[test]
+    fn forgetting_a_folder_takes_its_programs_and_pruning_drops_dead_entries() {
+        let dir = scratch();
+        program(&dir, GAME);
+        program(&dir, if cfg!(windows) { "other.exe" } else { "other" });
+        let mut registry = Registry::default();
+        let (folder_id, _) = registry.add_folder(dir.clone()).unwrap();
+        let (exe_id, _) = registry.add_executable(&folder_id, GAME).unwrap();
+        let other = if cfg!(windows) { "other.exe" } else { "other" };
+        let (other_id, _) = registry.add_executable(&folder_id, other).unwrap();
+
+        fs::remove_file(dir.join(other)).unwrap();
+        assert_eq!(registry.verify_executable(&other_id).unwrap_err().code, "file_missing");
+        assert!(registry.prune());
+        assert!(
+            registry.executables.contains_key(&exe_id)
+                && !registry.executables.contains_key(&other_id)
+        );
+        assert!(!registry.prune());
+
+        registry.forget(&folder_id).unwrap();
+        assert!(registry.folders.is_empty() && registry.executables.is_empty());
+        assert_eq!(registry.forget(&folder_id).unwrap_err().code, "unknown_id");
+    }
+
+    #[test]
+    fn the_registry_survives_a_save_and_load() {
+        let dir = scratch();
+        program(&dir, GAME);
+        let file = dir.parent().unwrap().join("data").join("registry.json");
+        let bridge = Bridge::load(Some(file.clone()));
+        let exe_id = {
+            let mut registry = bridge.registry.lock().unwrap();
+            let (folder_id, _) = registry.add_folder(dir.clone()).unwrap();
+            let (exe_id, _) = registry.add_executable(&folder_id, GAME).unwrap();
+            bridge.save(&registry);
+            exe_id
+        };
+        let reloaded = Bridge::load(Some(file.clone()));
+        assert!(reloaded.registry.lock().unwrap().verify_executable(&exe_id).is_ok());
+
+        fs::remove_file(dir.join(GAME)).unwrap();
+        let pruned = Bridge::load(Some(file.clone()));
+        assert!(pruned.registry.lock().unwrap().executables.is_empty());
+        let on_disk: Registry = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert!(on_disk.executables.is_empty() && on_disk.folders.len() == 1);
+    }
+}
