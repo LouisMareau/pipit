@@ -173,4 +173,62 @@ caches are not modelled: accesses outside the TCMs cost one bus cycle per
   introduced by a PeerJS server (the host's code is its id), the public one or
   your own (see hosting-online-play.md); `?link=local` joins tabs of one browser
   instead, which is what the smoke test uses.
-- `desktop/` wraps the same web app with Tauri (installers via `npm run build`). It also holds an optional native bridge that lets the web app start a program the user picked; the browser and phone builds never use it (see `desktop/README.md`).
+- `desktop/` wraps the same web app with Tauri (installers via `npm run build`). It also holds an optional native bridge that lets the web app start a program the user picked; the browser and phone builds never use it (see `desktop/README.md` and
+  [the Other tab](#the-other-tab-and-the-desktop-launch-bridge) below).
+
+## The Other tab and the desktop launch bridge
+
+The **Other** tab on the startup page lists programs that are not consoles. It
+is the one part of Pipit that starts something outside the page, so it is split
+in two halves with a narrow line between them.
+
+- **The shell** (`desktop/src-tauri/src/`). `bridge.rs` keeps the folders the
+  user picked and the programs checked inside them under random ids, saved as
+  `registry.json` in the app's data folder; `runs.rs` starts, watches and stops
+  programs; `games.rs` recognises a specific game in a folder. The page never
+  sends a path: `launch` takes an id, and the shell re-checks the file before
+  every start. Arguments go to the program one by one, never through a shell.
+- **The page** (`web/`). `platform/desktop.ts` wraps the commands and answers
+  "not available" outside the desktop app (`isDesktop()` looks for Tauri's
+  marker on `window`). `ui/library.ts` builds the panel, `ui/program-list.ts`
+  the cards, `ui/program-dialog.ts` the add and edit dialog, and
+  `features/programs.ts` follows the started and exited events.
+
+**The entry model.** What the user sees (name, arguments, kind) is a saved
+entry, `ProgramEntry` in `web/src/types.ts`: `id`, `name`, `kind`, `folderId`
+and `executableId` (the shell's ids), `folderPath` (a label, never sent to the
+shell), `fileName`, `args` (as typed, split at launch) and `addedAt`. Entries
+live in the `programs` store of the same IndexedDB database as the ROM
+library (`platform/storage.ts`: `listPrograms`, `putProgram`,
+`deleteProgram`), so they belong to one origin and never leave the device. The
+shell's `registry.json` is a separate allowlist; removing an entry only edits
+it and never touches the program's files.
+
+**What a kind is.** A text tag on the entry, `"generic"` or
+`"infinite-fusion-2"` today (`PROGRAM_KINDS`). `programKind()` reads any value
+the build does not know as `"generic"`, so nothing needs migrating. The kind
+changes how the entry is added, how its folder is picked again and how the
+edit dialog looks. Everything else (cards, storage, run state) is the same for
+every kind.
+
+### Adding a program kind
+
+1. Add the name to `ProgramKind` and `PROGRAM_KINDS` in `web/src/types.ts`,
+   with a default name beside `INFINITE_FUSION_NAME`.
+2. Write the detection in the shell, beside `detect_infinite_fusion` in
+   `desktop/src-tauri/src/games.rs`. It returns the program's folder and file
+   name, or an error whose message is the sentence the user will read.
+3. Add a command like `pick_infinite_fusion` in `bridge.rs`. It reuses
+   `register_game`, so the game's folder and program go through the normal
+   allowlist and every launch rule.
+4. Register the command in `main.rs`, in the `COMMANDS` list in
+   `desktop/src-tauri/build.rs` and in `capabilities/main.json`.
+5. Add a wrapper and any new error codes in `web/src/platform/desktop.ts`, and
+   their messages in `explain()` in `ui/program-dialog.ts`.
+6. Add the add button and its handler in `ui/library.ts` (`otherPanel()`), and
+   a branch for picking the folder again in `ui/program-list.ts`.
+
+Add tests for the detection on fixture folders built at test time, as
+`games.rs` does; no game file belongs in the repository. Pipit never bundles,
+downloads or copies a program: it only reads enough to recognise it, then
+starts what the user installed (see [legal.md](legal.md)).
