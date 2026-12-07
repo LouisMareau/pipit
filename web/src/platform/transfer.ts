@@ -38,6 +38,8 @@ export interface RomOffer {
 export interface SaveOffer {
   size: number;
   updatedAt: number;
+  /** The sender's name for the save (one of the game's several); older builds send none. */
+  name?: string;
 }
 
 /** The game on offer (always named, so the receiver can place a save), with or without its bytes. */
@@ -51,7 +53,7 @@ export interface Offer {
 export interface Items {
   entry: RomEntry;
   rom: ArrayBuffer | null;
-  save: { data: ArrayBuffer; updatedAt: number } | null;
+  save: { data: ArrayBuffer; updatedAt: number; name: string } | null;
 }
 
 export interface Received {
@@ -324,7 +326,7 @@ export class TransferHost {
       gameCode: entry.gameCode,
       size: this.items.rom?.byteLength ?? entry.size,
     };
-    const save = this.items.save ? { size: this.items.save.data.byteLength, updatedAt: this.items.save.updatedAt } : null;
+    const save = this.items.save ? { size: this.items.save.data.byteLength, updatedAt: this.items.save.updatedAt, name: this.items.save.name } : null;
     return { rom, romData: this.items.rom !== null, save };
   }
 

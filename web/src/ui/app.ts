@@ -10,7 +10,7 @@ import type { Pending, Role, SessionStart } from "../platform/netplay";
 import { connect, generateCode, hashRom, LinkSession, listen } from "../platform/netplay";
 import { FramePacer } from "../platform/pacer";
 import * as storage from "../platform/storage";
-import type { ControllerMapping, DsUser, ResolvedTouchLayout, RomEntry, Settings, Slot2Load, TouchLayout } from "../types";
+import type { ControllerMapping, DsUser, ResolvedTouchLayout, RomEntry, SaveFile, SaveInfo, Settings, Slot2Load, TouchLayout } from "../types";
 import { DEFAULT_CONNECTION, DEFAULT_KEYBOARD, DEFAULT_MAPPING, Key, PEN_DOWN, PEN_INCLUDED, SAVE_TYPES, STATE_SLOTS } from "../types";
 import { DsSettings } from "./ds-settings";
 import { TransferDialog } from "./transfer-dialog";
@@ -39,11 +39,52 @@ interface TestHooks {
   /** The library's saves and entries, for the transfer checks. */
   putSave: (id: string, data: ArrayBuffer) => Promise<void>;
   getSave: (id: string) => Promise<ArrayBuffer | null>;
+  /** A game's several save files (see `platform/storage.ts`). */
+  listSaves: (id: string) => Promise<SaveInfo[]>;
+  getSaveFile: (id: string, saveId: string) => Promise<SaveFile | null>;
+  putSaveFile: (id: string, saveId: string, data: ArrayBuffer) => Promise<void>;
+  createSave: (id: string, name: string, data?: ArrayBuffer) => Promise<SaveInfo>;
+  renameSave: (id: string, saveId: string, name: string) => Promise<void>;
+  deleteSave: (id: string, saveId: string) => Promise<void>;
+  setActiveSave: (id: string, saveId: string) => Promise<void>;
+  replaceRom: (oldId: string, newId: string) => Promise<void>;
+  /** The save file the running game loads and writes back to (null before the first game). */
+  playingSave: () => SaveTarget | null;
   listRoms: () => Promise<RomEntry[]>;
   refreshLibrary: () => Promise<void>;
   /** A ROM made for a test, and its removal. */
   addRom: (name: string, data: ArrayBuffer) => Promise<RomEntry>;
   deleteRom: (id: string) => Promise<void>;
+}
+
+/**
+ * The save file a game loads and writes back to, pinned when it starts: picking
+ * another save in the library takes effect at the game's next start. `saveId`
+ * is null for a game with no save yet; its first write starts one.
+ */
+interface SaveTarget {
+  romId: string;
+  saveId: string | null;
+}
+
+/** The name of a received save whose sender (an older Pipit) gave none. */
+const RECEIVED_SAVE = "Received save";
+
+/** A save name from another device as a short plain label; undefined when there is none. */
+function saveName(name: unknown): string | undefined {
+  if (typeof name !== "string") return undefined;
+  const clean = name.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return clean || undefined;
+}
+
+/** `name`, or `name (received)`, `name (received 2)`…: the first that no save of the game has. */
+function freeSaveName(name: string, saves: SaveInfo[]): string {
+  const taken = new Set(saves.map((s) => s.name));
+  if (!taken.has(name)) return name;
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? `${name} (received)` : `${name} (received ${n})`;
+    if (!taken.has(candidate)) return candidate;
+  }
 }
 
 /** `300=START,330=,600=A+RIGHT`: the keys held from each frame on (names as in `Key`). */
@@ -92,6 +133,8 @@ export class App {
   private transferGuest: TransferGuest | null = null;
   private transferEntry: RomEntry | null = null;
   private transferRom: ArrayBuffer | null = null;
+  /** The save the send dialog shows: the game's picked one when it opened. */
+  private transferSaveId: string | null = null;
   private transferOffer: OfferView | null = null;
   private transferChoice: ReceiveChoice | null = null;
   /** A console-settings save is on its way back as a firmware image. */
@@ -108,6 +151,12 @@ export class App {
   private paused = false;
   private saveTimer: number | null = null;
   private latestSave: ArrayBuffer | null = null;
+  /** Where the running game's save goes (see `SaveTarget`). */
+  private saveTarget: SaveTarget | null = null;
+  /** The save of the game being loaded; it takes over at `loaded` (see `wireEmulator`). */
+  private nextSaveTarget: SaveTarget | null = null;
+  /** Save writes, one after another, so a game's first writes start one save, not several. */
+  private saveWrites: Promise<void> = Promise.resolve();
   private linkDialog = new LinkDialog();
   private confirmDialog = new ConfirmDialog();
   /** Playing together (see platform/netplay.ts); null when playing alone. */
@@ -118,8 +167,8 @@ export class App {
   private heldKeys = 0;
   /** The pen on a DS's bottom screen, while it is down. */
   private pen: { x: number; y: number } | null = null;
-  /** The GBA game whose cartridge is in the DS's GBA slot, for writing its save back. */
-  private slot2RomId: string | null = null;
+  /** The save of the GBA game whose cartridge is in the DS's GBA slot, for writing it back. */
+  private slot2Target: SaveTarget | null = null;
   private stalledTicks = 0;
   /** Test hooks (see scripts/): scripted keys on a link, and a copy of the save. */
   private hooks: TestHooks = {
@@ -128,6 +177,15 @@ export class App {
     linkLog: () => linkLogText(),
     putSave: (id, data) => storage.putSave(id, data),
     getSave: (id) => storage.getSave(id),
+    listSaves: (id) => storage.listSaves(id),
+    getSaveFile: (id, saveId) => storage.getSaveFile(id, saveId),
+    putSaveFile: (id, saveId, data) => storage.putSaveFile(id, saveId, data),
+    createSave: (id, name, data) => storage.createSave(id, name, data),
+    renameSave: (id, saveId, name) => storage.renameSave(id, saveId, name),
+    deleteSave: (id, saveId) => storage.deleteSave(id, saveId),
+    setActiveSave: (id, saveId) => storage.setActiveSave(id, saveId),
+    replaceRom: (oldId, newId) => storage.replaceRom(oldId, newId),
+    playingSave: () => (this.saveTarget ? { ...this.saveTarget } : null),
     listRoms: () => storage.listRoms(),
     refreshLibrary: () => this.library.refresh(),
     addRom: (name, data) => storage.addRom(new File([data], name)),
@@ -320,6 +378,7 @@ export class App {
       this.transferGuest = null;
       this.transferEntry = null;
       this.transferRom = null;
+      this.transferSaveId = null;
       this.transferOffer = null;
       this.transferChoice = null;
     };
@@ -336,18 +395,22 @@ export class App {
   private async openSend(entry: RomEntry) {
     const rom = await storage.getRomData(entry.id);
     if (!rom) return;
+    // A game just left may still have its last save on the way in.
+    await this.saveWrites;
+    const picked = (await storage.listSaves(entry.id)).find((s) => s.active && s.size > 0) ?? null;
     this.transferEntry = entry;
     this.transferRom = rom;
-    this.transferDialog.openSend(entry, rom.byteLength, await storage.getSaveMeta(entry.id));
+    this.transferSaveId = picked?.saveId ?? null;
+    this.transferDialog.openSend(entry, rom.byteLength, picked);
   }
 
   private async startSending(choice: SendChoice) {
     const entry = this.transferEntry;
     const rom = this.transferRom;
     if (!entry || !rom) return;
-    const save = choice.save ? await storage.getSave(entry.id) : null;
-    const meta = save ? await storage.getSaveMeta(entry.id) : null;
-    const items: Items = { entry, rom: choice.rom ? rom : null, save: save ? { data: save, updatedAt: meta?.updatedAt ?? 0 } : null };
+    const file = choice.save && this.transferSaveId ? await storage.getSaveFile(entry.id, this.transferSaveId) : null;
+    const save = file?.data ? { data: file.data, updatedAt: file.updatedAt, name: file.name } : null;
+    const items: Items = { entry, rom: choice.rom ? rom : null, save };
     this.transferDialog.setStatus("Setting up…");
     try {
       const host = await TransferHost.start(this.localLink, this.settings.connection, items);
@@ -399,12 +462,17 @@ export class App {
     const candidates = entries.filter(
       (e) => e.id !== offer.rom.id && (e.system ?? "gba") === offer.rom.system && e.gameCode === offer.rom.gameCode && e.title === offer.rom.title,
     );
-    const localSave = identical ? await storage.getSaveMeta(identical.id) : null;
+    // The name comes from the other device: a plain, short label or none.
+    if (offer.save) offer.save.name = saveName(offer.save.name);
+    const localSaves: OfferView["localSaves"] = {};
+    for (const e of identical ? [identical] : candidates) {
+      localSaves[e.id] = (await storage.listSaves(e.id)).find((s) => s.active) ?? null;
+    }
     this.transferOffer = {
       offer,
       identical: identical ? { id: identical.id, name: identical.name } : null,
       candidates: candidates.map((c) => ({ id: c.id, name: c.name })),
-      localSave: localSave ? { updatedAt: localSave.updatedAt } : null,
+      localSaves,
     };
     this.transferDialog.showOffer(this.transferOffer);
   }
@@ -428,11 +496,11 @@ export class App {
         targetId = entry.id;
       }
       const gotSave = received.save !== null && choice.save && targetId !== null;
-      if (gotSave) await storage.putSave(targetId!, received.save!);
+      const saveText = gotSave ? await this.storeReceivedSave(targetId!, received.save!, offer.save?.name, choice.saveInto) : null;
       const now = Date.now();
       if (targetId) await storage.updateRom(targetId, { transferredAt: now, ...(gotSave ? { savedAt: now } : {}) });
       this.transferGuest = null;
-      const got = [received.rom && choice.rom !== "skip" ? "the ROM" : null, gotSave ? "the save" : null].filter(Boolean);
+      const got = [received.rom && choice.rom !== "skip" ? "the ROM" : null, saveText].filter(Boolean);
       this.transferDialog.finish(got.length ? `Received ${got.join(" and ")}.` : "Nothing was taken.");
       await this.library.refresh();
     } catch (error) {
@@ -440,17 +508,62 @@ export class App {
     }
   }
 
+  /**
+   * A received save goes into the game's picked save when the player chose
+   * so; otherwise it becomes a new save of the game, named after the sender's
+   * and picked. No other save is touched. Returns what the dialog says.
+   */
+  private async storeReceivedSave(romId: string, data: ArrayBuffer, name: string | undefined, into: boolean): Promise<string> {
+    await this.saveWrites;
+    const saves = await storage.listSaves(romId);
+    const picked = saves.find((s) => s.active);
+    if (into && picked) {
+      await storage.putSaveFile(romId, picked.saveId, data);
+      return `the save, into "${picked.name}"`;
+    }
+    const created = await storage.createSave(romId, freeSaveName(name ?? RECEIVED_SAVE, saves), data);
+    await storage.setActiveSave(romId, created.saveId);
+    return `the save, as "${created.name}"`;
+  }
+
   /** What goes in a DS game's GBA slot, from its library entry (the Rumble Pak unless chosen otherwise). */
   private async slot2Load(entry: RomEntry): Promise<Slot2Load | undefined> {
-    this.slot2RomId = null;
+    this.slot2Target = null;
     if (entry.system !== "nds") return undefined;
     const choice = entry.slot2 ?? "rumble";
     if (choice === "empty") return { kind: "empty" };
     if (choice === "rumble") return { kind: "rumble" };
     const rom = await storage.getRomData(choice);
     if (!rom) return { kind: "empty" };
-    this.slot2RomId = choice;
-    return { kind: "cartridge", rom, save: await storage.getSave(choice) };
+    const { target, data } = await this.pickedSave(choice);
+    this.slot2Target = target;
+    return { kind: "cartridge", rom, save: data };
+  }
+
+  /** A game's picked save (or the save `saveId`, while it exists), and where its writes go. */
+  private async pickedSave(romId: string, saveId?: string | null): Promise<{ target: SaveTarget; data: ArrayBuffer | null }> {
+    const saves = await storage.listSaves(romId);
+    const picked = saves.find((s) => s.saveId === saveId) ?? saves.find((s) => s.active);
+    const file = picked ? await storage.getSaveFile(romId, picked.saveId) : null;
+    return { target: { romId, saveId: picked?.saveId ?? null }, data: file?.data ?? null };
+  }
+
+  /**
+   * Writes a game's save into its pinned save file. A game without a save
+   * starts one; so does a game whose save was deleted while it ran, rather
+   * than losing what it wrote. No other save file of the game is touched.
+   */
+  private writeSave(target: SaveTarget, data: ArrayBuffer): Promise<void> {
+    const write = this.saveWrites.then(async () => {
+      if (target.saveId && (await storage.getSaveFile(target.romId, target.saveId))) {
+        await storage.putSaveFile(target.romId, target.saveId, data);
+        return;
+      }
+      const count = (await storage.listSaves(target.romId)).length;
+      target.saveId = (await storage.createSave(target.romId, `Save ${count + 1}`, data)).saveId;
+    });
+    this.saveWrites = write.catch(() => {});
+    return write;
   }
 
   /** Lists the library's GBA games in the slot's select, with this game's choice selected. */
@@ -538,10 +651,11 @@ export class App {
     this.toast(load.kind === "empty" ? "GBA slot emptied" : load.kind === "rumble" ? "Rumble Pak inserted" : `${name} inserted in the GBA slot`);
   }
 
-  private async play(entry: RomEntry) {
+  /** Starts a game with its picked save (or the save `saveId`, e.g. one just imported into). */
+  private async play(entry: RomEntry, saveId?: string | null) {
     const rom = await storage.getRomData(entry.id);
     if (!rom) return;
-    const save = await storage.getSave(entry.id);
+    const { target, data: save } = await this.pickedSave(entry.id, saveId);
     this.current = entry;
     this.paused = false;
     this.player.querySelector(".menu-title")!.textContent = entry.name;
@@ -555,6 +669,7 @@ export class App {
     this.player.dataset["system"] = entry.system ?? "gba";
     const slot2 = await this.slot2Load(entry);
     const firmware = entry.system === "nds" ? await storage.getFile("ds-firmware") : null;
+    this.nextSaveTarget = target;
     this.emulator.load(rom, save, null, entry.system ?? "gba", undefined, undefined, slot2, firmware, entry.saveType);
     await this.refreshSlot2Options(entry);
     await storage.touchRom(entry.id);
@@ -603,6 +718,14 @@ export class App {
   private wireEmulator() {
     this.pacer.onFrame = () => this.onDisplayFrame();
     this.emulator.on("loaded", (_title, _code, width, height) => {
+      // The new game's save takes over only now: the worker sent anything
+      // before `loaded` for the game before, so it goes to that game's save.
+      if (this.nextSaveTarget) {
+        this.flushSave();
+        this.saveTarget = this.nextSaveTarget;
+        this.nextSaveTarget = null;
+        this.latestSave = null;
+      }
       this.screen.setSize(width, height);
       this.layoutEditor.setScreenAspect(width / height);
       this.setRunning(true);
@@ -631,7 +754,7 @@ export class App {
       fpsLabel.title = `longest pause between frames in the last second: ${maxGapMs} ms; display ${Math.round(this.pacer.refreshHz)} Hz, ${pacing}`;
     });
     this.emulator.on("slot2Save", (data) => {
-      if (this.slot2RomId) void storage.putSave(this.slot2RomId, data);
+      if (this.slot2Target) this.writeSave(this.slot2Target, data).catch(() => this.toast("The GBA cartridge's save could not be stored"));
     });
     // The DS firmware: kept whenever the console writes to it, or the player
     // changed the console settings.
@@ -747,7 +870,9 @@ export class App {
   private flushSave() {
     if (this.saveTimer !== null) clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    if (this.current && this.latestSave) void storage.putSave(this.current.id, this.latestSave);
+    // Not tied to `this.current`: the save the worker sends after leaving a
+    // game still belongs to it.
+    if (this.saveTarget && this.latestSave) this.writeSave(this.saveTarget, this.latestSave).catch(() => this.toast("The game's save could not be stored"));
   }
 
   private async loadState(slot: number) {
@@ -857,8 +982,12 @@ export class App {
     this.linkDialog.setBusy(true);
     this.linkDialog.setStatus(role === "host" ? "Setting up…" : "Joining…");
     this.linkDialog.showCode(role === "host" ? code : null);
+    // The session carries the save this game started with, as last written.
     this.flushSave();
-    const [rom, save] = await Promise.all([storage.getRomData(entry.id), storage.getSave(entry.id)]);
+    await this.saveWrites;
+    const target = this.nextSaveTarget ?? this.saveTarget;
+    const file = target?.romId === entry.id && target.saveId ? storage.getSaveFile(entry.id, target.saveId) : null;
+    const [rom, save] = await Promise.all([storage.getRomData(entry.id), file?.then((f) => f?.data ?? null) ?? null]);
     if (!rom) return;
     const romHash = await hashRom(rom);
     const local = new URLSearchParams(location.search).get("link") === "local";
@@ -1005,7 +1134,9 @@ export class App {
     this.stalledTicks = 0;
     // The worker reports `loaded`, which starts the display loop. The GBA
     // slot stays empty: the other players would need the same cartridge.
-    this.slot2RomId = null;
+    this.slot2Target = null;
+    // The linked game writes back to the same save as before the session.
+    this.nextSaveTarget = this.saveTarget;
     this.emulator.load(rom, null, null, this.current?.system ?? "gba", start.link, start.epoch);
     this.sessionPlayers = start.link.players;
     this.sessionWireless = start.link.wireless === true;
@@ -1271,9 +1402,21 @@ export class App {
           break;
         case "import": {
           const data = await pickSaveFile();
-          if (data && this.current) {
-            await storage.putSave(this.current.id, data);
-            await this.play(this.current);
+          const target = this.nextSaveTarget ?? this.saveTarget;
+          if (data && this.current && target?.romId === this.current.id) {
+            // The import replaces the game's save: nothing the running game
+            // still sends may land on top of it, so its writes stop here.
+            this.setRunning(false);
+            if (this.saveTimer !== null) clearTimeout(this.saveTimer);
+            this.saveTimer = null;
+            this.latestSave = null;
+            this.saveTarget = null;
+            try {
+              await this.writeSave(target, data);
+            } catch {
+              this.toast("The save could not be stored");
+            }
+            await this.play(this.current, target.saveId);
           }
           break;
         }

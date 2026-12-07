@@ -165,6 +165,36 @@ export interface RomEntry {
   savedAt?: number;
   /** When this game or its save last went to or came from another device; the library marks a save changed since. */
   transferredAt?: number;
+  /** The save file picked to load and write back to (a `SaveFile.saveId`); absent, or gone, means the first one. */
+  activeSave?: string;
+}
+
+/**
+ * One of a game's battery saves (not a save state), kept in the store
+ * `saveFiles` under `${romId}:${saveId}`. A game has none, one or several.
+ */
+export interface SaveFile {
+  key: string;
+  romId: string;
+  saveId: string;
+  name: string;
+  /** Null for a new empty save: the game starts without one and its first write fills it. */
+  data: ArrayBuffer | null;
+  createdAt: number;
+  /** When the data last changed; 0 for a save from before saves were dated. */
+  updatedAt: number;
+}
+
+/** A save file without its data, as the library lists it (oldest first). */
+export interface SaveInfo {
+  saveId: string;
+  name: string;
+  /** Bytes; 0 for an empty save. */
+  size: number;
+  createdAt: number;
+  updatedAt: number;
+  /** The picked one, loaded when the game starts and written back to. */
+  active: boolean;
 }
 
 /**

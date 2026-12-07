@@ -1,12 +1,16 @@
 // IndexedDB storage. Everything stays on the device: ROMs, saves and settings.
 
-import type { ProgramEntry, RomEntry, Settings, System } from "../types";
+import type { ProgramEntry, RomEntry, SaveFile, SaveInfo, Settings, System } from "../types";
 import { DEFAULT_SETTINGS, programKind } from "../types";
 
 const DB_NAME = "pipit";
-// 3 added "programs". An upgrade only creates the stores that are missing, so
-// the library, saves and states of an older version stay as they are.
-const DB_VERSION = 3;
+// 3 added "programs", 4 "saveFiles" (several saves per game). An upgrade only
+// creates the stores that are missing (and, for 4, copies the saves into
+// them), so the library, saves and states of an older version stay as they are.
+const DB_VERSION = 4;
+
+/** The id the upgrade to version 4 gives the one save each game had before. */
+const FIRST_SAVE_ID = "1";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -14,7 +18,7 @@ function open(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result;
       for (const [name, keyPath] of [
         ["roms", "id"],
@@ -23,8 +27,35 @@ function open(): Promise<IDBDatabase> {
         ["settings", "key"],
         ["states", "key"],
         ["programs", "id"],
+        ["saveFiles", "key"],
       ] as const) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
+      }
+      // Version 4: each game's one save (the store "saves", keyed by the ROM
+      // id) becomes its first save file, "Save 1", with the very same bytes.
+      // The copy runs inside the upgrade's own transaction, so it lands whole
+      // or not at all (then the database stays at version 3 and nothing is
+      // lost). The old rows stay where they were, untouched, as a backup that
+      // this build reads no more; deleting a game drops its row.
+      if (event.oldVersion > 0 && event.oldVersion < 4) {
+        const upgrade = request.transaction!;
+        const files = upgrade.objectStore("saveFiles");
+        const legacy = upgrade.objectStore("saves").getAll();
+        legacy.onsuccess = () => {
+          for (const row of legacy.result as { id: string; data: ArrayBuffer; updatedAt?: number }[]) {
+            const updatedAt = row.updatedAt ?? 0;
+            const file: SaveFile = {
+              key: saveKey(row.id, FIRST_SAVE_ID),
+              romId: row.id,
+              saveId: FIRST_SAVE_ID,
+              name: "Save 1",
+              data: row.data,
+              createdAt: updatedAt,
+              updatedAt,
+            };
+            files.put(file);
+          }
+        };
       }
     };
     request.onsuccess = () => {
@@ -77,6 +108,9 @@ export async function addRom(file: File): Promise<RomEntry> {
     addedAt: Date.now(),
     lastPlayed: 0,
   };
+  // Adding a game that is already there keeps the save it had picked.
+  const existing = await tx<RomEntry | undefined>("roms", "readonly", (s) => s.get(id));
+  if (existing?.activeSave) entry.activeSave = existing.activeSave;
   await tx("romData", "readwrite", (s) => s.put({ id, data }));
   await tx("roms", "readwrite", (s) => s.put(entry));
   return entry;
@@ -101,44 +135,201 @@ export async function updateRom(id: string, patch: Partial<RomEntry>) {
 export async function deleteRom(id: string) {
   await tx("roms", "readwrite", (s) => s.delete(id));
   await tx("romData", "readwrite", (s) => s.delete(id));
+  await tx("saveFiles", "readwrite", (s) => s.delete(saveRange(id)));
+  // The pre-version-4 row the upgrade left behind as a backup.
   await tx("saves", "readwrite", (s) => s.delete(id));
   await tx("states", "readwrite", (s) => s.delete(IDBKeyRange.bound(`${id}:`, `${id}:￿`)));
 }
 
-export async function getSave(id: string): Promise<ArrayBuffer | null> {
-  const row = await tx<{ id: string; data: ArrayBuffer } | undefined>("saves", "readonly", (s) => s.get(id));
-  return row?.data ?? null;
+// A game's battery saves. Each game has none, one or several save files (see
+// `SaveFile`); `RomEntry.activeSave` picks the one the game loads and writes
+// back to, and without it (or when it is gone) the oldest one is picked.
+// `getSave` and `putSave` act on the picked save.
+
+function saveKey(romId: string, saveId: string): string {
+  return `${romId}:${saveId}`;
 }
 
-/** Keeps a game's save, and notes on its entry when it last changed (see `RomEntry.savedAt`). */
-export async function putSave(id: string, data: ArrayBuffer) {
-  const now = Date.now();
-  await tx("saves", "readwrite", (s) => s.put({ id, data, updatedAt: now }));
-  await updateRom(id, { savedAt: now });
+function saveRange(romId: string): IDBKeyRange {
+  return IDBKeyRange.bound(`${romId}:`, `${romId}:￿`);
 }
 
-/** A save's size and age, without its data. */
-export async function getSaveMeta(id: string): Promise<{ size: number; updatedAt: number } | null> {
-  const row = await tx<{ id: string; data: ArrayBuffer; updatedAt?: number } | undefined>("saves", "readonly", (s) => s.get(id));
-  return row ? { size: row.data.byteLength, updatedAt: row.updatedAt ?? 0 } : null;
+function request<T>(r: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+function committed(t: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error ?? new Error("The save was not stored"));
+  });
 }
 
 /**
- * A newer build of a game took the old one's place: its save, states and
- * settings move over to the new entry, and the old entry goes.
+ * Runs `body` in one transaction over a game's entry and its save files, so a
+ * write cannot land on a save that another write just picked away or deleted.
+ */
+async function withSaves<T>(
+  mode: IDBTransactionMode,
+  romId: string,
+  body: (files: SaveFile[], entry: RomEntry | undefined, stores: { roms: IDBObjectStore; files: IDBObjectStore }) => T,
+): Promise<T> {
+  const db = await open();
+  const t = db.transaction(["roms", "saveFiles"], mode);
+  const done = committed(t);
+  const stores = { roms: t.objectStore("roms"), files: t.objectStore("saveFiles") };
+  const [entry, files] = await Promise.all([
+    request<RomEntry | undefined>(stores.roms.get(romId)),
+    request<SaveFile[]>(stores.files.getAll(saveRange(romId))),
+  ]);
+  files.sort((a, b) => a.createdAt - b.createdAt || a.saveId.localeCompare(b.saveId));
+  let result: T;
+  try {
+    result = body(files, entry, stores);
+  } catch (error) {
+    done.catch(() => {});
+    t.abort();
+    throw error;
+  }
+  await done;
+  return result;
+}
+
+function picked(files: SaveFile[], entry: RomEntry | undefined): SaveFile | undefined {
+  return files.find((f) => f.saveId === entry?.activeSave) ?? files[0];
+}
+
+function info(file: SaveFile, active: SaveFile | undefined): SaveInfo {
+  return {
+    saveId: file.saveId,
+    name: file.name,
+    size: file.data?.byteLength ?? 0,
+    createdAt: file.createdAt,
+    updatedAt: file.updatedAt,
+    active: file === active,
+  };
+}
+
+/** A new save file, created after every other one of `files` so the list keeps its order. */
+function newSaveFile(romId: string, name: string, data: ArrayBuffer | null, files: SaveFile[]): SaveFile {
+  const now = Date.now();
+  let saveId: string;
+  do saveId = `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  while (files.some((f) => f.saveId === saveId));
+  const createdAt = Math.max(now, ...files.map((f) => f.createdAt + 1));
+  return { key: saveKey(romId, saveId), romId, saveId, name, data, createdAt, updatedAt: now };
+}
+
+/** A game's save files without their data, oldest first, the picked one marked. */
+export async function listSaves(romId: string): Promise<SaveInfo[]> {
+  return withSaves("readonly", romId, (files, entry) => {
+    const active = picked(files, entry);
+    return files.map((f) => info(f, active));
+  });
+}
+
+export async function getSaveFile(romId: string, saveId: string): Promise<SaveFile | null> {
+  return (await tx<SaveFile | undefined>("saveFiles", "readonly", (s) => s.get(saveKey(romId, saveId)))) ?? null;
+}
+
+/** Writes one save file's data (it must exist), and notes on the entry when a save last changed. */
+export async function putSaveFile(romId: string, saveId: string, data: ArrayBuffer) {
+  await withSaves("readwrite", romId, (files, entry, { roms, files: store }) => {
+    const file = files.find((f) => f.saveId === saveId);
+    if (!file) throw new Error(`No save ${saveId} for ${romId}`);
+    const now = Date.now();
+    store.put({ ...file, data, updatedAt: now });
+    if (entry) roms.put({ ...entry, savedAt: now });
+  });
+}
+
+/** Adds a save file (empty without `data`); it is not picked unless it is the game's only one. */
+export async function createSave(romId: string, name: string, data?: ArrayBuffer): Promise<SaveInfo> {
+  return withSaves("readwrite", romId, (files, entry, { roms, files: store }) => {
+    const file = newSaveFile(romId, name, data ?? null, files);
+    store.put(file);
+    if (data && entry) roms.put({ ...entry, savedAt: file.updatedAt });
+    return info(file, picked([...files, file], entry));
+  });
+}
+
+export async function renameSave(romId: string, saveId: string, name: string) {
+  await withSaves("readwrite", romId, (files, _entry, { files: store }) => {
+    const file = files.find((f) => f.saveId === saveId);
+    if (file) store.put({ ...file, name });
+  });
+}
+
+/** Drops a save file for good; when it was the picked one, the oldest left is picked. */
+export async function deleteSave(romId: string, saveId: string) {
+  await withSaves("readwrite", romId, (_files, entry, { roms, files: store }) => {
+    store.delete(saveKey(romId, saveId));
+    if (entry?.activeSave === saveId) {
+      const { activeSave: _gone, ...rest } = entry;
+      roms.put(rest);
+    }
+  });
+}
+
+/** Picks the save file a game loads and writes back to from its next start. */
+export async function setActiveSave(romId: string, saveId: string) {
+  await withSaves("readwrite", romId, (files, entry, { roms }) => {
+    if (!files.some((f) => f.saveId === saveId)) throw new Error(`No save ${saveId} for ${romId}`);
+    if (entry) roms.put({ ...entry, activeSave: saveId });
+  });
+}
+
+/** The picked save's data; null when the game has no save, or the picked one is still empty. */
+export async function getSave(romId: string): Promise<ArrayBuffer | null> {
+  return withSaves("readonly", romId, (files, entry) => picked(files, entry)?.data ?? null);
+}
+
+/**
+ * Writes the picked save, and notes on the entry when it last changed (see
+ * `RomEntry.savedAt`). A game without a save yet gets its first one, "Save 1".
+ */
+export async function putSave(romId: string, data: ArrayBuffer) {
+  await withSaves("readwrite", romId, (files, entry, { roms, files: store }) => {
+    const file = picked(files, entry) ?? newSaveFile(romId, "Save 1", null, files);
+    const now = Date.now();
+    store.put({ ...file, data, updatedAt: now });
+    if (entry) roms.put({ ...entry, savedAt: now, activeSave: file.saveId });
+  });
+}
+
+/**
+ * A newer build of a game took the old one's place: its saves, states and
+ * settings move over to the new entry, and the old entry goes. Every save
+ * file is copied over before the old ones are deleted.
  */
 export async function replaceRom(oldId: string, newId: string) {
   const old = await tx<RomEntry | undefined>("roms", "readonly", (s) => s.get(oldId));
   const entry = await tx<RomEntry | undefined>("roms", "readonly", (s) => s.get(newId));
   if (!old || !entry || oldId === newId) return;
-  const save = await tx<{ id: string; data: ArrayBuffer; updatedAt?: number } | undefined>("saves", "readonly", (s) => s.get(oldId));
-  if (save) await tx("saves", "readwrite", (s) => s.put({ ...save, id: newId }));
+  const oldFiles = await tx<SaveFile[]>("saveFiles", "readonly", (s) => s.getAll(saveRange(oldId)));
+  const newFiles = await tx<SaveFile[]>("saveFiles", "readonly", (s) => s.getAll(saveRange(newId)));
+  let activeSave = old.activeSave;
+  for (const file of oldFiles) {
+    // The new entry may hold saves of its own: a clashing id gets a fresh one.
+    let saveId = file.saveId;
+    if (newFiles.some((f) => f.saveId === saveId)) {
+      saveId = newSaveFile(newId, file.name, null, newFiles).saveId;
+      if (activeSave === file.saveId) activeSave = saveId;
+    }
+    const moved: SaveFile = { ...file, key: saveKey(newId, saveId), romId: newId, saveId };
+    await tx("saveFiles", "readwrite", (s) => s.put(moved));
+    newFiles.push(moved);
+  }
   const states = await tx<StateEntry[]>("states", "readonly", (s) => s.getAll(IDBKeyRange.bound(`${oldId}:`, `${oldId}:￿`)));
   for (const state of states) {
     await tx("states", "readwrite", (s) => s.put({ ...state, key: `${newId}:${state.slot}`, romId: newId }));
   }
-  const { id: _id, title: _title, gameCode: _code, size: _size, ...kept } = old;
-  await tx("roms", "readwrite", (s) => s.put({ ...entry, ...kept, id: newId }));
+  const { id: _id, title: _title, gameCode: _code, size: _size, activeSave: _active, ...kept } = old;
+  await tx("roms", "readwrite", (s) => s.put({ ...entry, ...kept, ...(activeSave ? { activeSave } : {}), id: newId }));
   await deleteRom(oldId);
 }
 

@@ -24,7 +24,8 @@ const CANDIDATES = [
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function launch(url, { width = 900, height = 700 } = {}) {
+// `mute` silences the browser's sound output (checks that run games).
+export async function launch(url, { width = 900, height = 700, mute = false } = {}) {
   const browser = CANDIDATES.find((p) => existsSync(p));
   if (!browser) {
     console.error("no Chrome or Edge found; set PIPIT_BROWSER to a browser executable");
@@ -46,6 +47,7 @@ export async function launch(url, { width = 900, height = 700 } = {}) {
       "--no-sandbox",
       "--disable-dev-shm-usage",
       "--disable-gpu",
+      ...(mute ? ["--mute-audio"] : []),
       "about:blank",
     ],
     { stdio: ["ignore", "ignore", "pipe"] },
@@ -81,8 +83,11 @@ export async function launch(url, { width = 900, height = 700 } = {}) {
   const pending = new Map();
   /** Console output and errors from every page, as `level: text` lines. */
   const logs = [];
+  /** Listeners for every protocol event (file choosers, downloads, …). */
+  const listeners = new Set();
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
+    if (!msg.id) for (const listener of listeners) listener(msg);
     if (msg.id) {
       const waiter = pending.get(msg.id);
       if (!waiter) return;
@@ -128,6 +133,11 @@ export async function launch(url, { width = 900, height = 700 } = {}) {
     ...helpers(undefined),
     logs,
     send,
+    /** Calls `listener(message)` for each event; returns a function that stops it. */
+    onEvent: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     close: () => ws.close(),
     /** Opens `url` in a new window and returns helpers bound to it. */
     newWindow: async (windowUrl) => {

@@ -3,12 +3,14 @@
 // (which drives the ROM panels and refresh()) and pinned to the strip's right end.
 
 import { programRuns } from "../features/programs";
+import { exportSave, pickSaveFile } from "../features/saves";
 import { forget, isDesktop, pickInfiniteFusion } from "../platform/desktop";
 import * as storage from "../platform/storage";
-import { INFINITE_FUSION_NAME, type ProgramEntry, type RomEntry, type System } from "../types";
+import { INFINITE_FUSION_NAME, type ProgramEntry, type RomEntry, type SaveInfo, type System } from "../types";
 import { icon } from "./icons";
 import { ProgramDialog } from "./program-dialog";
 import { gameFailureText, ProgramList, type Ask } from "./program-list";
+import { SaveList } from "./save-list";
 
 /** One line of the keyboard summary: an action and the key(s) bound to it. */
 export interface KeyHelpRow {
@@ -391,11 +393,73 @@ export class Library {
       item.querySelector(".rom-name")!.append(mark);
     }
     item.querySelector(".rom-delete")!.addEventListener("click", async () => {
-      if (confirm(`Remove "${entry.name}" and its save data from this device?`)) {
+      if (confirm(`Remove "${entry.name}" and all its saves from this device?`)) {
         await storage.deleteRom(entry.id);
         await this.refresh();
       }
     });
+    const saves = this.saveList(entry);
+    item.querySelector(".rom-delete")!.before(saves.toggle);
+    item.append(saves.panel);
+    item.classList.add("has-saves");
     return item;
   }
+
+  /** The game's save files, unfolding under its entry. */
+  private saveList(entry: RomEntry): SaveList {
+    return new SaveList({
+      label: entry.name,
+      note: "The picked save is the one the game loads when it starts, and saves to. Picking another while the game runs counts from its next start.",
+      empty: "No save yet. The game makes its first one when it saves.",
+      ask: (...question) => this.ask(...question),
+      load: async () => {
+        const saves = await storage.listSaves(entry.id);
+        return {
+          items: saves.map((s) => ({ id: s.saveId, name: s.name, detail: saveDetail(s), empty: s.size === 0 })),
+          picked: saves.find((s) => s.active)?.saveId ?? null,
+        };
+      },
+      pick: (saveId) => storage.setActiveSave(entry.id, saveId),
+      add: async () => {
+        const names = new Set((await storage.listSaves(entry.id)).map((s) => s.name));
+        let n = names.size + 1;
+        while (names.has(`Save ${n}`)) n++;
+        return (await storage.createSave(entry.id, `Save ${n}`)).saveId;
+      },
+      rename: (saveId, name) => storage.renameSave(entry.id, saveId, name),
+      remove: (saveId) => storage.deleteSave(entry.id, saveId),
+      importInto: async (saveId) => {
+        const data = await pickSaveFile();
+        if (!data) return;
+        const file = await storage.getSaveFile(entry.id, saveId);
+        if (!file) return;
+        if (file.data) {
+          const yes = await this.ask(
+            `Replace ${file.name}?`,
+            `The file takes the place of what "${file.name}" holds now. Export it first to keep a copy.`,
+            { confirm: "Replace", cancel: "Keep it" },
+          );
+          if (!yes) return;
+        }
+        await storage.putSaveFile(entry.id, saveId, data);
+      },
+      exportItem: async (saveId) => {
+        const file = await storage.getSaveFile(entry.id, saveId);
+        if (!file?.data) return;
+        const several = (await storage.listSaves(entry.id)).length > 1;
+        exportSave(file.data, several ? `${entry.name} - ${file.name}` : entry.name);
+      },
+    });
+  }
+}
+
+/** "Saved 07/12/2026, 14:02 · 128 KB", or "Empty". */
+function saveDetail(save: SaveInfo): string {
+  if (save.size === 0) return "Empty";
+  const size =
+    save.size >= 1048576 ? `${(save.size / 1048576).toFixed(1)} MB`
+    : save.size >= 1024 ? `${Math.round(save.size / 1024)} KB`
+    : `${save.size} bytes`;
+  const when = save.updatedAt ? `Saved ${new Date(save.updatedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}` : "Saved before dates were kept";
+  return `${when} · ${size}`;
 }

@@ -73,3 +73,17 @@ In the desktop app the Other panel is a saved launcher. **Add a program…** ope
 - Audio goes to an `AudioWorklet` with a small ring buffer that resamples 32768 Hz
   to the device rate.
 - ROMs, saves and settings live in IndexedDB. Nothing leaves the device.
+
+## Several saves per game
+
+Each GBA, GBC and DS game can keep several save files, so one game can hold, say, a Nuzlocke run and a casual one. These are the game's own battery saves (what the cartridge writes), not save states; save states are a separate store and are not touched.
+
+**On screen.** A game card folded looks as it always did, with a small arrow before its ✕. The arrow opens the list of the game's saves (`ui/save-list.ts`, used by `ui/library.ts`). Each save shows its name, when it was last saved and its size, and the picked one is marked. From the list the user can pick a save, add an empty one, rename, delete (after a confirmation; the last save can be deleted too), import a `.sav` into a save (after a confirmation when the save already holds data) and export a save as `.sav`. The list is generic: it takes items and optional callbacks, and an action without a callback is hidden, so the Other tab can reuse it with the actions it supports. Its API is in the vault note *Save-file list component*.
+
+**Which save a game uses.** The game loads the save that was picked when it starts, and every write goes to that save only: the periodic write-back, the in-game menu's import, a GBA game in the DS's GBA slot, and playing together. Picking another save while a game runs counts from its next start. A game with no save yet starts its first save, `Save 1`, on its first write.
+
+**Storage** (`platform/storage.ts`). The `saveFiles` store holds one row per save, keyed `<romId>:<saveId>`: `SaveFile` in `types.ts` with a name, the data (empty for a new save), and when it was created and last saved. `RomEntry.activeSave` names the picked one; if it is missing or points to a deleted save, the oldest save is used. `getSave` and `putSave` act on the picked save, and `listSaves`, `createSave`, `renameSave`, `deleteSave`, `setActiveSave`, `getSaveFile` and `putSaveFile` work on a named one. Deleting or replacing a game (updating it to another build) carries all its saves with it.
+
+**The upgrade.** The database moved from version 3 to 4 to add the store. The upgrade copies every existing save into its game as the first save, `Save 1`, byte for byte, and does it inside the upgrade transaction, so a failure leaves the database at version 3. The old `saves` rows are left in place as a backup that nothing reads.
+
+**Sending a game.** The send dialog shows the name of the picked save, and that save is what travels. The receiving device keeps it as a new save named after the sender's and picks it, or, if the receiver chooses, writes it into its own picked save; no other save is changed. A sender that sends no save name (an older Pipit) arrives as "Received save".

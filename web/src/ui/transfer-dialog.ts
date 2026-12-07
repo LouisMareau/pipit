@@ -26,16 +26,45 @@ export interface OfferView {
   identical: RomCandidate | null;
   /** Other builds of the same game here (same console, code and title). */
   candidates: RomCandidate[];
-  /** This device's own save of the game, when the ROM is here. */
-  localSave: { updatedAt: number } | null;
+  /** The picked save of each game here the save could go to (`identical` and `candidates`), by id. */
+  localSaves: Record<string, LocalSave | null>;
+}
+
+/** A game's picked save on this device. */
+export interface LocalSave {
+  name: string;
+  size: number;
+  updatedAt: number;
 }
 
 export interface ReceiveChoice {
   rom: "skip" | "add" | { update: string };
   save: boolean;
+  /** Write the save into the game's picked save here, instead of keeping it as a new save. */
+  saveInto: boolean;
 }
 
 const when = (ms: number) => (ms ? new Date(ms).toLocaleString() : "an unknown time");
+
+const radio = (name: string, value: string, label: string, checked = false) => {
+  const row = document.createElement("label");
+  row.className = "row";
+  row.innerHTML = `<input type="radio" /><span></span>`;
+  const input = row.querySelector("input")!;
+  input.name = name;
+  input.value = value;
+  input.checked = checked;
+  row.querySelector("span")!.textContent = label;
+  return row;
+};
+
+const note = (text: string) => {
+  const p = document.createElement("p");
+  p.className = "muted small";
+  p.textContent = text;
+  return p;
+};
+
 const STEPS = ["send-items", "code", "connect", "verify", "offer", "progress"] as const;
 
 export class TransferDialog {
@@ -128,18 +157,21 @@ export class TransferDialog {
       const code = this.input().value.trim().toUpperCase();
       if (code.length === 8) this.onConnect(code);
     });
-    this.element.querySelector(".transfer-offer")!.addEventListener("change", () => this.updateSaveChoice());
+    this.element.querySelector(".transfer-offer")!.addEventListener("change", (e) => {
+      // Choosing where the save goes changes nothing else (and redrawing would lose the focus).
+      if ((e.target as HTMLInputElement).name !== "transfer-save") this.updateSaveChoice();
+    });
   }
 
-  /** The sender's start: what there is to send. */
-  openSend(entry: RomEntry, romSize: number, save: { size: number; updatedAt: number } | null) {
+  /** The sender's start: what there is to send (the game's picked save, named). */
+  openSend(entry: RomEntry, romSize: number, save: LocalSave | null) {
     this.reset("Send to another device");
     this.element.querySelector(".transfer-game")!.textContent = entry.name;
     this.element.querySelector(".transfer-rom-size")!.textContent = `(${sizeText(romSize)})`;
     const saveBox = this.element.querySelector<HTMLInputElement>('[data-item="save"]')!;
     saveBox.checked = save !== null;
     saveBox.disabled = save === null;
-    this.element.querySelector(".transfer-save-info")!.textContent = save ? `(${sizeText(save.size)}, from ${when(save.updatedAt)})` : "(none yet)";
+    this.element.querySelector(".transfer-save-info")!.textContent = save ? `"${save.name}" (${sizeText(save.size)}, from ${when(save.updatedAt)})` : "(none yet)";
     this.show("send-items");
     this.open();
   }
@@ -178,34 +210,20 @@ export class TransferDialog {
     const h3 = document.createElement("h3");
     h3.textContent = `${offer.rom.name} (${sizeText(offer.rom.size)})`;
     box.append(h3);
-    const radio = (value: string, label: string, checked = false) => {
-      const row = document.createElement("label");
-      row.className = "row";
-      row.innerHTML = `<input type="radio" name="transfer-rom" /><span></span>`;
-      const input = row.querySelector("input")!;
-      input.value = value;
-      input.checked = checked;
-      row.querySelector("span")!.textContent = label;
-      return row;
-    };
-    const note = (text: string) => {
-      const p = document.createElement("p");
-      p.className = "muted small";
-      p.textContent = text;
-      return p;
-    };
     if (identical) box.append(note(`This ROM is already in your library as "${identical.name}".`));
     else if (!offer.romData) box.append(note("The sender keeps the ROM to itself; you need it here to receive its save."));
     else {
-      box.append(radio("add", "Add it to your library", candidates.length === 0));
-      candidates.forEach((c, i) => box.append(radio(`update:${c.id}`, `Replace "${c.name}" with it, keeping that one's save and states`, i === 0)));
-      box.append(radio("skip", "Skip the ROM"));
+      box.append(radio("transfer-rom", "add", "Add it to your library", candidates.length === 0));
+      candidates.forEach((c, i) => box.append(radio("transfer-rom", `update:${c.id}`, `Replace "${c.name}" with it, keeping that one's saves and states`, i === 0)));
+      box.append(radio("transfer-rom", "skip", "Skip the ROM"));
     }
     if (offer.save) {
       const row = document.createElement("label");
       row.className = "row";
       row.innerHTML = `<input type="checkbox" data-offer="save" checked /><span></span>`;
-      box.append(row);
+      const where = document.createElement("div");
+      where.className = "transfer-save-where";
+      box.append(row, where);
       this.view = view;
       this.updateSaveChoice();
     } else {
@@ -218,22 +236,45 @@ export class TransferDialog {
 
   private view: OfferView | null = null;
 
-  /** The save needs somewhere to go: the ROM here, or one being received. */
+  /**
+   * The save needs somewhere to go: the ROM here, or one being received. It
+   * becomes a new save of that game, or, when the player chooses so, replaces
+   * the game's picked save; no other save is touched either way.
+   */
   private updateSaveChoice() {
     const view = this.view;
     const row = this.element.querySelector<HTMLInputElement>('[data-offer="save"]');
-    if (!view?.offer.save || !row) return;
+    const where = this.element.querySelector<HTMLElement>(".transfer-save-where");
+    if (!view?.offer.save || !row || !where) return;
     const target = view.identical !== null || (this.romChoice() !== "skip" && view.offer.romData);
     row.disabled = !target;
     if (!target) row.checked = false;
     const sender = view.offer.save;
-    const mine = view.localSave;
-    const age = mine ? (sender.updatedAt > mine.updatedAt ? "newer than" : "older than") : null;
-    row.nextElementSibling!.textContent = !target
-      ? "Save (take the ROM to have somewhere to put it)"
-      : mine
-        ? `Save from ${when(sender.updatedAt)}, ${age} yours from ${when(mine.updatedAt)}: replace yours`
-        : `Save from ${when(sender.updatedAt)} (${sizeText(sender.size)}); you have none here yet`;
+    const named = sender.name ? `"${sender.name}" ` : "";
+    row.nextElementSibling!.textContent = target
+      ? `Save ${named}from ${when(sender.updatedAt)} (${sizeText(sender.size)})`
+      : "Save (take the ROM to have somewhere to put it)";
+    const into = where.querySelector<HTMLInputElement>('input[value="into"]')?.checked === true;
+    where.replaceChildren();
+    if (!target) return;
+    const mine = this.targetSave(view);
+    if (!mine) {
+      where.append(note("It becomes a save of the game here, and the picked one."));
+      return;
+    }
+    const relative = sender.updatedAt === mine.updatedAt ? "as old as" : sender.updatedAt > mine.updatedAt ? "older than" : "newer than";
+    const age = !mine.size ? "empty" : `from ${when(mine.updatedAt)}, ${relative} this one`;
+    where.append(
+      radio("transfer-save", "new", "Keep it as a new save and pick it; your saves stay as they are", !into),
+      radio("transfer-save", "into", `Write it into your picked save "${mine.name}" (${age}), replacing it`, into),
+    );
+  }
+
+  /** The picked save of the game here the save would go to, if that game has one. */
+  private targetSave(view: OfferView): LocalSave | null {
+    const rom = this.romChoice();
+    const id = view.identical?.id ?? (rom.startsWith("update:") ? rom.slice(7) : null);
+    return id ? (view.localSaves[id] ?? null) : null;
   }
 
   private romChoice(): string {
@@ -242,9 +283,11 @@ export class TransferDialog {
 
   private readChoice(): ReceiveChoice {
     const rom = this.romChoice();
+    const save = this.element.querySelector<HTMLInputElement>('[data-offer="save"]')?.checked === true;
     return {
       rom: rom === "add" ? "add" : rom.startsWith("update:") ? { update: rom.slice(7) } : "skip",
-      save: this.element.querySelector<HTMLInputElement>('[data-offer="save"]')?.checked === true,
+      save,
+      saveInto: save && this.element.querySelector<HTMLInputElement>('input[name="transfer-save"][value="into"]')?.checked === true,
     };
   }
 

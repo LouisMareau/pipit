@@ -1867,3 +1867,175 @@ body[data-chrome="drawer"] .toast {
     padding: 0 0 8px 16px;
   }
 }
+
+/* A list of save files unfolding under an entry (ui/save-list.ts): a game's
+   battery saves in the library. The picked one carries a filled dot. */
+.rom.has-saves {
+  flex-wrap: wrap;
+}
+
+.save-list-toggle {
+  align-self: stretch;
+  height: auto;
+  width: 44px;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.save-list-toggle:hover,
+.save-list-toggle[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.save-list {
+  flex: 0 0 100%;
+  min-width: 0;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--surface-2);
+}
+
+.save-list-note {
+  margin: 0 4px 8px;
+}
+
+.save-list-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.save-list-empty {
+  padding: 8px 4px;
+}
+
+.save-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  border: 1px solid transparent;
+}
+
+.save-item.picked {
+  border-color: var(--accent);
+}
+
+.save-pick {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.save-pick {
+  cursor: pointer;
+}
+
+button.save-pick:hover {
+  background: var(--surface-2);
+}
+
+.save-item.picked button.save-pick {
+  cursor: default;
+}
+
+.save-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+}
+
+.save-item.picked .save-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.save-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.save-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.save-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding-right: 4px;
+}
+
+.save-actions .btn.small {
+  padding: 8px 10px;
+  min-height: 40px;
+}
+
+.save-actions .btn-icon {
+  width: 40px;
+  height: 40px;
+}
+
+.save-actions .rom-delete {
+  border-radius: var(--radius);
+}
+
+.save-rename {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+}
+
+.save-rename input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.save-list-footer {
+  margin-top: 8px;
+}
+
+.save-list-error {
+  margin: 8px 4px 0;
+  color: var(--danger);
+}
+
+.save-list-error:empty {
+  display: none;
+}
+
+/* A phone: the actions go under the save's name. */
+@media (max-width: 420px) {
+  .save-actions {
+    width: 100%;
+    padding: 0 4px 4px 34px;
+  }
+}
