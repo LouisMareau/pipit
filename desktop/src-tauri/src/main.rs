@@ -7,15 +7,29 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+#[cfg(windows)]
+mod game_audio;
 mod games;
+mod host;
 mod runs;
 mod saves;
+
+use tauri::{Manager, WindowEvent};
 
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
             bridge::setup(app.handle());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // A hosted game lives inside the main window: stop it before the
+            // window goes, or it would run on with nowhere to draw.
+            if window.label() == "main"
+                && matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed)
+            {
+                window.app_handle().state::<bridge::Bridge>().kill_hosted();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             bridge::pick_folder,
@@ -28,6 +42,10 @@ fn main() {
             bridge::launch,
             bridge::stop,
             bridge::list_runs,
+            bridge::host_place,
+            bridge::host_key,
+            bridge::host_focus,
+            bridge::host_volume,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pipit");

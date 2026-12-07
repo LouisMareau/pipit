@@ -17,7 +17,7 @@ import {
   type ProgramStatus,
 } from "../features/programs";
 import * as desktop from "../platform/desktop";
-import type { BridgeCode, CheckedExecutable, SaveSlot } from "../platform/desktop";
+import type { BridgeCode, BridgeResult, CheckedExecutable, SaveSlot } from "../platform/desktop";
 import * as storage from "../platform/storage";
 import { programKind, type ProgramEntry } from "../types";
 import { explain } from "./program-dialog";
@@ -71,6 +71,8 @@ export class ProgramList {
   onEdit: ((entry: ProgramEntry) => void) | null = null;
   /** Called with the saved entries each time the list is redrawn (after an add, edit or removal). */
   onChange: ((entries: ProgramEntry[]) => void) | null = null;
+  /** Launches Pokémon Infinite Fusion 2 (on save `slot`) inside Pipit's game screen instead of its own window. */
+  onHost: ((entry: ProgramEntry, slot?: string) => Promise<BridgeResult<string>>) | null = null;
   private entries: ProgramEntry[] = [];
   private cards = new Map<string, HTMLLIElement>(); // entry id → card
   private errors = new Map<string, string>(); // entry id → why the last launch, stop or re-pick failed
@@ -273,7 +275,12 @@ export class ProgramList {
     this.update();
     const running = programRuns.state(entry.executableId).running;
     const slot = slotToOpen(this.latest(entry), this.slots.get(entry.id) ?? []);
-    const result = running ? await programRuns.stop(entry.executableId) : await programRuns.launch(this.latest(entry), slot);
+    const host = programKind(entry) === "infinite-fusion-2" ? this.onHost : null;
+    const result = running
+      ? await programRuns.stop(entry.executableId)
+      : host
+        ? await host(this.latest(entry), slot)
+        : await programRuns.launch(this.latest(entry), slot);
     this.busy.delete(entry.id);
     if (!result.ok) {
       // A refused pick: the slots changed on disk since they were listed.

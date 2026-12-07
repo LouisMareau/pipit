@@ -191,14 +191,35 @@ in two halves with a narrow line between them.
 - **The shell** (`desktop/src-tauri/src/`). `bridge.rs` keeps the folders the
   user picked and the programs checked inside them under random ids, saved as
   `registry.json` in the app's data folder; `runs.rs` starts, watches and stops
-  programs; `games.rs` recognises a specific game in a folder. The page never
+  programs; `games.rs` recognises a specific game in a folder; `host.rs` takes
+  a game's window into Pipit's window and keeps it on a box of the page, and
+  `game_audio.rs` sets the game's own volume (both Windows only). The page never
   sends a path: `launch` takes an id, and the shell re-checks the file before
   every start. Arguments go to the program one by one, never through a shell.
 - **The page** (`web/`). `platform/desktop.ts` wraps the commands and answers
   "not available" outside the desktop app (`isDesktop()` looks for Tauri's
   marker on `window`). `ui/library.ts` builds the panel, `ui/program-list.ts`
   the cards, `ui/program-dialog.ts` the add and edit dialog, and
-  `features/programs.ts` follows the started and exited events.
+  `features/programs.ts` follows the started and exited events. Infinite
+  Fusion 2 is the one program shown in Pipit's own game screen:
+  `ui/hosted-game.ts` is that screen and `features/hosted.ts` holds its pure
+  rules (the 4:3 box, the key mapping, the phase reducer).
+
+**The hosted game screen.** For a hosted run the page and the shell split the
+work like this. The page leaves a clear hole where the game box is, and
+reports the box (CSS pixels and pixel ratio) with `host_place`. The shell,
+which owns the game's process and window, makes the game's window a child of
+Pipit's window on that box, so the game draws itself: no frame is copied and
+the sound is the game's own. The web view is made transparent while a game is
+hosted, and it is drawn over the game, so the hole is what lets the game show
+through and Pipit's dialogs still draw above it. The page's keys, pad and touch
+reach the game as `host_key` calls, and its volume as `host_volume`. Capturing
+a hidden window into a canvas was weighed and kept as a fallback only; the
+reasons are in the vault note *Pokémon Infinite Fusion 2 hosted in the game
+screen: design*. The commands and limits are in
+[desktop/README.md](../desktop/README.md#playing-infinite-fusion-2-inside-pipit).
+Other builds compile the host commands as stubs that answer `not_available`,
+and the browser build never reaches this screen.
 
 **The entry model.** What the user sees (name, arguments, kind) is a saved
 entry, `ProgramEntry` in `web/src/types.ts`: `id`, `name`, `kind`, `folderId`

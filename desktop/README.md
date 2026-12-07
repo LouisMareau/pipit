@@ -38,12 +38,16 @@ The Rust side is `src-tauri/src/bridge.rs` (folders, programs, the saved list) a
 | `check_executable(folderId, fileName)` | Checks that the file is in that folder and remembers it as a program that can be launched. On Windows only `.exe` is accepted. |
 | `pick_infinite_fusion` | Opens the folder dialog, looks for Pokémon Infinite Fusion 2 in what was picked (see [below](#pokémon-infinite-fusion-2)) and remembers the game's own folder and program. Returns the same answer as `check_executable`, or nothing if the user cancels. |
 | `list_registry`, `forget(id)` | Show what is remembered; forget a folder (with its programs) or one program. |
-| `launch(executableId, args?)` | Starts a remembered program with its folder as the working directory. Returns a run id and the process id. |
-| `stop(runId)` | Ends a running program and the processes it started. |
+| `launch(executableId, args?, hosted?)` | Starts a remembered program with its folder as the working directory. Returns a run id and the process id. With `hosted` the program's window is taken into Pipit's window (see [below](#playing-infinite-fusion-2-inside-pipit)). |
+| `stop(runId)` | Ends a running program and the processes it started. A hosted game is asked to close first and is killed after 3 seconds if it does not. |
 | `list_runs` | Lists the programs running now. |
 | `list_save_slots(kind)`, `pick_save_slot(executableId, slot)` | The save slots of Infinite Fusion 2 and the pick for its next launch (see [Saves](#pokémon-infinite-fusion-2)). |
+| `host_place(runId, rect, scale, layer)` | Hosted runs only. Puts the game's window over a box of the page. `rect` is in CSS pixels, `scale` is the page's pixel ratio, `layer` is `front`, `behind` or `hidden`. |
+| `host_key(runId, code, down)` | Hosted runs only. Sends one key press or release (`code` is a `KeyboardEvent.code`) to the game's own window, never to the foreground. |
+| `host_volume(runId, volume, muted)` | Hosted runs only. Sets the game's own sound level (0 to 1) and mute. |
+| `host_focus(runId)` | Hosted runs only. Gives the game's window the keyboard. The page does not use it today. |
 
-Two events go to the main window: `desktop://started` (run id, program id, process id) and `desktop://exited` (run id, program id, exit code or signal, and whether `stop` ended it). `exited` always comes after `started`, once per run. A second launch of a program that is still running is refused. Closing the window kills nothing.
+Three events go to the main window: `desktop://started` (run id, program id, process id), `desktop://exited` (run id, program id, exit code or signal, and whether `stop` ended it) and, for hosted runs, `desktop://hosted` (run id, and whether the game's window is inside Pipit now). `exited` always comes after `started`, once per run. A second launch of a program that is still running is refused. Closing the window kills nothing, except a game hosted in it (see below).
 
 ### The rule: ids, never paths
 
@@ -93,6 +97,48 @@ The first Pokémon Infinite Fusion (the Kanto game, whose title is plain `infini
 - **Other programs.** A program added with **Add a program…** has no save list: Pipit does not know where it saves.
 
 **Pipit bundles and downloads nothing of the game.** It reads two things in the folder you pick (`Game.ini` and the presence of `Data\Scripts.rxdata`) and lists folders; it copies nothing and writes nothing into the game folder. Any sprites or data the game fetches while it runs are the game's own doing. You install the game yourself. See [docs/legal.md](../docs/legal.md).
+
+### Playing Infinite Fusion 2 inside Pipit
+
+**What you see.** Launch on the Infinite Fusion 2 card opens a Pipit game screen with a back button, a Volume slider, Mute, Fullscreen and touch controls. The game is drawn in a 4:3 box in that screen, like a console game. No second window opens. The back button asks before it stops the game. When the game closes or crashes, you are back on the Other tab and the card shows how it ended. Other programs keep opening in their own window.
+
+**How to try it.** Windows only, with the game added as above:
+
+```bash
+cd desktop
+npm install
+npm run dev
+```
+
+Then open the Other tab and press Launch on the game. `npm run dev` shows the hosted screen too; `npm run build` makes the installer. The browser and phone builds do not have it: their Other tab still says it needs the desktop app.
+
+**Which way was chosen, and why.** The shell takes the game's own window and makes it a child of Pipit's window, placed over the game box. Two ways were weighed; the full reasoning is in the vault note *Pokémon Infinite Fusion 2 hosted in the game screen: design*.
+
+- *Take the window in (chosen).* The game keeps drawing itself, so there is no copy of the picture and no added delay. Its sound, mouse and touch work as they always do.
+- *Hide the window and capture its picture.* It was kept as the fallback. A hidden game window would not reliably get the keyboard or a controller, and each frame would have to cross from the shell to the page.
+
+The design expected Pipit's menus not to draw over a native child window. The real game showed the opposite: the web view is drawn over it. So the page leaves a clear hole where the game box is, and the game shows through it. While you play, the game is placed in front, so it also gets the mouse and touch itself. While a Pipit dialog is open (the stop question, for example), the game is placed behind the page so the dialog gets the input.
+
+**How it works.** `src-tauri/src/host.rs` watches for the game's window with a Windows event hook, takes it in the moment it is created (so it is never seen on its own) and keeps it on the box the page reports. If the game switches itself to fullscreen, the shell sends it its own Alt+Enter back and takes the window in again. `src-tauri/src/game_audio.rs` finds the game's sound sessions and sets their volume and mute. The page side is `web/src/ui/hosted-game.ts` with its rules in `web/src/features/hosted.ts`.
+
+**Input.** The keyboard is sent to the game as it is, key for key. Tab, Alt and Windows-key combinations, and key repeats, stay with Pipit. A controller or the touch controls are turned into the game's own keys (Essentials' defaults: A is C, B is X, Start is Escape, Select is Z, L and R are Q and W, the D-pad is the arrows). Pipit's own key bindings do not apply to this game.
+
+**Sound.** The game plays its own sound. The Volume slider is Pipit's volume setting, and with Mute it changes the level of the game's own sound session, so it also takes effect when the game starts its sound late. Pipit remembers the level the game had and puts it back when the game stops. The game's own volume settings stay separate. Pipit does not record or capture the sound.
+
+**Cleaning up.** The ids rule holds: the page names only a run id, and the shell takes the process and window from its own table. Closing Pipit kills a hosted game, because its window cannot outlive Pipit's. Stopping, closing the game and a crash all return to the Other tab with no process left.
+
+**Limits.**
+
+- Windows only. Elsewhere the four host commands (`host_place`, `host_key`, `host_focus`, `host_volume`) and a hosted `launch` answer `not_available`.
+- The game's picture is whatever the game draws; Pipit's filters and shaders do not apply to it.
+- Pipit's key bindings do not apply, and a real Alt+Enter is kept by Pipit. Pipit's Fullscreen button is the way to go fullscreen.
+- After the game switched itself to fullscreen and back, it drew about 1.24 times too large in its box in the checks made.
+- Display scaling above 100 percent and moving between monitors with different scaling were not tested on a real game; the three monitors tried were all at 100 percent, and moving between them worked.
+- After a page reload during a hosted run, the card shows Stop but the game screen does not reopen, and the game's window stays on top of the library at its last box until it is stopped from its card.
+- Only the game's main window is taken in. An error dialog the game opens (a standard Windows dialog, class `#32770`) is deliberately left alone, so it shows as its own window and can be read and closed.
+- The game starts drawing at 512 by 384 and only fills its box once its size changes. The shell makes that change itself: it nudges the window one pixel narrow and back about 3 and 8 seconds after taking the game in, and again shortly after the game resizes itself. So for the first few seconds after launch the picture can sit small in the corner of the box. (A fix was checked on the real copy: small at 2.5 s, filling the box at 14 s.)
+- Pipit's Fullscreen button was a black box until the page made the browser's fullscreen backdrop transparent (`.hosted-player::backdrop` in `web/src/ui/styles.css`). It then showed the game at 2808 by 2106 inside a 3840 by 2160 window. It was not tried with a real mouse click: the game holds the keyboard focus, so a scripted fullscreen request was refused.
+- Not checked on the real copy: a real keyboard and a real controller or touch screen (faked ones were used), the game's own saves (the copy had none), and the sound by ear (the checks ran muted). Measured delay from key to changed picture: about 47 ms in the middle (22 to 64 ms in ten tries).
 
 ### Why no shell or file plugin
 

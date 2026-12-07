@@ -507,6 +507,72 @@ kbd {
   display: none;
 }
 
+/* A hosted game (ui/hosted-game.ts): its own window sits in Pipit's (in front
+   while playing, behind only under a Pipit dialog), but WebView2 draws the page
+   on top either way, so the page is see-through down to the game's box.
+   Everything above the hole is transparent; the hole's shadow paints the rest
+   of the screen box (which clips it), and the toolbar and touch controls keep
+   their own backgrounds. */
+html.hosting,
+html.hosting body,
+html.hosting #app,
+.hosted-player,
+.hosted-player .stage,
+.hosted-player .screen-box {
+  background: transparent;
+}
+
+/* In fullscreen the browser draws a black backdrop behind the element, over
+   everything beneath it: the game under the page would show black. */
+.hosted-player::backdrop {
+  background: transparent;
+}
+
+.hosted-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hosted-volume {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hosted-volume input {
+  width: 96px;
+}
+
+.hosted-hole {
+  position: absolute;
+  box-shadow: 0 0 0 100vmax #000;
+  outline: none;
+}
+
+/* Until the game's window is in: dark, not whatever lies behind the page. */
+.hosted-hole.waiting {
+  background: #000;
+}
+
+.hosted-status {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.hosted-status:empty {
+  display: none;
+}
+
 .menu-actions .actions {
   flex-wrap: wrap;
 }

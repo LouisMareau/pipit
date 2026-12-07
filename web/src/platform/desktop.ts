@@ -42,7 +42,14 @@ export type BridgeCode =
   | "no_saves"
   | "saves_unreadable"
   | "backup_failed"
-  | "hold_failed";
+  | "hold_failed"
+  // A hosted game (one whose window sits inside Pipit's).
+  | "host_failed"
+  | "not_hosted"
+  | "not_attached"
+  | "bad_rect"
+  | "unknown_key"
+  | "bad_volume";
 
 export type BridgeResult<T> =
   | { ok: true; value: T }
@@ -159,9 +166,13 @@ export const listRegistry = () => call<RegistryListing>("list_registry");
 /** Removes a program, or a folder with its programs. */
 export const forget = (id: string) => call<boolean>("forget", { id });
 
-/** Starts a program the user added, in its folder; each argument reaches it as is, never through a shell. */
-export const launch = (executableId: string, args: string[] = []) =>
-  call<{ runId: string; pid: number }>("launch", { executableId, args });
+/**
+ * Starts a program the user added, in its folder; each argument reaches it as
+ * is, never through a shell. `hosted` (Windows only) takes its window into
+ * Pipit's: `onHosted` says when, `hostPlace` puts it, and closing Pipit ends it.
+ */
+export const launch = (executableId: string, args: string[] = [], hosted = false) =>
+  call<{ runId: string; pid: number }>("launch", { executableId, args, ...(hosted ? { hosted } : {}) });
 
 /** The save slots of a kind of game (only "infinite-fusion-2" has any), as they are on disk now. */
 export const listSaveSlots = (kind: string) => call<SaveSlot[]>("list_save_slots", { kind });
@@ -180,6 +191,38 @@ export const stop = (runId: string) => call<boolean>("stop", { runId });
 /** Runs still alive, for a page that reloaded while a program ran. */
 export const listRuns = () => call<Run[]>("list_runs");
 
+/** How a hosted game's window sits: over the page's box and taking its mouse and touch, seen under the page (which takes the input), or not shown. */
+export type HostLayer = "front" | "behind" | "hidden";
+
+/** When a hosted game's window is taken into Pipit's (`attached`) and when it is gone. */
+export interface HostedChange {
+  runId: string;
+  attached: boolean;
+}
+
+/**
+ * Puts a hosted game's window over `rect` (CSS pixels of the viewport) at the
+ * page's `devicePixelRatio`. Works before the window exists: it is applied
+ * when the window is taken in. The page only shows the game where it leaves
+ * itself transparent.
+ */
+export const hostPlace = (runId: string, rect: { x: number; y: number; width: number; height: number }, layer: HostLayer) =>
+  call<boolean>("host_place", { runId, rect, scale: window.devicePixelRatio || 1, layer });
+
+/** Presses (`down`) or releases a key of a hosted game, named by `KeyboardEvent.code`; it goes to the game's window only. */
+export const hostKey = (runId: string, code: string, down: boolean) => call<boolean>("host_key", { runId, code, down });
+
+/**
+ * Sets a hosted game's own sound: it plays through its own audio session
+ * (as in the system mixer), which Pipit's page audio cannot reach. Applied as
+ * soon as the game has made a sound; Pipit puts the game's earlier mixer
+ * level back when it closes.
+ */
+export const hostVolume = (runId: string, volume: number, muted: boolean) => call<boolean>("host_volume", { runId, volume, muted });
+
+/** Calls `handler` when a hosted game's window is taken in or is gone; at start-up expect true, false, true. */
+export const onHosted = (handler: (change: HostedChange) => void) => on("desktop://hosted", handler);
+
 /** Calls `handler` each time a program starts; the value is the function that stops listening. */
 export const onStarted = (handler: (run: Run) => void) => on("desktop://started", handler);
 
@@ -188,6 +231,6 @@ export const onExited = (handler: (exit: RunExit) => void) => on("desktop://exit
 
 /** `window.pipitDesktop` in dev builds: the bridge from the dev console, e.g. `await pipitDesktop.pickFolder()`. */
 export function exposeForDevConsole() {
-  const bridge = { isDesktop, pickFolder, checkExecutable, pickInfiniteFusion, listRegistry, forget, listSaveSlots, pickSaveSlot, launch, stop, listRuns, onStarted, onExited };
+  const bridge = { isDesktop, pickFolder, checkExecutable, pickInfiniteFusion, listRegistry, forget, listSaveSlots, pickSaveSlot, launch, stop, listRuns, onStarted, onExited, hostPlace, hostKey, onHosted };
   (window as unknown as { pipitDesktop: typeof bridge }).pipitDesktop = bridge;
 }

@@ -122,6 +122,23 @@ impl Runs {
         self.live.lock().unwrap().values().map(|r| r.started.clone()).collect()
     }
 
+    /// Marks a live run as stopped by the user before it is asked to close
+    /// itself, so its exit reports `stopped`. Returns whether it is live.
+    pub fn mark_stopped(&self, run_id: &str) -> bool {
+        match self.live.lock().unwrap().get(run_id) {
+            Some(run) => {
+                run.stopped.store(true, Ordering::SeqCst);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether a run is still alive.
+    pub fn is_live(&self, run_id: &str) -> bool {
+        self.live.lock().unwrap().contains_key(run_id)
+    }
+
     /// Ends a run and, on Windows, the programs it started. Blocks until the
     /// kill is done (taskkill can take a moment); the exit itself is reported
     /// by the waiter as usual.

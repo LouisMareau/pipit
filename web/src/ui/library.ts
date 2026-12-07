@@ -4,7 +4,7 @@
 
 import { programRuns } from "../features/programs";
 import { exportSave, pickSaveFile } from "../features/saves";
-import { forget, isDesktop, pickInfiniteFusion } from "../platform/desktop";
+import { forget, isDesktop, pickInfiniteFusion, type BridgeResult } from "../platform/desktop";
 import * as storage from "../platform/storage";
 import { INFINITE_FUSION_NAME, type ProgramEntry, type RomEntry, type SaveInfo, type System } from "../types";
 import { icon } from "./icons";
@@ -71,6 +71,8 @@ export class Library {
   private programList: ProgramList | null = null;
   /** Asks before removing a program; the app points it at its ConfirmDialog. */
   ask: Ask = async (_title, text) => confirm(text);
+  /** Launches Pokémon Infinite Fusion 2 inside Pipit's game screen; the app sets it. */
+  onHost: ((entry: ProgramEntry, slot?: string) => Promise<BridgeResult<string>>) | null = null;
 
   constructor() {
     this.element = document.createElement("div");
@@ -128,6 +130,7 @@ export class Library {
       this.programList.onChange = (entries) => {
         addGame.classList.toggle("hidden", entries.some((e) => e.kind === "infinite-fusion-2"));
       };
+      this.programList.onHost = (entry, slot) => this.onHost?.(entry, slot) ?? programRuns.launch(entry, slot);
     }
     for (const input of this.element.querySelectorAll<HTMLInputElement>("input[type=file]")) {
       input.addEventListener("change", async () => {

@@ -9,7 +9,8 @@
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "lint": "npm run wasm && tsc --noEmit"
+    "lint": "npm run wasm && tsc --noEmit",
+    "test": "node --import ./tests/resolve-ts.mjs --test \"tests/*.test.mjs\""
   },
   "devDependencies": {
     "@types/node": "^22.10.1",

@@ -13,6 +13,10 @@ const COMMANDS: &[&str] = &[
     "launch",
     "stop",
     "list_runs",
+    "host_place",
+    "host_key",
+    "host_focus",
+    "host_volume",
 ];
 
 fn main() {

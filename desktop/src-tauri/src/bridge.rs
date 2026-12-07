@@ -11,11 +11,13 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::games::{detect_infinite_fusion, Detected};
+use crate::host::{session_level, CssRect, Hosts, Layer, MainWindow};
 use crate::runs::{Exited, Runs, Started};
 
 /// What a command returns when it refuses. The web side switches on `code`;
@@ -255,6 +257,8 @@ pub struct Bridge {
     pub registry: Mutex<Registry>,
     file: Option<PathBuf>,
     pub runs: Runs,
+    /// The runs shown inside the main window instead of their own.
+    pub hosts: Hosts,
 }
 
 impl Bridge {
@@ -272,7 +276,12 @@ impl Bridge {
             })
             .unwrap_or_default();
         let pruned = registry.prune();
-        let bridge = Self { registry: Mutex::new(registry), file, runs: Runs::default() };
+        let bridge = Self {
+            registry: Mutex::new(registry),
+            file,
+            runs: Runs::default(),
+            hosts: Hosts::default(),
+        };
         if pruned {
             bridge.save(&bridge.registry.lock().unwrap());
         }
@@ -339,6 +348,47 @@ impl Bridge {
         }
         started
     }
+
+    /// Stops a run. A hosted game is first asked to close as if its close
+    /// button were pressed (it may save its settings) and killed only if it
+    /// is still running after `CLOSE_GRACE`. Blocks; never call it on the
+    /// main window's thread while a game is hosted, since the game's window
+    /// waits on that thread while it closes.
+    pub fn stop_run(&self, run_id: &str) -> BridgeResult<()> {
+        // The game's mixer level goes back first, while its session surely
+        // exists: a closing game may drop it before its window goes.
+        self.hosts.restore_sound(run_id);
+        let asked = self.hosts.run_ids().iter().any(|id| id == run_id)
+            && self.runs.mark_stopped(run_id)
+            && self.hosts.close(run_id);
+        if asked {
+            let deadline = Instant::now() + CLOSE_GRACE;
+            while Instant::now() < deadline {
+                if !self.runs.is_live(run_id) {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        // Killed now: no window closes, so the game's sound is put back here.
+        self.hosts.restore_sound(run_id);
+        match self.runs.stop(run_id) {
+            Err(e) if asked && e.code == "unknown_run" => Ok(()),
+            result => result,
+        }
+    }
+
+    /// Kills every hosted game at once, without the grace: called when the
+    /// main window closes, which would otherwise take the game's window
+    /// down with it and leave the game running blind.
+    pub fn kill_hosted(&self) {
+        for run_id in self.hosts.run_ids() {
+            self.hosts.restore_sound(&run_id);
+            if let Err(e) = self.runs.stop(&run_id) {
+                eprintln!("launch bridge: could not stop hosted run {run_id}: {}", e.message);
+            }
+        }
+    }
 }
 
 /// Puts a hold's slots back; one that cannot go back stays held for the
@@ -352,6 +402,9 @@ fn put_back(hold: &crate::saves::Hold) -> Vec<crate::saves::Clash> {
         Vec::new()
     })
 }
+
+/// How long a hosted game gets to close by itself when stopped.
+const CLOSE_GRACE: Duration = Duration::from_secs(3);
 
 /// Arguments reach the program as separate argv entries, never through a
 /// shell; these limits only keep a hostile page from passing absurd amounts.
@@ -559,6 +612,8 @@ pub async fn forget(id: String, bridge: State<'_, Bridge>) -> BridgeResult<bool>
 /// Sent to the main window when a program starts and when it ends.
 const STARTED_EVENT: &str = "desktop://started";
 const EXITED_EVENT: &str = "desktop://exited";
+/// Sent when a hosted game's window is taken in, and when it is gone.
+const HOSTED_EVENT: &str = "desktop://hosted";
 
 fn emit(app: &AppHandle, event: &str, payload: impl Serialize + Clone) {
     if let Err(e) = app.emit_to("main", event, payload) {
@@ -566,33 +621,166 @@ fn emit(app: &AppHandle, event: &str, payload: impl Serialize + Clone) {
     }
 }
 
+/// The main window's native handle, which a hosted game's window goes into.
+#[cfg(windows)]
+fn main_window(app: &AppHandle) -> BridgeResult<MainWindow> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| BridgeError::new("host_failed", "no main window"))?;
+    let hwnd = window.hwnd().map_err(|e| BridgeError::new("host_failed", e.to_string()))?;
+    Ok(MainWindow(hwnd.0 as isize))
+}
+
+#[cfg(not(windows))]
+fn main_window(_app: &AppHandle) -> BridgeResult<MainWindow> {
+    Err(BridgeError::new("not_available", "hosting a game is only available on Windows"))
+}
+
+/// WebView2 draws the page over every sibling window, so a hosted game is
+/// only seen where the page is transparent: the webview's own background is
+/// cleared while a game is hosted (the page then leaves its game box clear)
+/// and restored once none is left.
+fn see_through(app: &AppHandle, clear: bool) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    let color = clear.then_some(tauri::window::Color(0, 0, 0, 0));
+    if let Err(e) = window.set_background_color(color) {
+        eprintln!("launch bridge: could not change the page background: {e}");
+    }
+}
+
 /// Starts a program the user registered, in its folder. `desktop://started`
 /// is sent before this returns and `desktop://exited` exactly once later.
-/// Closing the window does not stop the program: it is the user's own.
+/// Closing the window does not stop the program: it is the user's own,
+/// unless it is `hosted`: then its window is taken into Pipit's own
+/// (`host.rs`; `desktop://hosted` reports it) and closing Pipit stops it.
 #[tauri::command]
 pub async fn launch(
     app: AppHandle,
     executable_id: String,
     args: Option<Vec<String>>,
+    hosted: Option<bool>,
     bridge: State<'_, Bridge>,
 ) -> BridgeResult<Started> {
+    let parent = if hosted.unwrap_or(false) { Some(main_window(&app)?) } else { None };
+    if parent.is_some() {
+        see_through(&app, true);
+    }
     let exit_app = app.clone();
-    bridge.launch(
+    let mut host_error = None;
+    let started = bridge.launch(
         &executable_id,
         &args.unwrap_or_default(),
-        |started| emit(&app, STARTED_EVENT, started.clone()),
-        move |exited| emit(&exit_app, EXITED_EVENT, exited),
-    )
+        |started| {
+            emit(&app, STARTED_EVENT, started.clone());
+            if let Some(parent) = parent {
+                let host_app = app.clone();
+                let notify = move |event| emit(&host_app, HOSTED_EVENT, event);
+                if let Err(e) = bridge.hosts.attach(&started.run_id, started.pid, parent, notify) {
+                    host_error = Some(e);
+                }
+            }
+        },
+        move |exited| {
+            let hosts = &exit_app.state::<Bridge>().hosts;
+            if hosts.release(&exited.run_id) && hosts.run_ids().is_empty() {
+                see_through(&exit_app, false);
+            }
+            emit(&exit_app, EXITED_EVENT, exited)
+        },
+    );
+    let started = match started {
+        Ok(started) => started,
+        Err(e) => {
+            if parent.is_some() && bridge.hosts.run_ids().is_empty() {
+                see_through(&app, false);
+            }
+            return Err(e);
+        }
+    };
+    if let Some(e) = host_error {
+        // A game that cannot be hosted would show its own window: end it.
+        let _ = bridge.runs.stop(&started.run_id);
+        if bridge.hosts.run_ids().is_empty() {
+            see_through(&app, false);
+        }
+        return Err(e);
+    }
+    Ok(started)
 }
 
 /// Stops a live run (on Windows with the programs it started). Its
-/// `desktop://exited` follows with `stopped: true`.
+/// `desktop://exited` follows with `stopped: true`. A hosted game is asked
+/// to close first.
 #[tauri::command]
 pub async fn stop(app: AppHandle, run_id: String) -> BridgeResult<bool> {
-    // taskkill takes a moment: keep it off the async workers.
-    tauri::async_runtime::spawn_blocking(move || app.state::<Bridge>().runs.stop(&run_id))
+    // taskkill and a hosted game's grace take a moment: keep them off the
+    // async workers and off the main thread.
+    tauri::async_runtime::spawn_blocking(move || app.state::<Bridge>().stop_run(&run_id))
         .await
         .map_err(|e| BridgeError::new("stop_failed", e.to_string()))??;
+    Ok(true)
+}
+
+/// Puts a hosted game over the page's game box (`rect` in CSS pixels,
+/// `scale` the page's `devicePixelRatio`) in `layer`: `"front"` (the game
+/// takes mouse and touch), `"behind"` (still seen, the page takes the input,
+/// for an overlay over the game) or `"hidden"` (the game keeps running).
+#[tauri::command]
+pub async fn host_place(
+    run_id: String,
+    rect: CssRect,
+    scale: f64,
+    layer: Layer,
+    bridge: State<'_, Bridge>,
+) -> BridgeResult<bool> {
+    bridge.hosts.place(&run_id, rect, scale, layer)?;
+    Ok(true)
+}
+
+/// Sends one key press or release to a hosted game, the key named by
+/// `KeyboardEvent.code` (`"KeyX"`, `"ArrowUp"`, `"Enter"`…): how Pipit's
+/// controller mapping and touch buttons reach it.
+#[tauri::command]
+pub async fn host_key(
+    run_id: String,
+    code: String,
+    down: bool,
+    bridge: State<'_, Bridge>,
+) -> BridgeResult<bool> {
+    bridge.hosts.key(&run_id, &code, down)?;
+    Ok(true)
+}
+
+/// Sets a hosted game's own sound (Pipit's `volume` 0 to 1, and `muted`):
+/// the game plays through its own audio session, which Pipit's page audio
+/// cannot reach. Applied once the game has made a sound.
+#[tauri::command]
+pub async fn host_volume(
+    run_id: String,
+    volume: f64,
+    muted: bool,
+    bridge: State<'_, Bridge>,
+) -> BridgeResult<bool> {
+    let level = session_level(volume, muted)
+        .ok_or_else(|| BridgeError::new("bad_volume", "the volume is not a number"))?;
+    bridge.hosts.sound(&run_id, level)?;
+    Ok(true)
+}
+
+/// Gives the keyboard focus to a hosted game, so the keyboard drives it
+/// directly. Runs on the main window's thread, whose input the game shares.
+#[tauri::command]
+pub async fn host_focus(app: AppHandle, run_id: String) -> BridgeResult<bool> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let main_app = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(main_app.state::<Bridge>().hosts.focus(&run_id));
+    })
+    .map_err(|e| BridgeError::new("host_failed", e.to_string()))?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv())
+        .await
+        .map_err(|e| BridgeError::new("host_failed", e.to_string()))?
+        .map_err(|e| BridgeError::new("host_failed", e.to_string()))??;
     Ok(true)
 }
 

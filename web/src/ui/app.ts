@@ -20,6 +20,7 @@ import type { Items, Offer, Received } from "../platform/transfer";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ControllerSettings } from "./controller-settings";
 import { ControllerToggle } from "./controller-toggle";
+import { HostedGame } from "./hosted-game";
 import { icon } from "./icons";
 import { KeyboardSettings } from "./keyboard-settings";
 import { LayoutEditor } from "./layout-editor";
@@ -122,6 +123,8 @@ export class App {
   private player: HTMLDivElement;
   private screen: Screen;
   private sideScreens = new SideScreens();
+  /** The game screen of a program the desktop shell hosts (Pokémon Infinite Fusion 2). */
+  private hosted = new HostedGame();
   private touch = new TouchControls();
   private controller = new ControllerToggle();
   private controllerSettings = new ControllerSettings();
@@ -296,7 +299,7 @@ export class App {
     this.stage.append(this.touch.element);
     this.layoutEditor = new LayoutEditor(this.stage);
     this.player.append(this.controllerSettings.element, this.keyboardSettings.element, this.dsSettings.element, this.linkDialog.element, this.confirmDialog.element);
-    this.root.append(this.library.element, this.player, this.transferDialog.element);
+    this.root.append(this.library.element, this.player, this.hosted.element, this.transferDialog.element);
     this.wireTransfer();
 
     this.library.onPlay = (entry) => this.play(entry);
@@ -310,6 +313,7 @@ export class App {
         this.player.append(this.confirmDialog.element);
       }
     };
+    this.wireHosted();
     this.wireToolbar();
     this.wireSettings();
     this.wireEmulator();
@@ -320,6 +324,11 @@ export class App {
 
     this.input.attach(window);
     this.input.onChange = (keys) => {
+      // A hosted game has no emulator: the keyboard reaches it directly, the controller and touch here.
+      if (this.hosted.active) {
+        this.hosted.setPadKeys(keys);
+        return;
+      }
       this.heldKeys = keys;
       this.emulator.setKeys(keys);
     };
@@ -361,6 +370,40 @@ export class App {
       history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
       this.openReceive(code.toUpperCase());
     }
+  }
+
+  /**
+   * Pokémon Infinite Fusion 2 plays in its own game screen (ui/hosted-game.ts),
+   * in place of the library, with the controller toggle and touch controls
+   * of the player; its exit brings the library back with the card focused.
+   */
+  private wireHosted() {
+    this.hosted.touch.onChange = (keys) => this.input.setTouch(keys);
+    this.hosted.onVolume = (volume) => {
+      this.settings = { ...this.settings, volume };
+      this.applySettings();
+      void storage.saveSettings(this.settings);
+    };
+    this.hosted.ask = async (title, text, labels) => {
+      this.hosted.element.append(this.confirmDialog.element);
+      try {
+        return await this.confirmDialog.ask(title, text, labels);
+      } finally {
+        this.player.append(this.confirmDialog.element);
+      }
+    };
+    this.library.onHost = async (entry, slot) => {
+      this.library.element.classList.add("hidden");
+      this.hosted.controllerSlot.append(this.controller.element);
+      this.applyLayout();
+      return this.hosted.open(entry, slot);
+    };
+    this.hosted.onClose = (entry) => {
+      this.input.setTouch(0);
+      this.player.querySelector(".toolbar-controller")!.append(this.controller.element);
+      this.library.element.classList.remove("hidden");
+      this.library.element.querySelector<HTMLElement>(`[data-program="${entry.id}"] [data-action="run"]`)?.focus();
+    };
   }
 
   private get localLink(): boolean {
@@ -1470,6 +1513,7 @@ export class App {
     this.player.querySelector(".strength-label")!.textContent = `${this.settings.colorStrength}%`;
     this.player.querySelector(".color-strength")!.classList.toggle("hidden", !lcd);
     this.audio.setVolume(this.settings.volume);
+    this.hosted.setVolume(this.settings.volume);
     this.screen.setIntegerScale(this.settings.integerScale);
     this.applyKeyboard();
     this.applyLayout();
@@ -1493,6 +1537,7 @@ export class App {
     const touchOn = coarse || this.settings.alwaysShowTouch;
     this.player.dataset["layout"] = layout;
     this.player.classList.toggle("touch-on", touchOn);
+    this.hosted.applyLayout(layout, touchOn);
 
     // Rotating the device while editing ends the edit: the layouts are per orientation.
     if (this.layoutEditor.isOpen && layout !== this.resolvedLayout) {

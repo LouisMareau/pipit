@@ -167,16 +167,17 @@ class ProgramRuns {
    * Starts an entry's program. Running shows at once from the reply, in case
    * the started event comes later; a program already running counts as started.
    * With a save `slot`, the shell is told first, and sets the other slots
-   * aside for this launch.
+   * aside for this launch. `hosted` takes its window into Pipit's (see
+   * features/hosted.ts).
    */
-  async launch(entry: ProgramEntry, slot?: string): Promise<BridgeResult<string>> {
+  async launch(entry: ProgramEntry, slot?: string, hosted = false): Promise<BridgeResult<string>> {
     const args = parseArgs(entry.args);
     if (!args) return { ok: false, code: "bad_args" };
     if (slot) {
       const picked = await desktop.pickSaveSlot(entry.executableId, slot);
       if (!picked.ok) return picked;
     }
-    const result = await desktop.launch(entry.executableId, args);
+    const result = await desktop.launch(entry.executableId, args, hosted);
     const runId = result.ok ? result.value.runId : result.code === "already_running" ? result.runId : undefined;
     if (!runId) return result.ok ? { ok: false, code: "not_available" } : result;
     this.lastExits.delete(entry.executableId);
