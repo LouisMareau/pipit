@@ -2,13 +2,30 @@
 // Launch or Stop, and Remove. Only built in the desktop app; the run state
 // comes from features/programs.ts. A program whose folder or file has gone
 // (moved, renamed, deleted) says so and offers to pick the folder again.
+// Pokémon Infinite Fusion 2 with two or more save slots unfolds a list of
+// them (the library's SaveList) to pick the one the next launch opens.
 
-import { exitText, programRuns, programStatus, statusFromCode, type ProgramStatus } from "../features/programs";
+import {
+  clashText,
+  exitText,
+  folderTakenBy,
+  programRuns,
+  programStatus,
+  slotDetail,
+  slotToOpen,
+  statusFromCode,
+  type ProgramStatus,
+} from "../features/programs";
 import * as desktop from "../platform/desktop";
-import type { BridgeCode, CheckedExecutable } from "../platform/desktop";
+import type { BridgeCode, CheckedExecutable, SaveSlot } from "../platform/desktop";
 import * as storage from "../platform/storage";
 import { programKind, type ProgramEntry } from "../types";
 import { explain } from "./program-dialog";
+import { SaveList } from "./save-list";
+
+/** Said above an Infinite Fusion 2 entry's list of save slots. */
+const SLOTS_NOTE =
+  "Pipit sets the other saves aside while the game runs and puts them back when it closes. Without a pick, the game opens the save it wrote last.";
 
 /** Why Pokémon Infinite Fusion 2 could not be added or found again, in words. */
 export function gameFailureText(code: BridgeCode, message?: string): string {
@@ -38,6 +55,12 @@ function failureText(code: BridgeCode, message?: string): string {
       return "It could not be stopped. Close it from its own window.";
     case "not_available":
       return "The desktop app could not be reached.";
+    case "unknown_slot":
+      return "The picked save is no longer there. Pick another one.";
+    case "saves_unreadable":
+    case "backup_failed":
+    case "hold_failed":
+      return `The other saves could not be set aside, so the game was not started${message ? `: ${message}` : "."}`;
     default:
       return message ?? `It could not be started (${code}).`;
   }
@@ -46,17 +69,25 @@ function failureText(code: BridgeCode, message?: string): string {
 export class ProgramList {
   /** Set by the add and edit flow: shows an Edit button on each card. */
   onEdit: ((entry: ProgramEntry) => void) | null = null;
+  /** Called with the saved entries each time the list is redrawn (after an add, edit or removal). */
+  onChange: ((entries: ProgramEntry[]) => void) | null = null;
   private entries: ProgramEntry[] = [];
   private cards = new Map<string, HTMLLIElement>(); // entry id → card
   private errors = new Map<string, string>(); // entry id → why the last launch, stop or re-pick failed
   private missing = new Map<string, Exclude<ProgramStatus, "ok">>(); // entry id → what has gone
   private busy = new Set<string>(); // entry ids with a launch, stop or re-pick under way
+  private slots = new Map<string, SaveSlot[]>(); // entry id → its game's save slots, as last listed
+  private saveLists = new Map<string, SaveList>(); // entry id → its list of save slots (Infinite Fusion 2)
 
   constructor(
     private readonly list: HTMLUListElement,
     private readonly ask: Ask,
   ) {
-    programRuns.subscribe(() => this.update());
+    programRuns.subscribe(() => {
+      this.update();
+      // A run that ended may have saved: list the slots again.
+      void this.listSlots();
+    });
     // Back from the file explorer, where a folder may have been put back or moved away.
     window.addEventListener("focus", () => {
       if (this.list.offsetParent) void this.check();
@@ -67,7 +98,9 @@ export class ProgramList {
     await programRuns.start();
     this.entries = await storage.listPrograms();
     this.cards.clear();
+    this.saveLists.clear();
     this.list.replaceChildren();
+    this.onChange?.(this.entries);
     if (this.entries.length === 0) {
       const empty = document.createElement("li");
       empty.className = "muted empty";
@@ -92,13 +125,69 @@ export class ProgramList {
   async check() {
     if (this.entries.length === 0) return;
     const registry = await desktop.listRegistry();
-    if (!registry.ok) return;
-    for (const entry of this.entries) {
-      const status = programStatus(entry, registry.value);
-      if (status === "ok") this.missing.delete(entry.id);
-      else this.missing.set(entry.id, status);
+    if (registry.ok) {
+      for (const entry of this.entries) {
+        const status = programStatus(entry, registry.value);
+        if (status === "ok") this.missing.delete(entry.id);
+        else this.missing.set(entry.id, status);
+      }
+      this.update();
     }
-    this.update();
+    await this.listSlots();
+  }
+
+  /**
+   * Asks the shell for the save slots of the entries that have a list, and
+   * shows each list only with two slots or more. An entry running (or being
+   * started) is left as it is: its other slots are set aside meanwhile.
+   */
+  private async listSlots() {
+    const idle = this.entries.filter(
+      (e) => this.saveLists.has(e.id) && !this.busy.has(e.id) && !programRuns.state(e.executableId).running,
+    );
+    if (idle.length === 0) return;
+    const result = await desktop.listSaveSlots("infinite-fusion-2");
+    for (const entry of idle) {
+      const list = this.saveLists.get(entry.id);
+      if (!list || this.busy.has(entry.id) || programRuns.state(entry.executableId).running) continue;
+      const slots = result.ok ? result.value : [];
+      this.slots.set(entry.id, slots);
+      const shown = slots.length >= 2;
+      list.toggle.classList.toggle("hidden", !shown);
+      this.cards.get(entry.id)?.classList.toggle("has-saves", shown);
+      if (shown) await list.reload();
+      else await list.setOpen(false);
+    }
+  }
+
+  /** The entry as last saved (a card's own copy may predate a pick). */
+  private latest(entry: ProgramEntry): ProgramEntry {
+    return this.entries.find((e) => e.id === entry.id) ?? entry;
+  }
+
+  /** Remembers the slot the entry's next launch opens. */
+  private async pickSlot(entry: ProgramEntry, slot: string) {
+    const updated = { ...this.latest(entry), saveSlot: slot };
+    await storage.putProgram(updated);
+    this.entries = this.entries.map((e) => (e.id === updated.id ? updated : e));
+  }
+
+  /** The list of save slots under an Infinite Fusion 2 entry; hidden until two slots or more are found. */
+  private saveList(entry: ProgramEntry, card: HTMLLIElement): SaveList {
+    const list = new SaveList({
+      label: entry.name,
+      ask: this.ask,
+      note: SLOTS_NOTE,
+      load: async () => ({
+        items: (this.slots.get(entry.id) ?? []).map((s) => ({ id: s.name, name: s.name, detail: slotDetail(s) })),
+        picked: slotToOpen(this.latest(entry), this.slots.get(entry.id) ?? []) ?? null,
+      }),
+      pick: (slot) => this.pickSlot(entry, slot),
+    });
+    list.toggle.classList.add("hidden");
+    card.querySelector(".program-actions")!.prepend(list.toggle);
+    card.append(list.panel);
+    return list;
   }
 
   private card(entry: ProgramEntry): HTMLLIElement {
@@ -124,8 +213,9 @@ export class ProgramList {
     card.querySelector("[data-action=remove]")!.setAttribute("aria-label", `Remove ${entry.name}`);
     card.querySelector("[data-action=run]")!.addEventListener("click", () => void this.toggle(entry));
     card.querySelector("[data-action=repick]")!.addEventListener("click", () => void this.repick(entry));
-    card.querySelector("[data-action=edit-program]")?.addEventListener("click", () => this.onEdit?.(entry));
+    card.querySelector("[data-action=edit-program]")?.addEventListener("click", () => this.onEdit?.(this.latest(entry)));
     card.querySelector("[data-action=remove]")!.addEventListener("click", () => void this.remove(entry));
+    if (programKind(entry) === "infinite-fusion-2") this.saveLists.set(entry.id, this.saveList(entry, card));
     return card;
   }
 
@@ -144,9 +234,10 @@ export class ProgramList {
       // Written only when it changes: the line is a live region, read out on each write.
       const line = card.querySelector(".program-state")!;
       const parts = [gone && missingText(entry, gone), error];
+      const ended = state.running ? [] : [exitText(state.lastExit), clashText(state.lastExit)];
       const text = parts.some(Boolean)
         ? parts.filter(Boolean).join(" ")
-        : state.running ? "Running" : exitText(state.lastExit) ?? "";
+        : state.running ? "Running" : ended.filter(Boolean).join(" ");
       if (line.textContent !== text) line.textContent = text;
 
       const run = card.querySelector<HTMLButtonElement>("[data-action=run]")!;
@@ -181,9 +272,12 @@ export class ProgramList {
     this.errors.delete(entry.id);
     this.update();
     const running = programRuns.state(entry.executableId).running;
-    const result = running ? await programRuns.stop(entry.executableId) : await programRuns.launch(entry);
+    const slot = slotToOpen(this.latest(entry), this.slots.get(entry.id) ?? []);
+    const result = running ? await programRuns.stop(entry.executableId) : await programRuns.launch(this.latest(entry), slot);
     this.busy.delete(entry.id);
     if (!result.ok) {
+      // A refused pick: the slots changed on disk since they were listed.
+      if (result.code === "unknown_slot") void this.listSlots();
       const status = statusFromCode(result.code);
       if (status) {
         // The registry tells a gone folder from a gone file better than the code does.
@@ -226,9 +320,11 @@ export class ProgramList {
       if (!result.ok) return done(explain(result.code, entry.fileName));
       checked = result.value;
     }
+    const taken = folderTakenBy(this.entries, checked.folderId, entry.id);
+    if (taken) return done(`That folder is already in the list, as "${taken.name}".`);
 
     const updated: ProgramEntry = {
-      ...entry,
+      ...this.latest(entry),
       folderId: checked.folderId,
       folderPath: checked.folderPath,
       fileName: checked.fileName,

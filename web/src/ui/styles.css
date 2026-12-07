@@ -1804,6 +1804,12 @@ body[data-chrome="drawer"] .toast {
   margin-right: 8px;
 }
 
+/* The save list's chevron (Pokémon Infinite Fusion 2) sits centred among
+   the actions, so it takes the icon buttons' height instead of stretching. */
+.program .save-list-toggle {
+  height: 42px;
+}
+
 @media (max-width: 420px) {
   .program-dialog .row {
     flex-wrap: wrap;

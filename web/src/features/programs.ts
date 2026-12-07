@@ -7,7 +7,7 @@
 // empty, so a program still open from before shows as idle.
 
 import * as desktop from "../platform/desktop";
-import type { BridgeCode, BridgeResult, RegistryListing, RunExit } from "../platform/desktop";
+import type { BridgeCode, BridgeResult, RegistryListing, RunExit, SaveSlot } from "../platform/desktop";
 import type { ProgramEntry } from "../types";
 
 /** What a card shows: running, or idle with the way its last run ended. */
@@ -61,6 +61,35 @@ export function exitText(exit: RunExit | null): string | null {
   return `Exited with code ${code}`;
 }
 
+/**
+ * What became of saves set aside for the last run, in words, or `null`: a
+ * slot the game saved into meanwhile keeps the new save, and the older one
+ * came back beside it under another name.
+ */
+export function clashText(exit: RunExit | null): string | null {
+  const clashes = exit?.saveClashes ?? [];
+  if (clashes.length === 0) return null;
+  const each = clashes.map((c) => `${c.slot} was saved again while it was set aside, so the older save is kept as "${c.keptAs}".`);
+  return each.join(" ");
+}
+
+/** A save slot's line under its name: "Saved 7 Dec 2026, 21:30 · 412 KB". */
+export function slotDetail(slot: SaveSlot): string {
+  const size = slot.size >= 1048576 ? `${(slot.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.ceil(slot.size / 1024))} KB`;
+  if (!slot.modifiedMs) return size;
+  const date = new Date(slot.modifiedMs).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return `Saved ${date} · ${size}`;
+}
+
+/**
+ * The slot a launch should open: the entry's pick, when the game has at least
+ * two slots and the picked one is still among them. Otherwise none, and the
+ * game opens the slot it saved last, as it would on its own.
+ */
+export function slotToOpen(entry: ProgramEntry, slots: SaveSlot[]): string | undefined {
+  return slots.length >= 2 && slots.some((s) => s.name === entry.saveSlot) ? entry.saveSlot : undefined;
+}
+
 /** Whether an entry can still be launched: its folder and its program are where they were picked. */
 export type ProgramStatus = "ok" | "folder_missing" | "program_missing";
 
@@ -75,6 +104,15 @@ export function programStatus(entry: ProgramEntry, registry: RegistryListing): P
   if (!folder?.exists) return "folder_missing";
   const program = registry.executables.find((e) => e.executableId === entry.executableId);
   return program?.exists ? "ok" : "program_missing";
+}
+
+/**
+ * The entry other than `exceptId` that already uses the folder `folderId`, if
+ * any: a game folder is in the list only once. The shell hands back the same
+ * folder id for the same folder on disk, however it was reached.
+ */
+export function folderTakenBy(entries: ProgramEntry[], folderId: string, exceptId?: string): ProgramEntry | undefined {
+  return entries.find((e) => e.folderId === folderId && e.id !== exceptId);
 }
 
 /** The status a refused launch reveals, or `null` when the refusal is about something else. */
@@ -128,10 +166,16 @@ class ProgramRuns {
   /**
    * Starts an entry's program. Running shows at once from the reply, in case
    * the started event comes later; a program already running counts as started.
+   * With a save `slot`, the shell is told first, and sets the other slots
+   * aside for this launch.
    */
-  async launch(entry: ProgramEntry): Promise<BridgeResult<string>> {
+  async launch(entry: ProgramEntry, slot?: string): Promise<BridgeResult<string>> {
     const args = parseArgs(entry.args);
     if (!args) return { ok: false, code: "bad_args" };
+    if (slot) {
+      const picked = await desktop.pickSaveSlot(entry.executableId, slot);
+      if (!picked.ok) return picked;
+    }
     const result = await desktop.launch(entry.executableId, args);
     const runId = result.ok ? result.value.runId : result.code === "already_running" ? result.runId : undefined;
     if (!runId) return result.ok ? { ok: false, code: "not_available" } : result;

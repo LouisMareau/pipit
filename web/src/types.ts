@@ -231,6 +231,12 @@ export interface ProgramEntry {
   /** The arguments as the user typed them; split only at launch. */
   args: string;
   addedAt: number;
+  /**
+   * Pokémon Infinite Fusion 2 only: the save slot to open ("File B"). The
+   * shell sets the other slots aside while the game runs; without a pick the
+   * game opens the slot it saved last.
+   */
+  saveSlot?: string;
 }
 
 /** An entry's kind, with anything unknown read as "generic". */

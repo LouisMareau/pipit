@@ -7,6 +7,8 @@ const COMMANDS: &[&str] = &[
     "check_executable",
     "pick_infinite_fusion",
     "list_registry",
+    "list_save_slots",
+    "pick_save_slot",
     "forget",
     "launch",
     "stop",

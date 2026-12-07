@@ -40,6 +40,9 @@ pub struct Exited {
     pub signal: Option<i32>,
     /// The exit followed a `stop` call.
     pub stopped: bool,
+    /// Save slots set aside for the run that came back beside a slot of the
+    /// same name the game wrote meanwhile (`saves.rs`).
+    pub save_clashes: Vec<crate::saves::Clash>,
 }
 
 struct Run {
@@ -108,6 +111,7 @@ impl Runs {
                 code,
                 signal,
                 stopped: run.stopped.load(Ordering::SeqCst),
+                save_clashes: Vec::new(),
             });
         });
         Ok(started)

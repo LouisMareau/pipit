@@ -123,6 +123,11 @@ export class Library {
       const list = this.element.querySelector<HTMLUListElement>('.rom-list[data-list="other"]')!;
       this.programList = new ProgramList(list, (...question) => this.ask(...question));
       this.programList.onEdit = (entry) => void this.editProgram(entry);
+      // The game is in the list once: its add action goes while it is there.
+      const addGame = this.element.querySelector<HTMLElement>('[data-action="add-infinite-fusion"]')!.closest<HTMLElement>(".add-row")!;
+      this.programList.onChange = (entries) => {
+        addGame.classList.toggle("hidden", entries.some((e) => e.kind === "infinite-fusion-2"));
+      };
     }
     for (const input of this.element.querySelectorAll<HTMLInputElement>("input[type=file]")) {
       input.addEventListener("change", async () => {
@@ -307,7 +312,7 @@ export class Library {
     }
     if (!found.value) return; // cancelled
     const checked = found.value;
-    const existing = (await storage.listPrograms()).find((e) => e.executableId === checked.executableId);
+    const existing = (await storage.listPrograms()).find((e) => e.executableId === checked.executableId || e.folderId === checked.folderId);
     if (existing) {
       error.textContent = `That game is already in the list, as "${existing.name}".`;
       return;

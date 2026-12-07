@@ -8,6 +8,8 @@
     "allow-check-executable",
     "allow-pick-infinite-fusion",
     "allow-list-registry",
+    "allow-list-save-slots",
+    "allow-pick-save-slot",
     "allow-forget",
     "allow-launch",
     "allow-stop",

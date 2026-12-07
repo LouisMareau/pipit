@@ -9,6 +9,7 @@
 mod bridge;
 mod games;
 mod runs;
+mod saves;
 
 fn main() {
     tauri::Builder::default()
@@ -21,6 +22,8 @@ fn main() {
             bridge::check_executable,
             bridge::pick_infinite_fusion,
             bridge::list_registry,
+            saves::list_save_slots,
+            saves::pick_save_slot,
             bridge::forget,
             bridge::launch,
             bridge::stop,

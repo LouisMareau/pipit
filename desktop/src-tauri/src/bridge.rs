@@ -300,6 +300,11 @@ impl Bridge {
     /// Starts a registered program after checking it again: the file may have
     /// changed since it was added. (A swap between this check and the spawn
     /// cannot be ruled out; the folder is the user's own.)
+    ///
+    /// With a save slot picked for it (`saves::pick_save_slot`), the other
+    /// slots are set aside first and put back when the run ends, or at once
+    /// if it does not start; what came back beside a newer save is in the
+    /// exit's `save_clashes`.
     pub fn launch(
         &self,
         executable_id: &str,
@@ -307,10 +312,45 @@ impl Bridge {
         on_start: impl FnOnce(&Started),
         on_exit: impl FnOnce(Exited) + Send + 'static,
     ) -> BridgeResult<Started> {
+        let pick = crate::saves::take_pick(executable_id);
         check_args(args)?;
         let (exe, cwd) = self.registry.lock().unwrap().verify_executable(executable_id)?;
-        self.runs.start(executable_id, &exe, &cwd, args, on_start, on_exit)
+        // A second launch of a running game is refused below; its saves stay as they are.
+        let running = self.runs.list().iter().any(|r| r.executable_id == executable_id);
+        let hold = match pick {
+            Some((slot, save_dir)) if !running => {
+                let data_dir = self.file.as_deref().and_then(Path::parent).ok_or_else(|| {
+                    BridgeError::new("hold_failed", "Pipit has no data folder to hold saves in")
+                })?;
+                crate::saves::prepare(&save_dir, data_dir, &slot, executable_id)?
+            }
+            _ => None,
+        };
+        let exit_hold = hold.clone();
+        let started =
+            self.runs.start(executable_id, &exe, &cwd, args, on_start, move |mut exited| {
+                if let Some(hold) = exit_hold {
+                    exited.save_clashes = put_back(&hold);
+                }
+                on_exit(exited)
+            });
+        if let (Err(_), Some(hold)) = (&started, &hold) {
+            put_back(hold);
+        }
+        started
     }
+}
+
+/// Puts a hold's slots back; one that cannot go back stays held for the
+/// sweep at the next start, and is logged.
+fn put_back(hold: &crate::saves::Hold) -> Vec<crate::saves::Clash> {
+    crate::saves::restore(hold).unwrap_or_else(|e| {
+        eprintln!(
+            "launch bridge: could not put back the saves held in {}: {e}",
+            hold.dir.display()
+        );
+        Vec::new()
+    })
 }
 
 /// Arguments reach the program as separate argv entries, never through a
@@ -333,6 +373,12 @@ fn check_args(args: &[String]) -> BridgeResult<()> {
 /// Registers the bridge's state; called from the builder's `setup`.
 pub fn setup(app: &AppHandle) {
     let file = app.path().app_data_dir().ok().map(|dir| dir.join("registry.json"));
+    // Saves set aside for a game when Pipit or the game crashed go back first.
+    if let Some(data_dir) = file.as_deref().and_then(Path::parent) {
+        for clash in crate::saves::sweep(data_dir) {
+            eprintln!("saves: {} came back as {}", clash.slot, clash.kept_as);
+        }
+    }
     app.manage(Bridge::load(file));
 }
 
@@ -630,6 +676,125 @@ mod tests {
             (exited.run_id, exited.executable_id, exited.code),
             (started.run_id, exe_id, Some(5))
         );
+    }
+
+    /// A bridge keeping its data beside `dir`, with `GAME` in `dir`
+    /// registered, and a save folder beside it holding three slots.
+    fn bridge_with_saves(dir: &Path) -> (Bridge, String, PathBuf) {
+        let base = dir.parent().unwrap();
+        let bridge = Bridge::load(Some(base.join("pipit data").join("registry.json")));
+        let exe_id = {
+            let mut registry = bridge.registry.lock().unwrap();
+            let (folder_id, _) = registry.add_folder(dir.to_path_buf()).unwrap();
+            registry.add_executable(&folder_id, GAME).unwrap().0
+        };
+        let saves = base.join("infinitefusion-hoenn");
+        fs::create_dir_all(&saves).unwrap();
+        fs::write(saves.join("Auto 1.rxdata"), b"auto").unwrap();
+        fs::write(saves.join("File A.rxdata"), [0, 1, 2, 255]).unwrap();
+        fs::write(saves.join("File B.rxdata"), b"bee").unwrap();
+        (bridge, exe_id, saves)
+    }
+
+    /// Every file in a folder with its bytes, sorted by name.
+    fn files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut files: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read(&p).unwrap()))
+            .collect();
+        files.sort();
+        files
+    }
+
+    fn holds(bridge: &Bridge) -> usize {
+        let data = bridge.file.as_deref().unwrap().parent().unwrap();
+        fs::read_dir(data.join("save-holds")).map_or(0, |d| d.count())
+    }
+
+    /// A run with a picked slot sees only that slot, and once it exits the
+    /// save folder is exactly as it was, with a backup taken.
+    #[cfg(windows)]
+    #[test]
+    fn a_run_with_a_picked_slot_leaves_the_saves_as_they_were() {
+        let dir = scratch();
+        let system = std::env::var_os("SystemRoot").unwrap();
+        fs::copy(Path::new(&system).join("System32").join("cmd.exe"), dir.join(GAME)).unwrap();
+        let (bridge, exe_id, saves) = bridge_with_saves(&dir);
+        let before = files(&saves);
+
+        crate::saves::set_pick(&exe_id, "File B", saves.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let during = std::cell::RefCell::new(Vec::new());
+        let args = ["/d", "/c", "exit 4"].map(String::from);
+        bridge
+            .launch(
+                &exe_id,
+                &args,
+                |_| *during.borrow_mut() = files(&saves),
+                move |e| tx.send(e).unwrap(),
+            )
+            .unwrap();
+        let exited = rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+
+        assert_eq!(during.into_inner(), [("File B.rxdata".to_owned(), b"bee".to_vec())]);
+        assert_eq!((exited.code, exited.save_clashes.len()), (Some(4), 0));
+        assert_eq!(files(&saves), before);
+        assert_eq!(holds(&bridge), 0);
+        let data = bridge.file.as_deref().unwrap().parent().unwrap();
+        let backups: Vec<_> =
+            fs::read_dir(data.join("save-backups")).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(files(&backups[0]), before);
+        // The pick was used up: the next launch moves nothing.
+        assert!(crate::saves::take_pick(&exe_id).is_none());
+    }
+
+    /// A held slot the game saved into meanwhile comes back beside the new
+    /// save, and the exit reports it.
+    #[cfg(windows)]
+    #[test]
+    fn a_clash_comes_back_with_the_exit() {
+        let dir = scratch();
+        let system = std::env::var_os("SystemRoot").unwrap();
+        fs::copy(Path::new(&system).join("System32").join("cmd.exe"), dir.join(GAME)).unwrap();
+        let (bridge, exe_id, saves) = bridge_with_saves(&dir);
+
+        crate::saves::set_pick(&exe_id, "File B", saves.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let args = ["/d", "/c", "exit 0"].map(String::from);
+        let game_saves = |_: &Started| fs::write(saves.join("File A.rxdata"), b"new a").unwrap();
+        bridge.launch(&exe_id, &args, game_saves, move |e| tx.send(e).unwrap()).unwrap();
+        let exited = rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+
+        let [clash] = exited.save_clashes.as_slice() else { panic!("{:?}", exited.save_clashes) };
+        assert_eq!(clash.slot, "File A");
+        assert_eq!(fs::read(saves.join("File A.rxdata")).unwrap(), b"new a");
+        assert_eq!(fs::read(saves.join(&clash.kept_as)).unwrap(), [0, 1, 2, 255]);
+        assert_eq!(fs::read(saves.join("Auto 1.rxdata")).unwrap(), b"auto");
+        assert_eq!(holds(&bridge), 0);
+    }
+
+    /// A launch that never starts puts the held slots back at once, and a
+    /// refused one uses up its pick without moving anything.
+    #[test]
+    fn a_launch_that_fails_leaves_the_saves_as_they_were() {
+        let dir = scratch();
+        program(&dir, GAME); // not a real program: the spawn fails
+        let (bridge, exe_id, saves) = bridge_with_saves(&dir);
+        let before = files(&saves);
+
+        crate::saves::set_pick(&exe_id, "File A", saves.clone());
+        let err = bridge.launch(&exe_id, &[], |_| {}, |_| {}).unwrap_err();
+        assert_eq!(err.code, "spawn_failed");
+        assert_eq!(files(&saves), before);
+        assert_eq!(holds(&bridge), 0);
+
+        crate::saves::set_pick(&exe_id, "File A", saves.clone());
+        let bad = bridge.launch(&exe_id, &["a\0b".to_owned()], |_| {}, |_| {}).unwrap_err();
+        assert_eq!(bad.code, "bad_args");
+        assert!(crate::saves::take_pick(&exe_id).is_none());
+        assert_eq!(files(&saves), before);
     }
 
     #[test]

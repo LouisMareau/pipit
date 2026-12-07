@@ -36,7 +36,13 @@ export type BridgeCode =
   // Pokémon Infinite Fusion 2's folder: its `message` is the sentence to show.
   | "not_the_game"
   | "game_no_program"
-  | "game_ambiguous";
+  | "game_ambiguous"
+  // Save slots (Pokémon Infinite Fusion 2).
+  | "unknown_slot"
+  | "no_saves"
+  | "saves_unreadable"
+  | "backup_failed"
+  | "hold_failed";
 
 export type BridgeResult<T> =
   | { ok: true; value: T }
@@ -76,6 +82,26 @@ export interface RunExit {
   signal: number | null;
   /** True when the exit followed a `stop`. */
   stopped: boolean;
+  /**
+   * Save slots set aside for the run that came back beside a newer save of
+   * the same name, under `keptAs`. Missing from shells before the save pick.
+   */
+  saveClashes?: SaveClash[];
+}
+
+/** A save slot of a game, as the shell finds it on disk. */
+export interface SaveSlot {
+  /** The slot's name as the game shows it, such as "File A". */
+  name: string;
+  size: number;
+  /** The file's modified time, in milliseconds since 1970 (0 if unknown). */
+  modifiedMs: number;
+}
+
+export interface SaveClash {
+  slot: string;
+  /** The file name the held save came back under, beside the game's newer one. */
+  keptAs: string;
 }
 
 const NOT_AVAILABLE = { ok: false, code: "not_available" } as const;
@@ -137,6 +163,17 @@ export const forget = (id: string) => call<boolean>("forget", { id });
 export const launch = (executableId: string, args: string[] = []) =>
   call<{ runId: string; pid: number }>("launch", { executableId, args });
 
+/** The save slots of a kind of game (only "infinite-fusion-2" has any), as they are on disk now. */
+export const listSaveSlots = (kind: string) => call<SaveSlot[]>("list_save_slots", { kind });
+
+/**
+ * Makes the next `launch` of this Pokémon Infinite Fusion 2 entry open `slot`:
+ * that launch sets the other slots aside until the game ends. Call it right
+ * before `launch`; an unused pick expires.
+ */
+export const pickSaveSlot = (executableId: string, slot: string) =>
+  call<boolean>("pick_save_slot", { executableId, slot });
+
 /** Ends a run (and on Windows the programs it started). */
 export const stop = (runId: string) => call<boolean>("stop", { runId });
 
@@ -151,6 +188,6 @@ export const onExited = (handler: (exit: RunExit) => void) => on("desktop://exit
 
 /** `window.pipitDesktop` in dev builds: the bridge from the dev console, e.g. `await pipitDesktop.pickFolder()`. */
 export function exposeForDevConsole() {
-  const bridge = { isDesktop, pickFolder, checkExecutable, pickInfiniteFusion, listRegistry, forget, launch, stop, listRuns, onStarted, onExited };
+  const bridge = { isDesktop, pickFolder, checkExecutable, pickInfiniteFusion, listRegistry, forget, listSaveSlots, pickSaveSlot, launch, stop, listRuns, onStarted, onExited };
   (window as unknown as { pipitDesktop: typeof bridge }).pipitDesktop = bridge;
 }

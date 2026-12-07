@@ -5,7 +5,9 @@
 // docs/research/saved-programs.md). The bridge cannot list a folder's files
 // yet, so the file name is typed and checked on save.
 
+import { folderTakenBy } from "../features/programs";
 import { checkExecutable, pickFolder, type BridgeCode, type PickedFolder } from "../platform/desktop";
+import * as storage from "../platform/storage";
 import { programKind, type ProgramEntry } from "../types";
 import { icon } from "./icons";
 
@@ -237,6 +239,17 @@ export class ProgramDialog {
         executableId: checked.value.executableId,
       };
     }
+    // A folder is in the list once. An entry keeping its own folder is not
+    // checked, so one that shared it before this rule can still be renamed.
+    if (ids.folderId !== old?.folderId) {
+      const taken = folderTakenBy(await storage.listPrograms(), ids.folderId, old?.id);
+      if (!this.resolve) return;
+      if (taken) {
+        this.setError(`That folder is already in the list, as "${taken.name}".`);
+        this.element.querySelector<HTMLButtonElement>("[data-action=pick]")!.focus();
+        return;
+      }
+    }
     this.finish({
       id: old?.id ?? crypto.randomUUID(),
       kind: old?.kind ?? "generic",
@@ -244,6 +257,7 @@ export class ProgramDialog {
       name,
       args: this.input("args").value,
       ...ids,
+      ...(old?.saveSlot ? { saveSlot: old.saveSlot } : {}),
     });
   }
 
