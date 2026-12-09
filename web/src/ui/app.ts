@@ -3,6 +3,7 @@
 import { exportSave, pickFile, pickSaveFile } from "../features/saves";
 import { takeScreenshot } from "../features/screenshots";
 import { AudioOutput } from "../platform/audio";
+import * as desktop from "../platform/desktop";
 import { EmulatorClient } from "../platform/emulator-client";
 import { Input, keyLabel } from "../platform/input";
 import { linkLog, linkLogText } from "../platform/link-log";
@@ -10,7 +11,7 @@ import type { Pending, Role, SessionStart } from "../platform/netplay";
 import { connect, generateCode, hashRom, LinkSession, listen } from "../platform/netplay";
 import { FramePacer } from "../platform/pacer";
 import * as storage from "../platform/storage";
-import type { ControllerMapping, DsUser, ResolvedTouchLayout, RomEntry, SaveFile, SaveInfo, Settings, Slot2Load, TouchLayout } from "../types";
+import type { ControllerMapping, DsUser, ProgramEntry, ResolvedTouchLayout, RomEntry, SaveFile, SaveInfo, Settings, Slot2Load, TouchLayout } from "../types";
 import { DEFAULT_CONNECTION, DEFAULT_KEYBOARD, DEFAULT_MAPPING, Key, PEN_DOWN, PEN_INCLUDED, SAVE_TYPES, STATE_SLOTS } from "../types";
 import { DsSettings } from "./ds-settings";
 import { TransferDialog } from "./transfer-dialog";
@@ -21,6 +22,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { ControllerSettings } from "./controller-settings";
 import { ControllerToggle } from "./controller-toggle";
 import { HostedGame } from "./hosted-game";
+import { RebuildDialog } from "./rebuild-dialog";
 import { icon } from "./icons";
 import { KeyboardSettings } from "./keyboard-settings";
 import { LayoutEditor } from "./layout-editor";
@@ -162,6 +164,7 @@ export class App {
   private saveWrites: Promise<void> = Promise.resolve();
   private linkDialog = new LinkDialog();
   private confirmDialog = new ConfirmDialog();
+  private rebuildDialog = new RebuildDialog();
   /** Playing together (see platform/netplay.ts); null when playing alone. */
   private session: LinkSession | null = null;
   /** A connection being made for a session (hosting or joining). */
@@ -365,6 +368,11 @@ export class App {
 
   async start() {
     await this.library.refresh();
+    // Restarted into a new build to play a game: start it as its Launch would.
+    if (desktop.isDesktop()) {
+      const intent = await desktop.startupIntent();
+      if (intent.ok && intent.value) await this.library.playProgram(intent.value);
+    }
     // A QR code scanned on this device: receive from the device that showed it.
     const params = new URLSearchParams(location.search);
     const code = params.get("receive");
@@ -401,6 +409,14 @@ export class App {
       this.applyLayout();
       return this.hosted.open(entry, slot);
     };
+    // Rebuild and play: the dialog shows over the hosted game when one plays
+    // (the game going behind the page meanwhile), else over the library.
+    const rebuild = async (entry: ProgramEntry) => {
+      (this.hosted.active ? this.hosted.element : this.root).append(this.rebuildDialog.element);
+      await this.rebuildDialog.run(entry.executableId);
+    };
+    this.library.onRebuild = rebuild;
+    this.hosted.onRebuild = rebuild;
     this.hosted.onClose = (entry) => {
       this.input.setTouch(0);
       this.player.querySelector(".toolbar-controller")!.append(this.controller.element);

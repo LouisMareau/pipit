@@ -49,7 +49,11 @@ export type BridgeCode =
   | "not_attached"
   | "bad_rect"
   | "unknown_key"
-  | "bad_volume";
+  | "bad_volume"
+  // Rebuilding Pipit from its source folder.
+  | "busy"
+  | "not_built"
+  | "game_running";
 
 export type BridgeResult<T> =
   | { ok: true; value: T }
@@ -229,8 +233,38 @@ export const onStarted = (handler: (run: Run) => void) => on("desktop://started"
 /** Calls `handler` once per run when its program exits; the value is the function that stops listening. */
 export const onExited = (handler: (exit: RunExit) => void) => on("desktop://exited", handler);
 
+// Rebuilding Pipit (a desktop build made from a source checkout): the shell
+// runs its one fixed build command in its own source folder, renaming the
+// running exe aside, and on success restarts into the new build. The page
+// passes no path, command or argument; it only starts, cancels and restarts.
+
+/** A line the build printed, then once its end. */
+export type BuildEvent = { line: string } | { done: true; ok: boolean; code: number | null };
+
+/** Whether this desktop app was built from a source folder that is still there, so it can rebuild itself. */
+export const desktopBuildAvailable = () => call<boolean>("desktop_build_available");
+
+/** Starts the build; refused with `busy` while one runs. Its output arrives through `onDesktopBuild`. */
+export const desktopBuildStart = () => call<boolean>("desktop_build_start");
+
+/** Stops the build under way (the shell puts the running exe's name back). */
+export const desktopBuildCancel = () => call<boolean>("desktop_build_cancel");
+
+/**
+ * After a build that succeeded (`not_built` otherwise): stops a hosted game
+ * with its saves put back, starts the new build to play `executableId` and
+ * closes this one.
+ */
+export const desktopBuildRestart = (executableId: string) => call<boolean>("desktop_build_restart", { executableId });
+
+/** Calls `handler` for each line of the build's output and for its end. */
+export const onDesktopBuild = (handler: (event: BuildEvent) => void) => on("desktop://build", handler);
+
+/** The program this instance was restarted to play (once; null afterwards and on a plain start). */
+export const startupIntent = () => call<string | null>("startup_intent");
+
 /** `window.pipitDesktop` in dev builds: the bridge from the dev console, e.g. `await pipitDesktop.pickFolder()`. */
 export function exposeForDevConsole() {
-  const bridge = { isDesktop, pickFolder, checkExecutable, pickInfiniteFusion, listRegistry, forget, listSaveSlots, pickSaveSlot, launch, stop, listRuns, onStarted, onExited, hostPlace, hostKey, onHosted };
+  const bridge = { isDesktop, pickFolder, checkExecutable, pickInfiniteFusion, listRegistry, forget, listSaveSlots, pickSaveSlot, launch, stop, listRuns, onStarted, onExited, hostPlace, hostKey, onHosted, desktopBuildAvailable, desktopBuildStart, desktopBuildCancel, desktopBuildRestart, onDesktopBuild, startupIntent };
   (window as unknown as { pipitDesktop: typeof bridge }).pipitDesktop = bridge;
 }

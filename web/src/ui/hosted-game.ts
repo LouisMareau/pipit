@@ -29,6 +29,11 @@ export class HostedGame {
   onClose: (entry: ProgramEntry) => void = () => {};
   /** Called when the volume is changed here; the app keeps it as Pipit's volume setting. */
   onVolume: (volume: number) => void = () => {};
+  /** Rebuilds Pipit and restarts it to play this game again; resolves if it did not restart. Unset: no button. */
+  onRebuild: ((entry: ProgramEntry) => Promise<void>) | null = null;
+  /** Whether this desktop app can rebuild itself; asked once. */
+  private canRebuild: Promise<boolean> | null = null;
+  private rebuildButton: HTMLButtonElement;
   private state: HostedPhase = { phase: "idle" };
   private entry: ProgramEntry | null = null;
   private box: HTMLElement;
@@ -66,6 +71,7 @@ export class HostedGame {
           <span class="hosted-title"></span>
           <span class="toolbar-spacer"></span>
           <span class="toolbar-controller"></span>
+          <button class="btn hidden" data-action="hosted-rebuild" title="Build Pipit from its source folder, restart into the new build and play">Rebuild and play</button>
           <button class="btn btn-icon" data-action="hosted-settings" title="Game settings" aria-label="Game settings" aria-expanded="false">${icon("gear")}</button>
           <button class="btn" data-action="hosted-fullscreen">Fullscreen</button>
         </div>
@@ -90,6 +96,8 @@ export class HostedGame {
       else void this.element.requestFullscreen().catch(() => {});
     });
     this.element.addEventListener("contextmenu", (e) => e.preventDefault());
+    this.rebuildButton = this.element.querySelector("[data-action=hosted-rebuild]")!;
+    this.rebuildButton.addEventListener("click", () => void this.rebuild());
     this.settings = this.element.querySelector(".game-settings")!;
     this.gear = this.element.querySelector("[data-action=hosted-settings]")!;
     this.gear.addEventListener("click", () => this.setSettingsOpen(!this.settingsOpen));
@@ -147,6 +155,8 @@ export class HostedGame {
     this.muted = false;
     this.showSound();
     this.element.querySelector(".hosted-title")!.textContent = entry.name;
+    this.rebuildButton.setAttribute("aria-label", `Rebuild Pipit and play ${entry.name} again`);
+    void this.showRebuild();
     this.step({ type: "launch" });
     document.documentElement.classList.add("hosting");
     this.element.classList.remove("hidden");
@@ -321,6 +331,34 @@ export class HostedGame {
     const runId = this.runId;
     if (runId) for (const code of this.keys) void desktop.hostKey(runId, code, false);
     this.keys.clear();
+  }
+
+  /** Shows "Rebuild and play" once the shell says it can build. */
+  private async showRebuild() {
+    this.canRebuild ??= desktop.desktopBuildAvailable().then((r) => r.ok && r.value === true);
+    const can = (await this.canRebuild) && !!this.onRebuild;
+    this.rebuildButton.classList.toggle("hidden", !can);
+  }
+
+  /**
+   * Rebuilds Pipit with its dialog over the game, which goes behind the page
+   * meanwhile. On success Pipit restarts (the shell stops the game first, so
+   * its saves go back); otherwise play goes on.
+   */
+  private async rebuild() {
+    const entry = this.entry;
+    if (!entry || !this.onRebuild || this.state.phase !== "playing") return;
+    this.setSettingsOpen(false);
+    this.releaseKeys();
+    this.setPadKeys(0);
+    this.asking = true;
+    this.place(true);
+    await this.onRebuild(entry).finally(() => {
+      this.asking = false;
+    });
+    if (!this.active) return;
+    this.place(true);
+    this.hole.focus();
   }
 
   /** The way back: asks, then stops the game; the screen closes on its exit. */

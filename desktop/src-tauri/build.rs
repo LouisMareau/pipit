@@ -17,6 +17,11 @@ const COMMANDS: &[&str] = &[
     "host_key",
     "host_focus",
     "host_volume",
+    "desktop_build_available",
+    "desktop_build_start",
+    "desktop_build_cancel",
+    "desktop_build_restart",
+    "startup_intent",
 ];
 
 fn main() {

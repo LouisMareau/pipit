@@ -18,6 +18,11 @@
     "allow-host-key",
     "allow-host-focus",
     "allow-host-volume",
+    "allow-desktop-build-available",
+    "allow-desktop-build-start",
+    "allow-desktop-build-cancel",
+    "allow-desktop-build-restart",
+    "allow-startup-intent",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

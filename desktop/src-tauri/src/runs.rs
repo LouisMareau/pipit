@@ -190,7 +190,7 @@ fn split_status(status: Option<ExitStatus>) -> (Option<i32>, Option<i32>) {
 /// launcher stub goes too); the program is a fixed system path and the only
 /// argument the pid. Falls back to killing the process alone.
 #[cfg(windows)]
-fn kill_tree(child: &mut Child) -> std::io::Result<()> {
+pub(crate) fn kill_tree(child: &mut Child) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
@@ -209,7 +209,7 @@ fn kill_tree(child: &mut Child) -> std::io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn kill_tree(child: &mut Child) -> std::io::Result<()> {
+pub(crate) fn kill_tree(child: &mut Child) -> std::io::Result<()> {
     child.kill()
 }
 

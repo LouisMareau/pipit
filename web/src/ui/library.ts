@@ -73,6 +73,8 @@ export class Library {
   ask: Ask = async (_title, text) => confirm(text);
   /** Launches Pokémon Infinite Fusion 2 inside Pipit's game screen; the app sets it. */
   onHost: ((entry: ProgramEntry, slot?: string) => Promise<BridgeResult<string>>) | null = null;
+  /** Rebuilds Pipit and restarts it to play Pokémon Infinite Fusion 2; the app sets it. */
+  onRebuild: ((entry: ProgramEntry) => Promise<void>) | null = null;
 
   constructor() {
     this.element = document.createElement("div");
@@ -131,6 +133,7 @@ export class Library {
         addGame.classList.toggle("hidden", entries.some((e) => e.kind === "infinite-fusion-2"));
       };
       this.programList.onHost = (entry, slot) => this.onHost?.(entry, slot) ?? programRuns.launch(entry, slot);
+      this.programList.onRebuild = (entry) => this.onRebuild?.(entry) ?? Promise.resolve();
     }
     for (const input of this.element.querySelectorAll<HTMLInputElement>("input[type=file]")) {
       input.addEventListener("change", async () => {
@@ -259,6 +262,16 @@ export class Library {
       for (const entry of mine) list.append(this.item(entry));
     }
     if (this.programDialog) await this.refreshPrograms();
+  }
+
+  /**
+   * Shows the Other tab and starts the Pokémon Infinite Fusion 2 entry of
+   * `executableId` there, on its picked save (a Pipit restarted to play it).
+   */
+  async playProgram(executableId: string): Promise<boolean> {
+    if (!this.programList) return false;
+    this.showTab("other");
+    return this.programList.play(executableId);
   }
 
   /** Lists the saved programs in the Other panel (desktop app only). */

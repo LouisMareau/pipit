@@ -1659,6 +1659,33 @@ body[data-chrome="drawer"] .toast {
   margin: 0 0 16px;
 }
 
+/* Rebuild and play: the build's last lines, kept to their own box. */
+.rebuild-dialog {
+  width: min(640px, 100%);
+}
+
+.rebuild-status {
+  margin: 8px 0 12px;
+}
+
+.modal-backdrop[data-phase="failed"] .rebuild-status {
+  color: var(--danger);
+}
+
+.rebuild-log {
+  min-height: 12lh;
+  max-height: 40vh;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: rgb(0 0 0 / 0.35);
+  border-radius: 6px;
+}
+
 /* DS games: the bottom half of the picture is the touch screen, and X and Y
    join the A/B disc as a diamond (X top, Y left, A right, B bottom). */
 .player[data-system="nds"] .screen {

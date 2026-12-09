@@ -31,7 +31,9 @@ instead of in a window of its own.
 Each game is in the list once; that button hides while the game is listed. When Infinite Fusion 2
 has more than one save file, its card unfolds a list so you choose the save to start on. Pipit
 backs up all saves first, sets the others aside while the game runs and puts them back when it
-closes (or at the next start after a crash); it never edits a save.
+closes (or at the next start after a crash); it never edits a save. In a desktop app built
+from a source checkout, a **Rebuild and play** button next to Launch builds Pipit again, restarts
+it into the new build and starts the game there ([how it works](desktop/README.md#rebuild-and-play)).
 
 It works only in the desktop app. In a browser or on a phone the tab says that starting other
 programs needs the desktop app, and nothing more. Pipit starts only what you installed

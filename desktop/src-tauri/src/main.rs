@@ -13,6 +13,7 @@ mod games;
 mod host;
 mod runs;
 mod saves;
+mod self_build;
 
 use tauri::{Manager, WindowEvent};
 
@@ -20,6 +21,7 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             bridge::setup(app.handle());
+            self_build::setup(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -46,6 +48,11 @@ fn main() {
             bridge::host_key,
             bridge::host_focus,
             bridge::host_volume,
+            self_build::desktop_build_available,
+            self_build::desktop_build_start,
+            self_build::desktop_build_cancel,
+            self_build::desktop_build_restart,
+            self_build::startup_intent,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pipit");

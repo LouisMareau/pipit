@@ -4,6 +4,8 @@
 // (moved, renamed, deleted) says so and offers to pick the folder again.
 // Pokémon Infinite Fusion 2 with two or more save slots unfolds a list of
 // them (the library's SaveList) to pick the one the next launch opens.
+// In a desktop build made from a source checkout it also offers "Rebuild and
+// play": Pipit rebuilds itself, restarts into the new build and starts it.
 
 import {
   clashText,
@@ -73,6 +75,11 @@ export class ProgramList {
   onChange: ((entries: ProgramEntry[]) => void) | null = null;
   /** Launches Pokémon Infinite Fusion 2 (on save `slot`) inside Pipit's game screen instead of its own window. */
   onHost: ((entry: ProgramEntry, slot?: string) => Promise<BridgeResult<string>>) | null = null;
+  /** Rebuilds Pipit and restarts it to play Pokémon Infinite Fusion 2; resolves if it did not restart. */
+  onRebuild: ((entry: ProgramEntry) => Promise<void>) | null = null;
+  /** Whether this desktop app can rebuild itself; asked once. */
+  private canRebuild: Promise<boolean> | null = null;
+  private rebuildable = false;
   private entries: ProgramEntry[] = [];
   private cards = new Map<string, HTMLLIElement>(); // entry id → card
   private errors = new Map<string, string>(); // entry id → why the last launch, stop or re-pick failed
@@ -116,7 +123,35 @@ export class ProgramList {
       this.list.append(card);
     }
     this.update();
+    void this.showRebuild();
     await this.check();
+  }
+
+  /** Shows "Rebuild and play" on the Infinite Fusion 2 cards once the shell says it can build. */
+  private async showRebuild() {
+    this.canRebuild ??= desktop.desktopBuildAvailable().then((r) => r.ok && r.value === true);
+    this.rebuildable = (await this.canRebuild) && !!this.onRebuild;
+    this.update();
+  }
+
+  /**
+   * Starts the Infinite Fusion 2 entry of `executableId` as its Launch would,
+   * on its picked save; the start of a Pipit restarted to play it. False when
+   * no such entry is listed or it already runs.
+   */
+  async play(executableId: string): Promise<boolean> {
+    const entry = this.entries.find((e) => e.executableId === executableId && programKind(e) === "infinite-fusion-2");
+    if (!entry || programRuns.state(entry.executableId).running) return false;
+    this.cards.get(entry.id)?.querySelector<HTMLButtonElement>("[data-action=run]")?.focus();
+    await this.toggle(entry);
+    return true;
+  }
+
+  private async rebuild(entry: ProgramEntry) {
+    if (this.busy.has(entry.id) || !this.onRebuild) return;
+    this.errors.delete(entry.id);
+    this.update();
+    await this.onRebuild(this.latest(entry));
   }
 
   /**
@@ -205,6 +240,7 @@ export class ProgramList {
       <div class="program-actions">
         <button type="button" class="btn btn-primary" data-action="run"></button>
         <button type="button" class="btn btn-primary" data-action="repick">Pick the folder again…</button>
+        ${programKind(entry) === "infinite-fusion-2" ? `<button type="button" class="btn hidden" data-action="rebuild" title="Build Pipit from its source folder, restart into the new build and play">Rebuild and play</button>` : ""}
         ${this.onEdit ? `<button type="button" class="btn btn-icon" data-action="edit-program" title="Edit">&#9998;</button>` : ""}
         <button type="button" class="btn btn-icon rom-delete" data-action="remove">&#10005;</button>
       </div>`;
@@ -215,6 +251,8 @@ export class ProgramList {
     card.querySelector("[data-action=remove]")!.setAttribute("aria-label", `Remove ${entry.name}`);
     card.querySelector("[data-action=run]")!.addEventListener("click", () => void this.toggle(entry));
     card.querySelector("[data-action=repick]")!.addEventListener("click", () => void this.repick(entry));
+    card.querySelector("[data-action=rebuild]")?.setAttribute("aria-label", `Rebuild Pipit and play ${entry.name}`);
+    card.querySelector("[data-action=rebuild]")?.addEventListener("click", () => void this.rebuild(entry));
     card.querySelector("[data-action=edit-program]")?.addEventListener("click", () => this.onEdit?.(this.latest(entry)));
     card.querySelector("[data-action=remove]")!.addEventListener("click", () => void this.remove(entry));
     if (programKind(entry) === "infinite-fusion-2") this.saveLists.set(entry.id, this.saveList(entry, card));
@@ -256,6 +294,10 @@ export class ProgramList {
       // aria-disabled rather than disabled keeps the focus on the button while it swaps.
       run.setAttribute("aria-disabled", String(busy));
       repick.setAttribute("aria-disabled", String(busy));
+      // A gone game cannot be played after the restart either.
+      const rebuild = card.querySelector<HTMLButtonElement>("[data-action=rebuild]");
+      rebuild?.classList.toggle("hidden", !this.rebuildable || !!gone);
+      rebuild?.setAttribute("aria-disabled", String(busy));
 
       // A running program cannot be removed: it would keep running, out of reach.
       const remove = card.querySelector<HTMLButtonElement>("[data-action=remove]")!;

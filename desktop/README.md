@@ -46,8 +46,13 @@ The Rust side is `src-tauri/src/bridge.rs` (folders, programs, the saved list) a
 | `host_key(runId, code, down)` | Hosted runs only. Sends one key press or release (`code` is a `KeyboardEvent.code`) to the game's own window, never to the foreground. |
 | `host_volume(runId, volume, muted)` | Hosted runs only. Sets the game's own sound level (0 to 1) and mute. |
 | `host_focus(runId)` | Hosted runs only. Gives the game's window the keyboard. The page does not use it today. |
+| `desktop_build_available` | `true` only in a release build whose source folder (`desktop/`, with its `package.json`) is still where it was when the app was built. See [Rebuild and play](#rebuild-and-play). |
+| `desktop_build_start` | Takes no arguments. Builds Pipit from that source folder and streams the output. Refused with `busy`, `not_available`, `aside_failed` or `spawn_failed`. |
+| `desktop_build_cancel` | Stops the build and everything it started. Returns `true` if a build was running. |
+| `desktop_build_restart(executableId)` | After a good build: stops the hosted games, starts the new Pipit with `--then-play <executableId>` and closes this one. Refused with `busy` (a build is running), `not_built` (no good build, or its file is gone), the registry's own refusal for an unknown id, or `game_running` (a program runs in its own window). A refusal takes nothing away: the finished build stays remembered, and the same call works once the reason is gone. |
+| `startup_intent` | Returns the `--then-play` id the app was started with, once, then nothing. |
 
-Three events go to the main window: `desktop://started` (run id, program id, process id), `desktop://exited` (run id, program id, exit code or signal, and whether `stop` ended it) and, for hosted runs, `desktop://hosted` (run id, and whether the game's window is inside Pipit now). `exited` always comes after `started`, once per run. A second launch of a program that is still running is refused. Closing the window kills nothing, except a game hosted in it (see below).
+Four events go to the main window: `desktop://build` (see [below](#rebuild-and-play)), `desktop://started` (run id, program id, process id), `desktop://exited` (run id, program id, exit code or signal, and whether `stop` ended it) and, for hosted runs, `desktop://hosted` (run id, and whether the game's window is inside Pipit now). `exited` always comes after `started`, once per run. A second launch of a program that is still running is refused. Closing the window kills nothing, except a game hosted in it (see below).
 
 ### The rule: ids, never paths
 
@@ -102,6 +107,8 @@ The first Pokémon Infinite Fusion (the Kanto game, whose title is plain `infini
 
 **What you see.** Launch on the Infinite Fusion 2 card opens a Pipit game screen with a back button, a **Game settings** button (a gear that opens Volume and Mute), Fullscreen and touch controls. The game is drawn in a 4:3 box in that screen, like a console game. No second window opens. The back button asks before it stops the game. When the game closes or crashes, you are back on the Other tab and the card shows how it ended. Other programs keep opening in their own window.
 
+**Rebuild and play.** In a desktop build made from a source checkout, a **Rebuild and play** button also sits beside Launch and on the top bar. It builds Pipit again, restarts Pipit into the new build and starts the game there; if the build fails, nothing changes and the dialog shows the error. See [Rebuild and play](#rebuild-and-play).
+
 **How to try it.** Windows only, with the game added as above:
 
 ```bash
@@ -139,6 +146,28 @@ The design expected Pipit's menus not to draw over a native child window. The re
 - The game starts drawing at 512 by 384 and only fills its box once its size changes. The shell makes that change itself: it nudges the window one pixel narrow and back about 3 and 8 seconds after taking the game in, and again shortly after the game resizes itself. So for the first few seconds after launch the picture can sit small in the corner of the box. (A fix was checked on the real copy: small at 2.5 s, filling the box at 14 s.)
 - Pipit's Fullscreen button was a black box until the page made the browser's fullscreen backdrop transparent (`.hosted-player::backdrop` in `web/src/ui/styles.css`). It then showed the game at 2808 by 2106 inside a 3840 by 2160 window. It was not tried with a real mouse click: the game holds the keyboard focus, so a scripted fullscreen request was refused.
 - Not checked on the real copy: a real keyboard and a real controller or touch screen (faked ones were used), the game's own saves (the copy had none), and the sound by ear (the checks ran muted). Measured delay from key to changed picture: about 47 ms in the middle (22 to 64 ms in ten tries).
+
+### Rebuild and play
+
+**What it does.** **Rebuild and play** builds Pipit again from its source folder, restarts Pipit into the new build and starts Infinite Fusion 2 there, so the game runs on the latest changes without a build by hand. The button sits beside Launch on the Infinite Fusion 2 card and on the game screen's top bar. A dialog shows the last 12 lines of the build and the time taken, with a **Cancel** button (Escape cancels too). A build takes about a minute and a half, even with no change.
+
+**When the button is there.** Only in a **release** desktop build made from a source checkout, and only while that checkout is still on disk. An installed copy, a copy moved to another machine, the browser, a phone and the `npm run dev` window never show it. The shell decides (`desktop_build_available`): the `desktop/` folder that held the source when the app was built must still exist with its `package.json`.
+
+**Step by step.**
+
+1. If a game is playing in Pipit, the dialog opens over it and the game is placed behind the page, so the dialog gets the keys.
+2. The shell renames the running program file (`build/target/release/pipit-desktop.exe`) to `pipit-desktop.old.exe`. Windows will not let a build replace a program that is running, but it lets that program be renamed. The rename comes first because the lock would otherwise only show at the very end, after the whole build. It happens only when the running file is that build output.
+3. The shell runs `npm run tauri build -- --no-bundle` in `desktop/`, through `cmd /C`, with no window. Both outputs stream to the dialog as `desktop://build` events: `{ line }` for each line (colour codes removed), then `{ done, ok, code }`. The page sends no path, command or argument: the shell always runs this one command, and only one build runs at a time (a second start is refused with `busy`).
+4. On success the dialog says "Restarting Pipit" and the page calls `desktop_build_restart` with the card's program id. The shell stops every game hosted in Pipit (asked to close first; the saves are put back as at any stop), starts the new program with `--then-play <id>` and closes itself. It starts the new file directly rather than using Tauri's own restart, which cannot add the argument.
+5. The new Pipit reads `--then-play` (letters, digits and `_` only, at most 64 characters) and hands the id out once through `startup_intent`. The page opens the Other tab and starts that game hosted, as Launch does. The id still goes through `launch`, so the shell checks it against its registry. The new Pipit deletes the set-aside file once the old one has exited; it retries for about 20 seconds. If the old Pipit is still closing when the next rebuild starts, its file cannot be deleted yet, so the shell uses the next free name (`pipit-desktop.old-1.exe`, up to `.old-9`, ten names in all) and the rebuild goes on. Only when all ten are held is the build refused with `aside_failed`, before it starts.
+
+**When the build fails or is cancelled.** The dialog says "The build failed (exit code N). Pipit stays as it was." with the last lines of the output and a **Close** button (Escape closes it). Nothing else changes: the shell deletes any half-made new program, puts the old one back under its own name, and the running Pipit and its game carry on. Cancel stops the build and everything it started, with the same result. In a real check, a build with a deliberate error left the program file with the same hash and date, and the same Pipit kept running.
+
+**When the restart is refused.** If a program runs in **its own window** (not hosted in Pipit), the restart waits and the dialog says "A game is running in its own window. Close it, then press Restart now." (The shell's own message, "A game is running in its own window: close it, then restart Pipit.", is different; the page words it itself.) That game may be holding saves aside that only this Pipit knows to put back. The finished build stays remembered, so **Restart now** restarts into it **without building again**, once the game is closed. The dialog offers **Restart now** for `game_running` and for `busy` (a build still running, "A build is already running.") only. For `not_built` (the build file is gone) and for an unknown id, it shows a plain failure with **Close**, and a rebuild is needed.
+
+**Not checked.** A real cancel in the release app (the headless check and the Rust tests cover it), and the restarted game's picture by eye: only that the game started hosted. Windows only, like hosting.
+
+The commands are in `src-tauri/src/self_build.rs`; the page side is `web/src/ui/rebuild-dialog.ts`. `node scripts/desktop-build-web.mjs <built web folder>` (49 checks) checks the page against a fake shell. The measurements behind the design are in the vault note *Rebuild Pipit before playing Infinite Fusion 2*.
 
 ### Why no shell or file plugin
 
