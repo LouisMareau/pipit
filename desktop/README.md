@@ -100,7 +100,7 @@ The first Pokémon Infinite Fusion (the Kanto game, whose title is plain `infini
 
 ### Playing Infinite Fusion 2 inside Pipit
 
-**What you see.** Launch on the Infinite Fusion 2 card opens a Pipit game screen with a back button, a Volume slider, Mute, Fullscreen and touch controls. The game is drawn in a 4:3 box in that screen, like a console game. No second window opens. The back button asks before it stops the game. When the game closes or crashes, you are back on the Other tab and the card shows how it ended. Other programs keep opening in their own window.
+**What you see.** Launch on the Infinite Fusion 2 card opens a Pipit game screen with a back button, a **Game settings** button (a gear that opens Volume and Mute), Fullscreen and touch controls. The game is drawn in a 4:3 box in that screen, like a console game. No second window opens. The back button asks before it stops the game. When the game closes or crashes, you are back on the Other tab and the card shows how it ended. Other programs keep opening in their own window.
 
 **How to try it.** Windows only, with the game added as above:
 
@@ -117,13 +117,13 @@ Then open the Other tab and press Launch on the game. `npm run dev` shows the ho
 - *Take the window in (chosen).* The game keeps drawing itself, so there is no copy of the picture and no added delay. Its sound, mouse and touch work as they always do.
 - *Hide the window and capture its picture.* It was kept as the fallback. A hidden game window would not reliably get the keyboard or a controller, and each frame would have to cross from the shell to the page.
 
-The design expected Pipit's menus not to draw over a native child window. The real game showed the opposite: the web view is drawn over it. So the page leaves a clear hole where the game box is, and the game shows through it. While you play, the game is placed in front, so it also gets the mouse and touch itself. While a Pipit dialog is open (the stop question, for example), the game is placed behind the page so the dialog gets the input.
+The design expected Pipit's menus not to draw over a native child window. The real game showed the opposite: the web view is drawn over it. So the page leaves a clear hole where the game box is, and the game shows through it. While you play, the game is placed in front, so it also gets the mouse and touch itself. While a Pipit dialog or the Game settings panel is open (the stop question, for example), the game is placed behind the page so the dialog gets the input.
 
 **How it works.** `src-tauri/src/host.rs` watches for the game's window with a Windows event hook, takes it in the moment it is created (so it is never seen on its own) and keeps it on the box the page reports. If the game switches itself to fullscreen, the shell sends it its own Alt+Enter back and takes the window in again. `src-tauri/src/game_audio.rs` finds the game's sound sessions and sets their volume and mute. The page side is `web/src/ui/hosted-game.ts` with its rules in `web/src/features/hosted.ts`.
 
 **Input.** The keyboard is sent to the game as it is, key for key. Tab, Alt and Windows-key combinations, and key repeats, stay with Pipit. A controller or the touch controls are turned into the game's own keys (Essentials' defaults: A is C, B is X, Start is Escape, Select is Z, L and R are Q and W, the D-pad is the arrows). Pipit's own key bindings do not apply to this game.
 
-**Sound.** The game plays its own sound. The Volume slider is Pipit's volume setting, and with Mute it changes the level of the game's own sound session, so it also takes effect when the game starts its sound late. Pipit remembers the level the game had and puts it back when the game stops. The game's own volume settings stay separate. Pipit does not record or capture the sound.
+**Sound.** The game plays its own sound. The Volume slider in the Game settings panel is Pipit's volume setting, and with Mute it changes the level of the game's own sound session, so it also takes effect when the game starts its sound late. Pipit remembers the level the game had and puts it back when the game stops. The game's own volume settings stay separate. Pipit does not record or capture the sound.
 
 **Cleaning up.** The ids rule holds: the page names only a run id, and the shell takes the process and window from its own table. Closing Pipit kills a hosted game, because its window cannot outlive Pipit's. Stopping, closing the game and a crash all return to the Other tab with no process left.
 

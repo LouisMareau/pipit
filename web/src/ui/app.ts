@@ -223,6 +223,7 @@ export class App {
           <button class="btn btn-icon" data-action="pause" title="Pause" aria-label="Pause">${icon("pause")}</button>
           <button class="btn btn-icon" data-action="fast" title="Fast-forward" aria-label="Fast-forward">${icon("fastForward")}</button>
           <button class="btn btn-icon" data-action="shot" title="Screenshot" aria-label="Screenshot">${icon("camera")}</button>
+          <button class="btn btn-icon" data-action="settings" title="Game settings" aria-label="Game settings" aria-expanded="false">${icon("gear")}</button>
           <button class="btn btn-icon" data-action="menu" title="More" aria-label="More">${icon("more")}</button>
         </div>
       </div>
@@ -273,14 +274,6 @@ export class App {
         <button class="btn" data-action="export">Export save (.sav)</button>
         <button class="btn" data-action="import">Import save (.sav)</button>
         <h4>Settings</h4>
-        <label class="row"><span>Volume</span><input type="range" min="0" max="1" step="0.05" data-setting="volume" /></label>
-        <label class="row"><span>Colours</span>
-          <select data-setting="colorCorrection">
-            <option value="gba">LCD — muted, as on the original screen</option>
-            <option value="off">Raw — the palette as stored in the game</option>
-          </select>
-        </label>
-        <label class="row color-strength"><span>Strength</span><input type="range" min="0" max="100" step="5" data-setting="colorStrength" /><span class="small strength-label"></span></label>
         <label class="row"><span>Touch layout</span>
           <select data-setting="touchLayout">
             <option value="auto">Auto (GBA in landscape, GBA SP in portrait)</option>
@@ -292,6 +285,16 @@ export class App {
         <label class="row"><input type="checkbox" data-setting="integerScale" /><span>Integer pixel scaling</span></label>
         <label class="row"><input type="checkbox" data-setting="alwaysShowTouch" /><span>Always show touch controls</span></label>
         <button class="btn" data-action="fullscreen">Fullscreen</button>
+      </div>
+      <div class="game-settings hidden" role="dialog" aria-label="Game settings">
+        <label class="row"><span>Volume</span><input type="range" min="0" max="1" step="0.05" data-setting="volume" /></label>
+        <label class="row color-only"><span>Colours</span>
+          <select data-setting="colorCorrection">
+            <option value="gba">LCD — muted, as on the original screen</option>
+            <option value="off">Raw — the palette as stored in the game</option>
+          </select>
+        </label>
+        <label class="row color-only color-strength"><span>Strength</span><input type="range" min="0" max="100" step="5" data-setting="colorStrength" /><span class="small strength-label"></span></label>
       </div>`;
     this.screen = new Screen();
     this.player.querySelector(".screen-box")!.append(this.screen.element, this.sideScreens.element);
@@ -1377,8 +1380,30 @@ export class App {
   }
 
   private setMenuOpen(open: boolean) {
+    // One panel at a time over the game; in the drawer the settings sit inside
+    // the menu, so they close with it.
+    this.setSettingsOpen(false);
     this.player.querySelector(".menu")!.classList.toggle("hidden", !open);
     this.player.querySelector(".menu-backdrop")!.classList.toggle("hidden", !open);
+  }
+
+  /** The game-settings panel (volume, colours) under the top bar's gear. */
+  private setSettingsOpen(open: boolean) {
+    const panel = this.player.querySelector<HTMLElement>(".game-settings")!;
+    const gear = this.player.querySelector<HTMLElement>('[data-action="settings"]')!;
+    if (!open && panel.contains(document.activeElement)) gear.focus();
+    panel.classList.toggle("hidden", !open);
+    gear.setAttribute("aria-expanded", String(open));
+    gear.classList.toggle("active", open);
+    if (open && !this.player.classList.contains("drawer-mode")) {
+      // Under the gear, kept on screen.
+      const right = this.player.getBoundingClientRect().right - gear.getBoundingClientRect().right;
+      panel.style.right = `${Math.max(8, right)}px`;
+    }
+  }
+
+  private isSettingsOpen(): boolean {
+    return !this.player.querySelector(".game-settings")!.classList.contains("hidden");
   }
 
   private isMenuOpen(): boolean {
@@ -1406,6 +1431,13 @@ export class App {
         case "menu":
           this.setMenuOpen(!this.isMenuOpen());
           break;
+        case "settings": {
+          const open = !this.isSettingsOpen();
+          // On the top bar it replaces the More menu; in the drawer it opens inside it.
+          if (open && !this.player.classList.contains("drawer-mode")) this.setMenuOpen(false);
+          this.setSettingsOpen(open);
+          break;
+        }
         case "keyboard":
           this.setMenuOpen(false);
           this.pauseForDialog(true);
@@ -1471,7 +1503,11 @@ export class App {
     });
     window.addEventListener("keydown", (e) => {
       if (!this.current) return;
-      if (e.code === "Escape") this.setMenuOpen(false);
+      if (e.code === "Escape") {
+        // The settings panel first: in the drawer it sits inside the open menu.
+        if (this.isSettingsOpen()) this.setSettingsOpen(false);
+        else this.setMenuOpen(false);
+      }
       const fkey = /^F([1-9])$/.exec(e.code);
       if (fkey) {
         const slot = Number(fkey[1]);
@@ -1481,6 +1517,12 @@ export class App {
           else void this.loadState(slot);
         }
       }
+    });
+    // A press anywhere but the panel or its gear closes the settings panel.
+    document.addEventListener("pointerdown", (e) => {
+      if (!this.isSettingsOpen()) return;
+      const target = e.target as Element;
+      if (!target.closest?.('.game-settings, [data-action="settings"]')) this.setSettingsOpen(false);
     });
   }
 
@@ -1558,6 +1600,11 @@ export class App {
       slot.append(actions);
       this.setMenuOpen(false);
     }
+    // The drawer scrolls, so a floating panel would be clipped there: the
+    // settings show inline under the actions instead.
+    const settings = this.player.querySelector(".game-settings")!;
+    if (drawer && settings.previousElementSibling !== slot) slot.after(settings);
+    else if (!drawer && settings.parentElement !== this.player) this.player.append(settings);
 
     if (this.layoutEditor.isOpen) {
       // Mid-edit (e.g. a resize): keep the working layout on screen.

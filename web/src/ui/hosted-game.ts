@@ -51,6 +51,10 @@ export class HostedGame {
   private muted = false;
   private volumeInput: HTMLInputElement;
   private muteButton: HTMLButtonElement;
+  /** The game-settings panel (volume, mute) under the top bar's gear. */
+  private settings: HTMLElement;
+  private gear: HTMLButtonElement;
+  private settingsOpen = false;
 
   constructor() {
     this.element = document.createElement("div");
@@ -62,10 +66,13 @@ export class HostedGame {
           <span class="hosted-title"></span>
           <span class="toolbar-spacer"></span>
           <span class="toolbar-controller"></span>
-          <label class="hosted-volume" title="The game's volume (Pipit's volume setting)"><span class="small">Volume</span><input type="range" min="0" max="1" step="0.05" aria-label="Game volume" /></label>
-          <button class="btn" data-action="hosted-mute" aria-pressed="false">Mute</button>
+          <button class="btn btn-icon" data-action="hosted-settings" title="Game settings" aria-label="Game settings" aria-expanded="false">${icon("gear")}</button>
           <button class="btn" data-action="hosted-fullscreen">Fullscreen</button>
         </div>
+      </div>
+      <div class="game-settings hidden" role="dialog" aria-label="Game settings">
+        <label class="row" title="The game's volume (Pipit's volume setting)"><span>Volume</span><input type="range" min="0" max="1" step="0.05" aria-label="Game volume" /></label>
+        <div class="row"><button class="btn" data-action="hosted-mute" aria-pressed="false">Mute</button></div>
       </div>
       <div class="stage">
         <div class="screen-box">
@@ -83,7 +90,15 @@ export class HostedGame {
       else void this.element.requestFullscreen().catch(() => {});
     });
     this.element.addEventListener("contextmenu", (e) => e.preventDefault());
-    this.volumeInput = this.element.querySelector(".hosted-volume input")!;
+    this.settings = this.element.querySelector(".game-settings")!;
+    this.gear = this.element.querySelector("[data-action=hosted-settings]")!;
+    this.gear.addEventListener("click", () => this.setSettingsOpen(!this.settingsOpen));
+    // A press anywhere but the panel or its gear closes the panel.
+    document.addEventListener("pointerdown", (e) => {
+      const target = e.target as Node;
+      if (this.settingsOpen && !this.settings.contains(target) && !this.gear.contains(target)) this.setSettingsOpen(false);
+    });
+    this.volumeInput = this.settings.querySelector("input[type=range]")!;
     this.muteButton = this.element.querySelector("[data-action=hosted-mute]")!;
     this.volumeInput.addEventListener("input", () => {
       this.volume = Number(this.volumeInput.value);
@@ -161,6 +176,25 @@ export class HostedGame {
     this.sendSound();
   }
 
+  /**
+   * Opens or closes the settings panel. It floats over the screen box, so the
+   * game's window goes behind the page meanwhile, as under a dialog.
+   */
+  private setSettingsOpen(open: boolean) {
+    if (open === this.settingsOpen) return;
+    this.settingsOpen = open;
+    if (!open && this.settings.contains(document.activeElement)) this.hole.focus();
+    this.settings.classList.toggle("hidden", !open);
+    this.gear.setAttribute("aria-expanded", String(open));
+    this.gear.classList.toggle("active", open);
+    if (open) {
+      // Under the gear, kept on screen.
+      const right = this.element.getBoundingClientRect().right - this.gear.getBoundingClientRect().right;
+      this.settings.style.right = `${Math.max(8, right)}px`;
+    }
+    this.place(true);
+  }
+
   private showSound() {
     this.volumeInput.value = String(this.volume);
     this.muteButton.textContent = this.muted ? "Unmute" : "Mute";
@@ -234,9 +268,9 @@ export class HostedGame {
     // Over the page while playing: a window under the webview's own is fully
     // covered by it and Windows stops drawing it (the hole showed black), and
     // on top the game also gets the mouse and touch itself. Under the page
-    // while a Pipit dialog is open, so the dialog takes the clicks; the
-    // picture may go dark meanwhile.
-    const layer: desktop.HostLayer = this.asking ? "behind" : "front";
+    // while a Pipit dialog or the settings panel is open, so they take the
+    // clicks; the picture may go dark meanwhile.
+    const layer: desktop.HostLayer = this.asking || this.settingsOpen ? "behind" : "front";
     const last = this.placed;
     if (!force && last && last.runId === runId && last.scale === scale && last.layer === layer && sameRect(last.rect, rect)) return null;
     this.placed = { runId, rect, scale, layer };
@@ -258,6 +292,12 @@ export class HostedGame {
   }
 
   private key(e: KeyboardEvent, down: boolean) {
+    // Escape closes the settings panel rather than reaching the game.
+    if (down && e.code === "Escape" && this.settingsOpen) {
+      e.preventDefault();
+      this.setSettingsOpen(false);
+      return;
+    }
     const runId = this.runId;
     if (!runId) return;
     if (down) {
@@ -287,6 +327,7 @@ export class HostedGame {
   private async back() {
     const entry = this.entry;
     if (!entry || !this.runId || (this.state.phase !== "playing" && this.state.phase !== "starting")) return;
+    this.setSettingsOpen(false);
     this.releaseKeys();
     this.setPadKeys(0);
     this.asking = true;
@@ -326,6 +367,7 @@ export class HostedGame {
     this.pad = 0;
     this.keys.clear();
     this.status.textContent = "";
+    this.setSettingsOpen(false);
     if (this.recheck !== null) window.clearInterval(this.recheck);
     this.recheck = null;
     if (document.fullscreenElement === this.element) void document.exitFullscreen();
