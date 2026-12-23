@@ -40,3 +40,7 @@ or an expectation in `tests/expectations/` for a test ROM.
 
 Short imperative subject line (`Add Flash 1M write cycle`), body explaining the why
 when it is not obvious.
+
+## The README
+
+Keep `README.md` short and easy to read: what the project is, one line per important feature, how to run it, and links. Details go in `docs/`.
