@@ -1,5 +1,6 @@
 // Top-level UI: library screen and player screen, wired to the emulator worker.
 
+import { receivedHeader, sameGame } from "../features/gamelist/identity";
 import { exportSave, pickFile, pickSaveFile } from "../features/saves";
 import { takeScreenshot } from "../features/screenshots";
 import { AudioOutput } from "../platform/audio";
@@ -367,6 +368,7 @@ export class App {
   }
 
   async start() {
+    await storage.correctHeaders().catch((error) => console.warn("could not correct the library", error));
     await this.library.refresh();
     // Restarted into a new build to play a game: start it as its Launch would.
     if (desktop.isDesktop()) {
@@ -521,9 +523,8 @@ export class App {
   private async showOffer(offer: Offer) {
     const entries = await storage.listRoms();
     const identical = entries.find((e) => e.id === offer.rom.id) ?? null;
-    const candidates = entries.filter(
-      (e) => e.id !== offer.rom.id && (e.system ?? "gba") === offer.rom.system && e.gameCode === offer.rom.gameCode && e.title === offer.rom.title,
-    );
+    offer.rom.header = receivedHeader(offer.rom.header);
+    const candidates = entries.filter((e) => e.id !== offer.rom.id && sameGame(e, offer.rom));
     // The name comes from the other device: a plain, short label or none.
     if (offer.save) offer.save.name = saveName(offer.save.name);
     const localSaves: OfferView["localSaves"] = {};

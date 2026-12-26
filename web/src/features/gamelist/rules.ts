@@ -1,0 +1,130 @@
+// How players' answers become a game's light. No DOM and no network, so the
+// list job, the list pages and the app share it. The rules and their reasons
+// are in docs/research/game-entries.md.
+
+import { parseEntry, type Answer, type Entry } from "./entry";
+
+/** An entry as it was received. Everything but `entry` comes from GitHub, never from text the player typed. */
+export interface Report {
+  /** The account's numeric id, which stays when the account is renamed. */
+  account: number;
+  /** When it was sent (ISO 8601). */
+  at: string;
+  /** The issue number: the higher one is the later of two sent in the same second. */
+  seq: number;
+  entry: unknown;
+}
+
+export type Light = "works" | "second" | "mixed" | "problems";
+
+/** What each light is called and its colour. The only place that says so: change them here. */
+export const LIGHTS: Record<Light, { name: string; colour: string }> = {
+  works: { name: "Works in Pipit", colour: "#5fd38a" },
+  second: { name: "Needs a second player", colour: "#f2c94c" },
+  mixed: { name: "Mixed answers", colour: "#f2c94c" },
+  problems: { name: "Has problems", colour: "#ff7b7b" },
+};
+
+/** How many accounts gave each answer. */
+export type Counts = Record<Answer, number>;
+
+/** The fields that say which game an entry is about. */
+export type GameId = Pick<Entry, "console" | "name" | "number">;
+
+export interface GameSummary extends GameId {
+  key: string;
+  counts: Counts;
+  light: Light;
+}
+
+export interface Summary {
+  /** By name, then number, then console. */
+  games: GameSummary[];
+  /** Reports that could not be read, and count for nothing. */
+  skipped: number;
+}
+
+/**
+ * Entries with the same key are about the same game. A ROM hack that keeps the
+ * original's name and number shares its key: how to tell those apart is
+ * undecided, and belongs here once it is.
+ */
+export function groupKey({ console, name, number }: GameId): string {
+  return JSON.stringify([console, name, number]);
+}
+
+/** The light for these counts; null when nobody has answered. */
+export function lightFor({ yes, no, crashed }: Counts): Light | null {
+  const bad = no + crashed;
+  if (yes === 0) return bad > 0 ? "problems" : null;
+  if (bad > 0) return "mixed";
+  return yes >= 2 ? "works" : "second";
+}
+
+/**
+ * Every game in `reports` (each a `Report`, but checked, as they come from
+ * outside), with its counts and light. An account counts once per game, with
+ * its latest answer.
+ */
+export function summarise(reports: readonly unknown[]): Summary {
+  // For each game, each account's latest report.
+  const byGame = new Map<string, Map<number, ValidReport>>();
+  let skipped = 0;
+  for (const value of reports) {
+    const report = parseReport(value);
+    if (!report) {
+      skipped++;
+      continue;
+    }
+    const key = groupKey(report.entry);
+    const latest = byGame.get(key) ?? new Map<number, ValidReport>();
+    byGame.set(key, latest);
+    const other = latest.get(report.account);
+    if (!other || isLater(report, other)) latest.set(report.account, report);
+  }
+
+  const games: GameSummary[] = [];
+  for (const [key, latest] of byGame) {
+    const counts: Counts = { yes: 0, no: 0, crashed: 0 };
+    for (const { entry } of latest.values()) counts[entry.answer]++;
+    const light = lightFor(counts);
+    const [first] = latest.values();
+    if (!light || !first) continue;
+    const { console, name, number } = first.entry;
+    games.push({ key, console, name, number, counts, light });
+  }
+  games.sort((a, b) => compare(a.name, b.name) || compare(a.number, b.number) || compare(a.console, b.console));
+  return { games, skipped };
+}
+
+interface ValidReport {
+  account: number;
+  /** Milliseconds since 1970. */
+  time: number;
+  seq: number;
+  entry: Entry;
+}
+
+function parseReport(value: unknown): ValidReport | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { account, at, seq, entry: sent } = value as Record<string, unknown>;
+  if (!isInteger(account) || account <= 0 || !isInteger(seq)) return null;
+  // Date.parse alone also takes "1" and the like, each engine in its own way.
+  if (typeof at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(at)) return null;
+  const time = Date.parse(at);
+  const entry = parseEntry(sent);
+  if (Number.isNaN(time) || !entry) return null;
+  return { account, time, seq, entry };
+}
+
+function isInteger(value: unknown): value is number {
+  return Number.isSafeInteger(value);
+}
+
+function isLater(a: ValidReport, b: ValidReport): boolean {
+  return a.time === b.time ? a.seq > b.seq : a.time > b.time;
+}
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}

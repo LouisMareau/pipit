@@ -10,6 +10,7 @@
     "build": "npm run wasm && tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "npm run wasm && tsc --noEmit",
+    "lights": "node --import ./tests/resolve-ts.mjs scripts/game-lights.mjs",
     "test": "node --import ./tests/resolve-ts.mjs --test \"tests/*.test.mjs\""
   },
   "devDependencies": {

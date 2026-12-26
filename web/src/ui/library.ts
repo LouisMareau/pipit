@@ -2,6 +2,7 @@
 // "Other" tab for programs that are not consoles. Other is kept out of SYSTEMS
 // (which drives the ROM panels and refresh()) and pinned to the strip's right end.
 
+import { PIPIT_VERSION } from "../features/pipit-version";
 import { programRuns } from "../features/programs";
 import { exportSave, pickSaveFile } from "../features/saves";
 import { forget, isDesktop, pickInfiniteFusion, type BridgeResult } from "../platform/desktop";
@@ -116,7 +117,8 @@ export class Library {
           <div class="keys"></div>
           <p class="muted small">Change them in the player&#8217;s ⋯ menu. Controllers work too: press a button on one.</p>
         </div>
-      </aside>`;
+      </aside>
+      <p class="library-version muted small">Pipit ${PIPIT_VERSION}</p>`;
 
     this.element.querySelector('[data-action="receive"]')!.addEventListener("click", () => this.onReceive());
     if (isDesktop()) {
@@ -359,8 +361,10 @@ export class Library {
       </button>
       <button class="btn btn-icon rom-delete" title="Remove from library" aria-label="Remove">&#10005;</button>`;
     item.querySelector(".rom-name")!.textContent = entry.name;
-    item.querySelector(".rom-meta")!.textContent =
-      `${entry.title || "Untitled"} · ${entry.gameCode || "????"} · ${(entry.size / 1048576).toFixed(1)} MB`;
+    const { name, number } = entry.header ?? { name: entry.title, number: entry.gameCode };
+    item.querySelector(".rom-meta")!.textContent = [name || "Untitled", number, `${(entry.size / 1048576).toFixed(1)} MB`]
+      .filter(Boolean)
+      .join(" · ");
     const main = item.querySelector<HTMLButtonElement>(".rom-main")!;
     main.title = "Play; hold to send to another device";
     // A long press (or a right click) sends the game, with a ring around the

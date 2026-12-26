@@ -1,5 +1,7 @@
 // Messages between the UI thread and the emulator worker, plus shared types.
 
+import type { GameHeader } from "./features/gamelist/identity";
+
 /** Key bits, matching `pipit_gba::Keys`; X and Y are the DS's (`pipit_nds::Keys`). */
 export const Key = {
   A: 1 << 0,
@@ -152,8 +154,18 @@ export interface RomEntry {
   name: string;
   /** Absent in entries from before the Game Boy core: those are Advance games. */
   system?: System;
+  /**
+   * What Pipit first read as the title and game code (for a Game Boy game, from
+   * the wrong place). Kept as they were only because an older Pipit sending or
+   * receiving a game matches on them; everything else uses `header`.
+   */
   title: string;
   gameCode: string;
+  /**
+   * The game's name and number, read from its ROM by the rules numbered `rev`
+   * (`HEADER_REV`). Absent only when the ROM's data is gone.
+   */
+  header?: GameHeader & { rev: number };
   size: number;
   addedAt: number;
   lastPlayed: number;

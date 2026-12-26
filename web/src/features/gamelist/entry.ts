@@ -1,0 +1,70 @@
+// One player's answer to "does this game work in Pipit?": what it holds, and
+// how text from outside becomes one. No DOM and no network, so the app, the
+// list pages and Node share it. The rules and their reasons are in
+// docs/research/game-entries.md.
+
+import type { System } from "../../types";
+
+const CONSOLES: readonly System[] = ["gbc", "gba", "nds"];
+
+export type Answer = "yes" | "no" | "crashed";
+const ANSWERS: readonly Answer[] = ["yes", "no", "crashed"];
+
+/** What the player reads and sends. All of it is plain text: show it as text, never as HTML or Markdown. */
+export interface Entry {
+  schema: 1;
+  console: System;
+  /** From the game's header (identity.ts), like the number; one of the two may be empty. */
+  name: string;
+  number: string;
+  /** The Pipit version the game was played in. */
+  version: string;
+  answer: Answer;
+  /** The player's own words; may be empty. */
+  line: string;
+}
+
+/** The longest each text may be, in characters (code points, so an emoji counts once). */
+export const CAPS = { name: 16, number: 8, version: 48, line: 200 } as const;
+
+/**
+ * The entry in `value`, cleaned; null when it is not one. Fields it does not
+ * know are ignored, so a later Pipit can add some.
+ */
+export function parseEntry(value: unknown): Entry | null {
+  if (typeof value !== "object" || value === null) return null;
+  const fields = value as Record<string, unknown>;
+  const { schema, console, answer, line = "" } = fields;
+  if (schema !== 1 || !isOneOf(CONSOLES, console) || !isOneOf(ANSWERS, answer) || typeof line !== "string") return null;
+  const name = machineText(fields.name, CAPS.name);
+  const number = machineText(fields.number, CAPS.number);
+  const version = machineText(fields.version, CAPS.version);
+  if (name === null || number === null || !version) return null;
+  // Without a name and a number, nothing says which game this is.
+  if (!name && !number) return null;
+  return { schema, console, name, number, version, answer, line: cleanLine(line) };
+}
+
+/** The player's line as it is kept: one line, no invisible controls, cut at the cap. */
+export function cleanLine(text: string): string {
+  const cleaned = text
+    // Control characters, line breaks and halves of a broken emoji.
+    .replace(/[\p{Cc}\p{Cs}\u2028\u2029]/gu, " ")
+    // Characters that reorder or hide text. U+200D stays: it joins emoji.
+    .replace(/[\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .normalize("NFC");
+  return [...cleaned].slice(0, CAPS.line).join("").trimEnd();
+}
+
+/** Text Pipit filled in itself: printable ASCII within its cap, trimmed. Null for anything else, as nobody typed it. */
+function machineText(value: unknown, cap: number): string | null {
+  if (typeof value !== "string" || !/^[\x20-\x7e]*$/.test(value)) return null;
+  const text = value.trim();
+  return text.length <= cap ? text : null;
+}
+
+function isOneOf<T>(known: readonly T[], value: unknown): value is T {
+  return (known as readonly unknown[]).includes(value);
+}

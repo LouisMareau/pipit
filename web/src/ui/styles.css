@@ -320,6 +320,12 @@ select {
   margin-top: 24px;
 }
 
+.library-version {
+  margin: 16px 0 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 /* Info box: an icon column beside the content. */
 .alert {
   display: grid;

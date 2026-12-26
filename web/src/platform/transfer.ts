@@ -10,6 +10,7 @@
 // accepts the receiver, and nothing lands in the receiver's library until its
 // user chooses what to take.
 
+import type { GameHeader } from "../features/gamelist/identity";
 import type { ConnectionSettings, RomEntry, System } from "../types";
 import type { LinkMessage, Listener, Transport } from "./netplay";
 import { connect, hashRom, listen } from "./netplay";
@@ -32,6 +33,8 @@ export interface RomOffer {
   system: System;
   title: string;
   gameCode: string;
+  /** The game's name and number; an older Pipit sends none, and matches on `title` and `gameCode`. */
+  header?: GameHeader;
   size: number;
 }
 
@@ -324,6 +327,7 @@ export class TransferHost {
       system: entry.system ?? "gba",
       title: entry.title,
       gameCode: entry.gameCode,
+      ...(entry.header ? { header: { name: entry.header.name, number: entry.header.number } } : {}),
       size: this.items.rom?.byteLength ?? entry.size,
     };
     const save = this.items.save ? { size: this.items.save.data.byteLength, updatedAt: this.items.save.updatedAt, name: this.items.save.name } : null;

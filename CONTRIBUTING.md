@@ -12,6 +12,7 @@ Thanks for looking! A few conventions keep the project easy to navigate.
 | Anything a user sees or touches | `web/src/ui/` |
 | App-level features (save states, fast-forward, rewind, cheats, screenshots) | `web/src/features/` |
 | Browser/OS plumbing (storage, audio output, gamepads, files, PWA) | `web/src/platform/` |
+| How a game is named and numbered, what a player's answer holds, the rules for the lights | `web/src/features/gamelist/`; Pipit's version and how to raise a release are described with them in [docs/game-list.md](docs/game-list.md) |
 | Native commands for the desktop app (folders, launching programs) | `desktop/src-tauri/src/` (`bridge.rs`, `runs.rs`), registered in `src/main.rs`, `build.rs` and `capabilities/main.json` under `desktop/src-tauri/` |
 | A kind of program in the Other tab | its name in `web/src/types.ts`, its detection in `desktop/src-tauri/src/games.rs` (steps in [docs/architecture.md](docs/architecture.md#adding-a-program-kind)) |
 | Reference material and design notes | `docs/` |
@@ -21,7 +22,7 @@ Never commit ROMs, saves or BIOS files. `.gitignore` blocks the common extension
 ## Code style
 
 - Rust: `cargo fmt` and `cargo clippy --workspace -- -D warnings` must pass.
-- TypeScript: `npm run lint` in `web/`.
+- TypeScript: `npm run lint` and `npm test` in `web/`.
 - Comments explain *why*, and point at the hardware behaviour being modelled
   (cite [GBATEK](https://problemkaputt.de/gbatek.htm) sections where useful).
 - Keep modules focused: one hardware block per module.
@@ -52,7 +53,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --release
 cargo build --release -p pipit-wasm --target wasm32-unknown-unknown
-(cd web && npm ci && npm run lint && npm run build)
+(cd web && npm ci && npm run lint && npm test && npm run build)
 ```
 
 Then serve the build in a second terminal with `cd web && npx vite preview --port 4173 --strictPort`, and run the smoke test twice, the second time with a simulated slow connection. Each run must end with `SMOKE TEST PASSED`; a failure names the checks that failed. Leave any connected controller untouched meanwhile.

@@ -1,6 +1,9 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { buildVersion, type Commit } from "./src/features/version";
 
 // The WebAssembly bindings are generated into build/wasm by scripts/build-wasm.mjs;
 // the app imports them through the `@wasm` alias so nothing generated lives in src/.
@@ -10,8 +13,31 @@ const wasmDir = fileURLToPath(new URL("../build/wasm", import.meta.url));
 // domain); "/<repo>/" for a GitHub Pages project site. Set by the deploy workflow.
 const base = process.env.PIPIT_BASE ?? "/";
 
+// The release; every build of it is told apart by what `buildVersion` adds.
+const release = (JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as { version: string }).version;
+
+/** The commit being built, or null where git or its history is missing (a source archive). */
+function headCommit(): Commit | null {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  try {
+    return {
+      hash: git("rev-parse", "HEAD"),
+      time: Number(git("log", "-1", "--no-show-signature", "--format=%ct")) * 1000,
+      // Untracked files do not count: notes beside the source are not in the
+      // build, and a new source file is only once a tracked one uses it.
+      dirty: git("status", "--porcelain", "--untracked-files=no") !== "",
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default defineConfig({
   base,
+  define: {
+    __PIPIT_VERSION__: JSON.stringify(buildVersion(release, headCommit(), Date.now())),
+  },
   resolve: {
     alias: { "@wasm": wasmDir },
   },

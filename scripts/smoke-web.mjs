@@ -69,6 +69,7 @@ const landingCheck = `(() => {
     kbd: document.querySelectorAll('.keys-help kbd').length,
     helpOverflow: help.scrollWidth - help.clientWidth,
     pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+    version: document.querySelector('.library-version')?.textContent,
   };
 })()`;
 const landing = await evaluate(landingCheck);
@@ -826,6 +827,7 @@ const checks = [
   () => !/toast-in/.test(toastAnimation),
   () => !toastGone,
   () => !landingOk(landing),
+  () => !/^Pipit \d+\.\d+\.\d+\+\d{14}\.([0-9a-f]{7}(-dirty)?|local)$/.test(landing.version),
   () => !landingOk(landingPhone),
   () => (gb &&
     (gb.listed !== 1 || gb.system !== "gbc" || gb.width !== 160 || gb.height !== 144 || gb.lit === 0 || !gb.shouldersHidden ||

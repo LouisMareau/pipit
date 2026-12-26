@@ -182,6 +182,10 @@ caches are not modelled: accesses outside the TCMs cost one bus cycle per
 - `desktop/` wraps the same web app with Tauri (installers via `npm run build`). It also holds an optional native bridge that lets the web app start a program the user picked; the browser and phone builds never use it (see `desktop/README.md` and
   [the Other tab](#the-other-tab-and-the-desktop-launch-bridge) below).
 
+## Game names, versions and lights
+
+The library reads each game's name and number from its header, and every web build is stamped with a version. The rules that turn players' answers into a light are in `web/src/features/gamelist/`, with no screen or network, so Node can run them as well as the app. Nothing is sent yet. See [game-list.md](game-list.md).
+
 ## The Other tab and the desktop launch bridge
 
 The **Other** tab on the startup page lists programs that are not consoles. It

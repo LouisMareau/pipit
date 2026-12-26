@@ -1,5 +1,6 @@
 // IndexedDB storage. Everything stays on the device: ROMs, saves and settings.
 
+import { HEADER_REV, headerIdentity } from "../features/gamelist/identity";
 import type { ProgramEntry, RomEntry, SaveFile, SaveInfo, Settings, System } from "../types";
 import { DEFAULT_SETTINGS, programKind } from "../types";
 
@@ -96,7 +97,8 @@ export async function addRom(file: File): Promise<RomEntry> {
   const data = await file.arrayBuffer();
   const id = await hash(data);
   const system: System = /.gbc?$/i.test(file.name) ? "gbc" : /.nds$/i.test(file.name) ? "nds" : "gba";
-  // The DS header starts with the title and game code; the Advance's are at A0h.
+  // Where `title` and `gameCode` were always read, a Game Boy game's too: they
+  // only serve to match games with an older Pipit (see `RomEntry.title`).
   const header = system === "nds" ? 0 : 0xa0;
   const entry: RomEntry = {
     id,
@@ -104,6 +106,7 @@ export async function addRom(file: File): Promise<RomEntry> {
     system,
     title: readHeaderString(data, header, 12),
     gameCode: readHeaderString(data, header + 0xc, 4),
+    header: readHeader(system, data),
     size: data.byteLength,
     addedAt: Date.now(),
     lastPlayed: 0,
@@ -114,6 +117,35 @@ export async function addRom(file: File): Promise<RomEntry> {
   await tx("romData", "readwrite", (s) => s.put({ id, data }));
   await tx("roms", "readwrite", (s) => s.put(entry));
   return entry;
+}
+
+function readHeader(system: System, data: ArrayBuffer): RomEntry["header"] {
+  return { rev: HEADER_REV, ...headerIdentity(system, new Uint8Array(data)) };
+}
+
+/**
+ * Gives the games added by an older Pipit their name and number, from their
+ * stored ROMs. Only `header` is written. One ROM is loaded at a time (a DS
+ * game's can be hundreds of MB), and a game that fails is left as it was.
+ */
+export async function correctHeaders() {
+  for (const { id, header, system } of await listRoms()) {
+    if (header?.rev === HEADER_REV) continue;
+    try {
+      const data = await getRomData(id);
+      if (!data) continue;
+      const corrected = readHeader(system ?? "gba", data);
+      const t = (await open()).transaction("roms", "readwrite");
+      const done = committed(t);
+      const roms = t.objectStore("roms");
+      // Read again in the transaction that writes: the entry may have changed since.
+      const entry = await request<RomEntry | undefined>(roms.get(id));
+      if (entry) roms.put({ ...entry, header: corrected });
+      await done;
+    } catch (error) {
+      console.warn("could not read a game's header", id, error);
+    }
+  }
 }
 
 export async function getRomData(id: string): Promise<ArrayBuffer | null> {
@@ -328,7 +360,7 @@ export async function replaceRom(oldId: string, newId: string) {
   for (const state of states) {
     await tx("states", "readwrite", (s) => s.put({ ...state, key: `${newId}:${state.slot}`, romId: newId }));
   }
-  const { id: _id, title: _title, gameCode: _code, size: _size, activeSave: _active, ...kept } = old;
+  const { id: _id, title: _title, gameCode: _code, header: _header, size: _size, activeSave: _active, ...kept } = old;
   await tx("roms", "readwrite", (s) => s.put({ ...entry, ...kept, ...(activeSave ? { activeSave } : {}), id: newId }));
   await deleteRom(oldId);
 }

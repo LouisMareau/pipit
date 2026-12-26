@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Browser check of several save files per game, on a built web app: the upgrade
 // of an older library, the save list on a game card, a game loading and writing
-// back its picked save, sending a game with its picked save, and deleting or
-// updating a game with all its saves. Muted headless Chrome over the DevTools
-// protocol; each part runs on its own origin, so on its own fresh library.
+// back its picked save, sending a game with its picked save, deleting or
+// updating a game with all its saves, and the name and number of games: older
+// libraries corrected, and games matched between new and older Pipits. Muted
+// headless Chrome over the DevTools protocol; each part runs on its own origin,
+// so on its own fresh library.
 //
 //   node scripts/save-files-web.mjs [web dir] [test roms dir]
 //
@@ -89,6 +91,8 @@ const fill = (n, byte) => `new Uint8Array(${n}).fill(${byte}).buffer`;
 /** A page function hashing a buffer (or null) to `hash:length`. */
 const hash = "(buf) => buf ? Array.from(new Uint8Array(buf)).reduce((h, x) => (h * 33 + x) >>> 0, 5381) + ':' + buf.byteLength : null";
 const P = "window.pipit";
+/** A made-up ROM with `parts` ([offset, text or bytes]) written in, as page code. */
+const madeUpRom = (parts, size = 32768) => `(() => { const a = new Uint8Array(${size}); for (const [at, part] of ${JSON.stringify(parts)}) a.set(typeof part === "string" ? new TextEncoder().encode(part) : part, at); return a.buffer; })()`;
 
 // 1. An older library (database version 3, one save per game) upgrades, and
 // every save becomes its game's first save, byte-identical. Then the storage
@@ -554,7 +558,129 @@ async function sending() {
   }
 }
 
-for (const run of [upgradeAndStorage, saveList, loadAndWriteBack, sending]) {
+// 5. A library from before games had a `header` gets each game's name and
+// number from its stored ROM, and nothing else in the database changes.
+async function identity() {
+  part = "identity";
+  const origin = await freshOrigin();
+  await main.send("Page.navigate", { url: `${origin}/blank.html` });
+  await sleep(800);
+  const GBC = madeUpRom([[0xa0, [7, 8, 9]], [0x134, "TEST_QUESTSABCE"], [0x143, [0x80]], [0x14b, [0x33]]]);
+  const GBA = madeUpRom([[0xa0, "MADE UP GAMEABCE"]]);
+  const NDS = madeUpRom([[0, "HOMEBREW"], [12, "####"]]);
+  await evaluate(`new Promise((resolve, reject) => {
+    const r = indexedDB.open("pipit", 4);
+    r.onupgradeneeded = () => { for (const [n, k] of [["roms","id"],["romData","id"],["saves","id"],["settings","key"],["states","key"],["programs","id"],["saveFiles","key"]]) r.result.createObjectStore(n, { keyPath: k }); };
+    r.onsuccess = () => {
+      const db = r.result, t = db.transaction(["roms","romData","saveFiles","states","settings"], "readwrite");
+      const entry = (id, system, more) => t.objectStore("roms").put({ id, name: "File " + id, ...(system ? { system } : {}), title: "old title " + id, gameCode: "OLD" + id, size: 32768, addedAt: 1, lastPlayed: 2, savedAt: 3, transferredAt: 4, activeSave: "two", ...more });
+      entry("c", "gbc"); entry("d", "nds", { slot2: "empty", saveType: "flash2m" });
+      entry("a"); // from before the Game Boy core: no console
+      entry("x", "gbc"); // its ROM is gone
+      for (const [id, data] of [["c", ${GBC}], ["d", ${NDS}], ["a", ${GBA}]]) {
+        t.objectStore("romData").put({ id, data });
+        for (const [saveId, byte] of [["one", 1], ["two", 2]]) t.objectStore("saveFiles").put({ key: id + ":" + saveId, romId: id, saveId, name: saveId, data: ${fill(64, 0)}.slice(byte), createdAt: byte, updatedAt: byte });
+        t.objectStore("states").put({ key: id + ":0", romId: id, slot: 0, data: ${fill(32, 9)}, savedAt: 5 });
+      }
+      t.objectStore("settings").put({ key: "settings", value: { volume: 0.25 } });
+      t.oncomplete = () => { db.close(); resolve(true); };
+      t.onerror = () => reject(t.error);
+    };
+    r.onerror = () => reject(r.error);
+  })`);
+  /** Every row of the stores, buffers as hashes; library entries without `header`, which is apart. */
+  const dump = `new Promise((resolve) => { const r = indexedDB.open("pipit"); r.onsuccess = async () => {
+    const db = r.result, rows = {};
+    for (const store of ["roms", "romData", "saveFiles", "states", "settings"]) rows[store] = await new Promise((res) => { const g = db.transaction(store).objectStore(store).getAll(); g.onsuccess = () => res(g.result); });
+    db.close();
+    const headers = Object.fromEntries(rows.roms.map((e) => [e.id, e.header ?? null]));
+    for (const e of rows.roms) delete e.header;
+    resolve({ headers, rest: JSON.stringify(rows, (_key, v) => v instanceof ArrayBuffer ? (${hash})(v) : v) });
+  }; })`;
+  const before = await evaluate(dump);
+  check("seeded an older library", Object.values(before.headers).every((h) => h === null) && Object.keys(before.headers).length === 4);
+  await main.send("Page.navigate", { url: `${origin}/` });
+  await appReady();
+  await waitFor(`document.querySelectorAll('.rom').length === 4`, "the library");
+  const after = await evaluate(dump);
+  const is = (header, name, number) => header?.rev === 1 && header.name === name && header.number === number;
+  check("a Game Boy Color game is corrected", is(after.headers.c, "TEST_QUESTS", "ABCE"), JSON.stringify(after.headers.c));
+  check("an Advance game from before consoles were noted is corrected", is(after.headers.a, "MADE UP GAME", "ABCE"), JSON.stringify(after.headers.a));
+  check("a DS homebrew game has a name and no number", is(after.headers.d, "HOMEBREW", ""), JSON.stringify(after.headers.d));
+  check("a game whose ROM is gone is left as it was", after.headers.x === null);
+  check("nothing else changed: entries, ROMs, saves, states, settings", after.rest === before.rest);
+  const meta = (name) => evaluate(`Array.from(document.querySelectorAll('.rom')).find((li) => li.querySelector('.rom-name').textContent === ${JSON.stringify(name)}).querySelector('.rom-meta').textContent`);
+  check("the first cards drawn show name and number", (await meta("File c")) === "TEST_QUESTS · ABCE · 0.0 MB", await meta("File c"));
+  check("a card without a number leaves it out", (await meta("File d")) === "HOMEBREW · 0.0 MB", await meta("File d"));
+
+  const added = await evaluate(`${P}.addRom("Some file.gb", ${madeUpRom([[0x134, "Homebrew"]])})`);
+  check("a .gb file is filed under Color, named by its header", added.system === "gbc" && added.header.name === "Homebrew" && /^H-[0-9A-F]{2}$/.test(added.header.number), JSON.stringify(added));
+  await evaluate(`${P}.replaceRom("c", "${added.id}")`);
+  const updated = await evaluate(`${P}.listRoms().then((l) => l.find((e) => e.id === "${added.id}"))`);
+  check("an updated game has the new build's name and number", updated.header.name === "Homebrew" && updated.header.number === added.header.number && updated.name === "File c", JSON.stringify(updated));
+}
+
+// 6. A game offered by another device finds an earlier build of itself in the
+// library: by its header, or by the old title and code when an older Pipit
+// sends it. Two windows share one library, so the sender's game is swapped for
+// the receiver's once the sender has read it.
+async function matching() {
+  part = "match";
+  const origin = await freshOrigin();
+  const url = `${origin}/?link=local`;
+  await main.send("Page.navigate", { url });
+  const win = await browser.newWindow(url);
+  const B = { send: win.send, evaluate: undefined };
+  B.evaluate = evaluator(B);
+  const dialog = "document.querySelector('.transfer-dialog')";
+  const gameBoy = (name, build, junk) => madeUpRom([[0xa0, junk], [0x134, name], [0x143, [0x80]], [0x14c, [build]]]);
+
+  /** Sends `sent` to a library holding only `held`; returns the ROM choices, and the entry after taking the default. */
+  async function offerTo(sent, held, header) {
+    await evaluate(`${P}.listRoms().then(async (l) => { for (const e of l) await ${P}.deleteRom(e.id); })`);
+    const from = await evaluate(`${P}.addRom("Sent.gbc", ${sent})`);
+    await evaluate(`(() => { window.plainStringify ??= JSON.stringify; JSON.stringify = (value, ...rest) => { if (value?.kind === "offer") { const { header, ...rom } = value.offer.rom; const sent = ${header}; value = { ...value, offer: { ...value.offer, rom: sent === undefined ? rom : { ...rom, header: sent } } }; } return window.plainStringify(value, ...rest); }; return true; })()`);
+    await evaluate(`${P}.refreshLibrary().then(() => true)`);
+    await evaluate(`(async () => { const main = document.querySelector('.rom-main'); const ev = (type) => main.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, pointerType: 'touch', isPrimary: true })); ev('pointerdown'); await new Promise((r) => setTimeout(r, 800)); ev('pointerup'); return true; })()`);
+    await waitFor(`!${dialog}.closest('.modal-backdrop').classList.contains('hidden')`, "the send dialog");
+    await evaluate(`${dialog}.querySelector('[data-action=start]').click(); true`);
+    await waitFor(`!${dialog}.querySelector('[data-step=code]').classList.contains('hidden')`, "the code");
+    const code = await evaluate(`${dialog}.querySelector('.link-code').textContent`);
+    await evaluate(`${P}.deleteRom("${from.id}")`);
+    const own = await evaluate(`${P}.addRom("Held.gbc", ${held})`);
+    await B.evaluate(`document.querySelector('[data-action=receive]').click(); document.querySelector('.transfer-input').value = ${JSON.stringify(code)}; document.querySelector('[data-action=connect-form]').requestSubmit(); true`);
+    await waitFor(`!${dialog}.querySelector('[data-step=verify]').classList.contains('hidden')`, "the words");
+    await evaluate(`${dialog}.querySelector('[data-action=accept]').click(); true`);
+    await waitFor(`!${dialog}.querySelector('[data-step=offer]').classList.contains('hidden')`, "the offer", B);
+    const choices = await B.evaluate(`Array.from(${dialog}.querySelectorAll('input[name=transfer-rom]')).map((i) => i.value + (i.checked ? '*' : '')).join()`);
+    await B.evaluate(`${dialog}.querySelector('[data-action=receive]').click(); true`);
+    await waitFor(`/^Received/.test(${dialog}.querySelector('.transfer-status').textContent)`, "the end of the transfer", B);
+    await sleep(500);
+    for (const w of [main, B]) await w.evaluate(`${dialog}.querySelector('.transfer-done [data-action=close]').click(); true`).catch(() => {});
+    const entries = await evaluate(`${P}.listRoms()`);
+    return { from, own, entries, matched: choices === `add,update:${own.id}*,skip`, apart: choices === "add*,skip", choices };
+  }
+
+  try {
+    await appReady();
+    await appReady(B);
+    const one = await offerTo(gameBoy("SAME GAME", 2, [2, 2]), gameBoy("SAME GAME", 1, [1, 1]), "header");
+    check("a new build of a Game Boy game is matched by its header", one.matched, one.choices);
+    check("taking it keeps the entry's name and gives it the new build's number", one.entries.length === 1 && one.entries[0].name === "Held" && one.entries[0].header.number === one.from.header.number && one.from.header.number !== one.own.header.number, JSON.stringify(one.entries));
+    const two = await offerTo(gameBoy("ONE GAME", 1, [5, 5]), gameBoy("OTHER GAME", 1, [5, 5]), "header");
+    check("another game is not, whatever the old title and code say", two.apart && two.from.title === two.own.title, two.choices);
+    const three = await offerTo(gameBoy("SAME GAME", 2, [5, 5]), gameBoy("SAME GAME", 1, [5, 5]), "undefined");
+    check("an older sender's game is matched by the old title and code", three.matched, three.choices);
+    const four = await offerTo(gameBoy("SAME GAME", 2, [2, 2]), gameBoy("SAME GAME", 1, [1, 1]), "undefined");
+    check("an older sender's game with another title is not", four.apart, four.choices);
+    const five = await offerTo(gameBoy("SAME GAME", 2, [5, 5]), gameBoy("SAME GAME", 1, [5, 5]), '{ name: 5 }');
+    check("a malformed header counts as none", five.matched, five.choices);
+  } finally {
+    await win.closeWindow().catch(() => {});
+  }
+}
+
+for (const run of [upgradeAndStorage, saveList, loadAndWriteBack, sending, identity, matching]) {
   try {
     await run();
   } catch (error) {
