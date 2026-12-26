@@ -23,7 +23,7 @@ const screenshot = resolve(shotArg ?? join(root, "build", "smoke.png"));
 // The library names a game after its file, minus the extension.
 const romTitle = basename(rom).replace(/\.gba$/i, "");
 
-const { send, evaluate, pressKey, logs, close, newWindow } = await launch(url);
+const { send, evaluate, pressKey, logs, close, newWindow } = await launch(url, { mute: true });
 await sleep(1500);
 
 const dumpLogs = () => {
@@ -113,7 +113,8 @@ await evaluate(`(() => { const s = document.querySelector('[data-setting=colorSt
 await sleep(300);
 console.log(`colour correction: white = ${lcdWhite} (LCD) / ${halfWhite} (50 %) / ${rawWhite} (raw)`);
 // Usually no controller is plugged in: the toggle renders gray but clickable.
-// With one connected it must be green instead, and the picker must list it.
+// One that is connected but untouched stays gray too (it becomes the input device
+// on its first press), and the picker must list it.
 const pads = await evaluate("Array.from(navigator.getGamepads()).filter(Boolean).map((p) => p.id)");
 const controller = await evaluate(`(() => {
   const b = document.querySelector('.controller-toggle');
@@ -583,7 +584,7 @@ await sleep(2500);
 xfer.words = { host: await evaluate("document.querySelector('.transfer-dialog .transfer-words').textContent"), guest: await receiver.evaluate("document.querySelector('.transfer-dialog .transfer-words').textContent") };
 await evaluate("document.querySelector('.transfer-dialog [data-action=accept]').click(); true");
 await sleep(1500);
-xfer.offer = await receiver.evaluate("(() => { const d = document.querySelector('.transfer-dialog'); return { choices: Array.from(d.querySelectorAll('input[name=transfer-rom]')).map((i) => i.value + (i.checked ? '*' : '')), save: d.querySelector('[data-offer=save]')?.checked, saveLabel: d.querySelector('[data-offer=save]')?.nextElementSibling.textContent }; })()");
+xfer.offer = await receiver.evaluate("(() => { const d = document.querySelector('.transfer-dialog'); return { choices: Array.from(d.querySelectorAll('input[name=transfer-rom]')).map((i) => i.value + (i.checked ? '*' : '')), save: d.querySelector('[data-offer=save]')?.checked, saveLabel: d.querySelector('[data-offer=save]')?.nextElementSibling.textContent, saveWhere: d.querySelector('.transfer-save-where')?.textContent, saveRadios: d.querySelectorAll('input[name=transfer-save]').length }; })()");
 await receiver.evaluate("document.querySelector('.transfer-dialog [data-action=receive]').click(); true");
 const guestStatus = () => receiver.evaluate("document.querySelector('.transfer-dialog .transfer-status').textContent");
 for (let i = 0; i < 60 && !/Received|Nothing|damaged|went away|cancel/.test(await guestStatus()); i++) await sleep(250);
@@ -742,120 +743,133 @@ const landingOk = (l) =>
   l.pageOverflow <= 0;
 dumpLogs();
 close();
-if (
-  problems.length ||
-  litPixels === 0 ||
-  !/\d+ fps/.test(fps) ||
-  savedToast !== "State 1 saved" ||
-  loadedToast !== "State 1 loaded" ||
-  slotBefore ||
-  !slotAfter ||
-  lcdWhite !== 248 ||
-  halfWhite !== 251 ||
-  rawWhite !== 255 ||
-  !controller.present ||
-  controller.active !== pads.length > 0 ||
-  controller.disabled ||
-  !picker.open ||
-  (pads.length === 0 ? picker.options[0] !== "No controller detected" : picker.options.length !== pads.length) ||
-  !modal.open ||
-  modal.rows !== 14 ||
-  !modalClosed ||
-  keyboardRows !== 14 ||
-  fastForwardLabel !== "F" ||
-  !fastActive ||
-  !fastReleased ||
-  phone.portrait.layout !== "gbasp" ||
-  JSON.stringify(phone.portrait.dpad) !== "[64,16,16,64,0]" ||
-  phone.landscape.layout !== "gba" ||
-  !phone.portrait.touchShown ||
-  phone.portrait.overflow > 0 ||
-  phone.landscape.overflow > 0 ||
-  phone.portrait.shoulderMisalignment > 1 ||
-  phone.landscape.shoulderMisalignment > 1 ||
-  phone.portrait.groupMisalignment > 1 ||
-  phone.landscape.groupMisalignment > 1 ||
-  phone.portrait.toolbarIcons < 6 ||
-  phone.portrait.drawer ||
-  !phone.portrait.toolbarShown ||
-  phone.portrait.fabShown ||
-  !phone.portrait.selectLeftOfStart ||
-  !phone.portrait.pillsSameRow ||
-  !phone.portrait.editor.editing ||
-  phone.portrait.editor.handles !== 7 ||
-  !phone.portrait.editor.cancelled ||
-  !phone.landscape.drawer ||
-  phone.landscape.toolbarShown ||
-  !phone.landscape.fabShown ||
-  !phone.landscape.selectLeftOfStart ||
-  !phone.landscape.pillsSameRow ||
-  !phone.landscape.pillsHugScreen ||
-  !(xfer.dialog.open && !xfer.dialog.playing && xfer.dialog.game === "big" && xfer.dialog.saveChecked && /4 KB/.test(xfer.dialog.saveInfo) && xfer.code.length === 8 && xfer.qr && xfer.removed) ||
-  xfer.back.name !== "big" ||
-  !(xfer.ring.holding && xfer.ring.hold > 0.2 && xfer.ring.hold < 0.8 && !xfer.ring.after) ||
-  xfer.typed !== "zx" ||
-  !(xfer.words.host.split(" ").length === 3 && xfer.words.host === xfer.words.guest) ||
-  !(xfer.offer.choices.includes("add*") && xfer.offer.save === true && /none here yet/.test(xfer.offer.saveLabel)) ||
-  !(/Received the ROM and the save/.test(xfer.guestStatus) && /Sent/.test(xfer.hostStatus)) ||
-  !(xfer.back.listed && xfer.back.saveLength === 4096 && xfer.back.saveByte === 0x5a && xfer.back.synced && xfer.markBefore === 0 && xfer.markAfter === 1) ||
-  (nds && !(nds.listed === 1 && nds.system === "nds" && nds.width === 256 && nds.height === 384 && nds.xyShown && nds.tapChangedScreen)) ||
-  (nds && !(nds.slot2.shown && nds.slot2.options.length === 3 && /hello inserted in the GBA slot/.test(nds.slot2.toast) && nds.slot2.playing.playing)) ||
-  (nds &&
+// Each check is true when something is wrong. A failed one is printed as its own
+// source, so a red CI log names the cause; one that throws has failed too.
+const checks = [
+  () => problems.length,
+  () => litPixels === 0,
+  () => !/\d+ fps/.test(fps),
+  () => savedToast !== "State 1 saved",
+  () => loadedToast !== "State 1 loaded",
+  () => slotBefore,
+  () => !slotAfter,
+  () => lcdWhite !== 248,
+  () => halfWhite !== 251,
+  () => rawWhite !== 255,
+  () => !controller.present,
+  () => controller.active,
+  () => controller.disabled,
+  () => !picker.open,
+  () => (pads.length === 0 ? picker.options[0] !== "No controller detected" : picker.options.length !== pads.length || picker.options.includes("No controller detected")),
+  () => !modal.open,
+  () => modal.rows !== 14,
+  () => !modalClosed,
+  () => keyboardRows !== 14,
+  () => fastForwardLabel !== "F",
+  () => !fastActive,
+  () => !fastReleased,
+  () => phone.portrait.layout !== "gbasp",
+  () => JSON.stringify(phone.portrait.dpad) !== "[64,16,16,64,0]",
+  () => phone.landscape.layout !== "gba",
+  () => !phone.portrait.touchShown,
+  () => phone.portrait.overflow > 0,
+  () => phone.landscape.overflow > 0,
+  () => phone.portrait.shoulderMisalignment > 1,
+  () => phone.landscape.shoulderMisalignment > 1,
+  () => phone.portrait.groupMisalignment > 1,
+  () => phone.landscape.groupMisalignment > 1,
+  () => phone.portrait.toolbarIcons < 6,
+  () => phone.portrait.drawer,
+  () => !phone.portrait.toolbarShown,
+  () => phone.portrait.fabShown,
+  () => !phone.portrait.selectLeftOfStart,
+  () => !phone.portrait.pillsSameRow,
+  () => !phone.portrait.editor.editing,
+  () => phone.portrait.editor.handles !== 7,
+  () => !phone.portrait.editor.cancelled,
+  () => !phone.landscape.drawer,
+  () => phone.landscape.toolbarShown,
+  () => !phone.landscape.fabShown,
+  () => !phone.landscape.selectLeftOfStart,
+  () => !phone.landscape.pillsSameRow,
+  () => !phone.landscape.pillsHugScreen,
+  () => !(xfer.dialog.open && !xfer.dialog.playing && xfer.dialog.game === "big" && xfer.dialog.saveChecked && /4 KB/.test(xfer.dialog.saveInfo) && xfer.code.length === 8 && xfer.qr && xfer.removed),
+  () => xfer.back.name !== "big",
+  () => !(xfer.ring.holding && xfer.ring.hold > 0.2 && xfer.ring.hold < 0.8 && !xfer.ring.after),
+  () => xfer.typed !== "zx",
+  () => !(xfer.words.host.split(" ").length === 3 && xfer.words.host === xfer.words.guest),
+  () => !(xfer.offer.choices.includes("add*") && xfer.offer.save === true && /^Save "Save 1" from .+ \(4 KB\)$/.test(xfer.offer.saveLabel)),
+  // The receiver has no save of the game yet: nothing to replace, so no choice is offered.
+  () => !(xfer.offer.saveWhere === "It becomes a save of the game here, and the picked one." && xfer.offer.saveRadios === 0),
+  () => !(/Received the ROM and the save/.test(xfer.guestStatus) && /Sent/.test(xfer.hostStatus)),
+  () => !(xfer.back.listed && xfer.back.saveLength === 4096 && xfer.back.saveByte === 0x5a && xfer.back.synced && xfer.markBefore === 0 && xfer.markAfter === 1),
+  () => (nds && !(nds.listed === 1 && nds.system === "nds" && nds.width === 256 && nds.height === 384 && nds.xyShown && nds.tapChangedScreen)),
+  () => (nds && !(nds.slot2.shown && nds.slot2.options.length === 3 && /hello inserted in the GBA slot/.test(nds.slot2.toast) && nds.slot2.playing.playing)),
+  () => (nds &&
     !(nds.saveTypes === 12 && nds.dsSettings.open && nds.dsSettings.before === "PIPIT" && /Console settings saved/.test(nds.dsSettings.toast) &&
-      nds.dsSettings.after.name === "TESTER" && nds.dsSettings.after.language === "2" && /your firmware image/.test(nds.dsSettings.after.note))) ||
-  (nds &&
+      nds.dsSettings.after.name === "TESTER" && nds.dsSettings.after.language === "2" && /your firmware image/.test(nds.dsSettings.after.note))),
+  () => (nds &&
     !(nds.link.modeHidden && nds.link.host.linked && nds.link.guest.linked && nds.link.guest.frame >= 100 && nds.link.tapReachedGuest &&
-      nds.link.after.host.linked && nds.link.after.guest.linked && nds.link.after.guest.frame > nds.link.guest.frame)) ||
-  phone.landscape.shoulderWidthRatio < 0.9 ||
-  !phone.landscape.editor.editing ||
-  phone.landscape.editor.handles !== 7 ||
-  Math.abs(phone.landscape.editor.moved - 40) > 2 ||
-  !phone.landscape.editor.savedCustom ||
-  phone.landscape.editor.savedEditing ||
-  Math.abs(phone.landscape.editor.savedMoved - 40) > 2 ||
-  phone.landscape.editor.resetCustom ||
-  !phone.landscape.drawerOpen ||
-  phone.landscape.drawerTitle !== romTitle ||
-  phone.landscape.drawerActions < 5 ||
-  !phone.landscape.drawerClosed ||
-  !/toast-in/.test(toastAnimation) ||
-  !toastGone ||
-  !landingOk(landing) ||
-  !landingOk(landingPhone) ||
-  (gb &&
+      nds.link.after.host.linked && nds.link.after.guest.linked && nds.link.after.guest.frame > nds.link.guest.frame)),
+  () => phone.landscape.shoulderWidthRatio < 0.9,
+  () => !phone.landscape.editor.editing,
+  () => phone.landscape.editor.handles !== 7,
+  () => Math.abs(phone.landscape.editor.moved - 40) > 2,
+  () => !phone.landscape.editor.savedCustom,
+  () => phone.landscape.editor.savedEditing,
+  () => Math.abs(phone.landscape.editor.savedMoved - 40) > 2,
+  () => phone.landscape.editor.resetCustom,
+  () => !phone.landscape.drawerOpen,
+  () => phone.landscape.drawerTitle !== romTitle,
+  () => phone.landscape.drawerActions < 5,
+  () => !phone.landscape.drawerClosed,
+  () => !/toast-in/.test(toastAnimation),
+  () => !toastGone,
+  () => !landingOk(landing),
+  () => !landingOk(landingPhone),
+  () => (gb &&
     (gb.listed !== 1 || gb.system !== "gbc" || gb.width !== 160 || gb.height !== 144 || gb.lit === 0 || !gb.shouldersHidden ||
-      !gb.link.host.linked || !gb.link.guest.linked || !/2 players/.test(gb.link.host.statsText) || gb.link.guest.frame < 100)) ||
-  !lobby.canStart ||
-  !/copied/.test(codeStatus) ||
-  !linkHost.linked ||
-  !linkGuest.linked ||
-  !linkGuest2.linked ||
-  linkHost.waiting ||
-  linkGuest.waiting ||
-  linkGuest2.waiting ||
-  !linkHost.pill ||
-  !/^\d+\/\d+$/.test(linkHost.pillText) ||
-  !statsOpened.statsOpen ||
-  statsClosed.statsOpen ||
-  !/3 players, you are player 1/.test(statsOpened.statsText) ||
-  !/Wireless Adapters/.test(statsOpened.statsText) ||
-  !/started: 3 players, delay \d+/.test(sessionLog) ||
-  !/frame \d+ · delay \d+ · ping \d+ ms · rollbacks \d+ · \d+ fps/.test(sessionLog) ||
-  !/Wireless Adapters/.test(linkGuest2.statsText) ||
-  /Session over/.test(linkHost.toast) ||
-  !linkAfterKeys.linked ||
-  !whileWatching.linked ||
-  !sides.shown ||
-  sides.count !== 2 ||
-  sides.lit.some((n) => n === 0) ||
-  sides.overlap ||
-  whileWatching.frame <= linkAfterKeys.frame ||
-  (laggy && (linkAfterKeys.delay <= linkHost.delay || linkAfterKeys.rollbacks < 1)) ||
-  !leaveAsked ||
-  !hostAfterLeave.library ||
-  !/player left/.test(hostAfterLeave.toast) ||
-  !guest2AfterLeave.library
-) {
+      !gb.link.host.linked || !gb.link.guest.linked || !/2 players/.test(gb.link.host.statsText) || gb.link.guest.frame < 100)),
+  () => !lobby.canStart,
+  () => !/copied/.test(codeStatus),
+  () => !linkHost.linked,
+  () => !linkGuest.linked,
+  () => !linkGuest2.linked,
+  () => linkHost.waiting,
+  () => linkGuest.waiting,
+  () => linkGuest2.waiting,
+  () => !linkHost.pill,
+  () => !/^\d+\/\d+$/.test(linkHost.pillText),
+  () => !statsOpened.statsOpen,
+  () => statsClosed.statsOpen,
+  () => !/3 players, you are player 1/.test(statsOpened.statsText),
+  () => !/Wireless Adapters/.test(statsOpened.statsText),
+  () => !/started: 3 players, delay \d+/.test(sessionLog),
+  () => !/frame \d+ · delay \d+ · ping \d+ ms · rollbacks \d+ · \d+ fps/.test(sessionLog),
+  () => !/Wireless Adapters/.test(linkGuest2.statsText),
+  () => /Session over/.test(linkHost.toast),
+  () => !linkAfterKeys.linked,
+  () => !whileWatching.linked,
+  () => !sides.shown,
+  () => sides.count !== 2,
+  () => sides.lit.some((n) => n === 0),
+  () => sides.overlap,
+  () => whileWatching.frame <= linkAfterKeys.frame,
+  () => (laggy && (linkAfterKeys.delay <= linkHost.delay || linkAfterKeys.rollbacks < 1)),
+  () => !leaveAsked,
+  () => !hostAfterLeave.library,
+  () => !/player left/.test(hostAfterLeave.toast),
+  () => !guest2AfterLeave.library,
+];
+const failed = checks.filter((check) => {
+  try {
+    return check();
+  } catch {
+    return true;
+  }
+});
+if (failed.length) {
+  for (const check of failed) console.error(`FAILED CHECK: ${check.toString().slice("() => ".length)}`);
   console.error("SMOKE TEST FAILED");
   process.exit(1);
 }

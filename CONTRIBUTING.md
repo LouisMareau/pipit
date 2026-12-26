@@ -36,6 +36,32 @@ cargo test --workspace
 New emulation behaviour should come with a test — either a unit test next to the code
 or an expectation in `tests/expectations/` for a test ROM.
 
+## Rust version
+
+The Rust version is pinned, so a new Rust release cannot turn CI red by itself. It is written in four places that must match: `channel` in `rust-toolchain.toml`, and `toolchain` in `.github/workflows/ci.yml` (twice) and `.github/workflows/deploy.yml`.
+
+To raise it, change all four, run every step of `ci.yml` locally, fix what the new compiler or clippy reports (rather than allowing it), and commit the version and the fixes together.
+
+## Before you push
+
+Run what CI runs (`.github/workflows/ci.yml`), from the repository root. Changing a text or a control in the web app can break the smoke test, so run it for those too.
+
+```bash
+sh scripts/fetch-test-roms.sh   # a test whose ROM is missing is skipped, not failed
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --release
+cargo build --release -p pipit-wasm --target wasm32-unknown-unknown
+(cd web && npm ci && npm run lint && npm run build)
+```
+
+Then serve the build in a second terminal with `cd web && npx vite preview --port 4173 --strictPort`, and run the smoke test twice, the second time with a simulated slow connection. Each run must end with `SMOKE TEST PASSED`; a failure names the checks that failed. Leave any connected controller untouched meanwhile.
+
+```bash
+node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:4173/?link=local" build/smoke.png tests/roms/acid2/cgb-acid2.gbc tests/roms/nds/WordleDS.nds
+node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:4173/?link=local&lag=0:120" build/smoke-lag.png
+```
+
 ## Commits
 
 Short imperative subject line (`Add Flash 1M write cycle`), body explaining the why

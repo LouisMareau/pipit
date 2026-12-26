@@ -1,4 +1,6 @@
 [toolchain]
-channel = "stable"
+# Pinned, so a new Rust release cannot turn CI red by itself. The workflows install
+# the same version; CONTRIBUTING.md says how to raise it.
+channel = "1.99.0"
 targets = ["wasm32-unknown-unknown"]
 components = ["rustfmt", "clippy"]

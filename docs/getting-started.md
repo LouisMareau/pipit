@@ -21,7 +21,7 @@ the players of a game, and a GBA game from your library in the GBA slot.
 
 ## Getting started
 
-Requirements: [Rust](https://rustup.rs) (stable) and [Node.js](https://nodejs.org) 20+.
+Requirements: [Rust](https://rustup.rs) through rustup, which picks the version pinned in `rust-toolchain.toml`, and [Node.js](https://nodejs.org) 20+.
 
 ```bash
 # Emulator core + test runner
