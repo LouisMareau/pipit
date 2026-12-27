@@ -156,16 +156,16 @@ Retail games are also run to compare behaviour. Use your own games. No game is p
 
 ## Planned for PlayStation 1
 
-There is no PlayStation 1 code yet. Everything in this section is **planned use**. All pages were read on 2026-12-26.
+There is no PlayStation 1 code yet. Everything in this section is **planned use**, except where an entry says it is already used. All pages were read on 2026-12-26 unless an entry says otherwise.
 
 ### psx-spx, `stable` branch
 
 - **Link:** <https://github.com/psx-spx/psx-spx.github.io/blob/stable/docs/README.md> (site: <https://psx-spx.consoledev.net>)
 - **Maker:** the psx-spx group; its text is an edition of Martin "nocash" Korth's PlayStation specifications
 - **Licence:** none. Its README says the rights to republish the original were never properly obtained. No licence file was seen, though the file list read was cut short.
-- **Will be used for:** facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console.
+- **Used for:** facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console. So far: the [BIOS facts on start-up and ordinary calls](ps1-bios/facts-calls.md), from `kernelbios.md` and `cdromfileformats.md`, and the [BIOS facts on interrupts, events, threads and timers](ps1-bios/facts-events.md), from `kernelbios.md`, `interrupts.md` and `timers.md`, and the [BIOS facts on the controller port and memory cards](ps1-bios/facts-pad-card.md), from `controllersandmemorycards.md`, `serialinterfacessio.md` and `kernelbios.md`, read on 2026-12-27 through a page-fetching tool.
 - **Public:** openly published. Its README also says that much of it was taken or reworded from material Sony kept confidential, and warns that work built on it cannot claim to be free of that origin.
-- **Date of the latest version:** `unknown`
+- **Date of the latest version:** 2026-10-08 (commit `6d7d1bc` of `stable`, seen on 2026-12-27)
 
 ### Test programs and references
 
@@ -210,7 +210,7 @@ Each is public as an open repository under the MIT licence.
 
 ## Records of how Pipit is made
 
-These records are **planned**. The PlayStation BIOS fact-list card will fill them. They live in [provenance/](provenance/README.md) and are tracked in git, because the project's `.vault` folder is not.
+The blank record form and the writer's prompt exist. **No routine has a record yet:** the PlayStation BIOS card fills them in as routines are written. The records live in [provenance/](provenance/README.md) and are tracked in git, because the project's `.vault` folder is not.
 
 - **Each BIOS routine,** in `docs/provenance/ps1-bios/`: the model and version, the prompts and files it was given, the numbers of the facts used, the commit, and the result of the check.
 - **Prompts,** in `docs/provenance/prompts/`.

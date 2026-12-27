@@ -18,6 +18,7 @@ Thanks for looking! A few conventions keep the project easy to navigate.
 | Reference material and design notes | `docs/` |
 | An outside source the code, tests or scripts rely on | [docs/sources.md](docs/sources.md) |
 | Records of how Pipit is made (BIOS routines, prompts, decisions) | [docs/provenance/](docs/provenance/README.md) |
+| The planned PlayStation BIOS: its facts, rules and checking (read the rules before writing any of its code) | [docs/ps1-bios/](docs/ps1-bios/README.md) |
 
 Add a new source to [docs/sources.md](docs/sources.md) in the same change as the code that uses it; the reviewer checks it.
 
