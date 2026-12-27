@@ -1,0 +1,217 @@
+# Sources
+
+These are the outside sources Pipit learns from, and what it takes from each. Some are not plain public documentation, and they are marked.
+
+**The rule: a source is added to this page in the same change as the code that uses it, and the reviewer checks that it was.**
+
+## How to read this page
+
+- `unknown` means it was looked for and could not be established. It is never guessed.
+- "Read" is the date the source's page was read for this list.
+- "First named in the repository" is the date and commit where the name first appears in the project's history. It does not prove when the source was first read. "Not looked up" means the history was not searched.
+- The pages were read through research agents. The notes behind each entry, with what could not be confirmed, are in [research/sources-inventory.md](research/sources-inventory.md).
+- The page covers the emulator cores, their tests and their scripts. It does not list the libraries the apps are built with, or the pages cited by research on the desktop app.
+- Nothing here is a legal conclusion. See also [legal.md](legal.md).
+
+## Documentation used by the current cores
+
+### GBATEK
+
+- **Link:** <https://problemkaputt.de/gbatek.htm>
+- **Maker:** Martin Korth (nocash), as its [About this document](https://problemkaputt.de/gbatek-about-this-document.htm) page says
+- **Licence:** `unknown` (none stated on that page or in the part read, about 40,000 of 907,000 characters)
+- **Read:** 2026-12-26
+- **First named in the repository:** 2026-10-07 (`2d0b4d5`)
+- **Learned:** GBA and DS register layouts, timings, memory maps, cartridge, save and clock formats, and what the BIOS functions do
+- **Public:** openly served on the site that names Korth as its author. Where its facts come from is not stated in the part read.
+
+### ARM7TDMI manual
+
+- **Link:** <https://support.arm.com/documentation/ddi0029/latest/>
+- **Maker:** ARM
+- **Licence:** `unknown`
+- **Read:** 2026-12-26
+- **First named in the repository:** 2026-10-07 (`2d0b4d5`), as "data sheet"
+- **Learned:** instruction encodings and behaviour, including the return from an interrupt
+- **Public:** served by ARM's own documentation site
+- **Open point:** the page is titled "Technical Reference Manual", revision 3; the code cites a "data sheet". Whether they are the same is `unknown`, as is the date.
+
+### ARM946E-S Technical Reference Manual r1p1
+
+- **Link:** <https://support.arm.com/documentation/ddi0201/latest/>
+- **Maker:** ARM
+- **Licence:** `unknown`
+- **Read:** 2026-12-26
+- **First named in the repository:** 2026-10-12 (`0c4fbed`)
+- **Learned:** the DS's main processor. The code names the processor, not the manual or a chapter.
+- **Public:** served by ARM's own documentation site
+
+### ARM procedure call standard
+
+- **Link:** `unknown`
+- **Maker:** ARM, going by the name
+- **Licence:** `unknown`
+- **Read:** not read
+- **First named in the repository:** 2026-12-26 (`309d450`)
+- **Learned:** which registers an interrupt handler may change (`crates/gba/src/bios/mod.rs`)
+- **Public:** not established. The document has not been identified.
+
+### Pan Docs
+
+- **Link:** <https://gbdev.io/pandocs/>
+- **Maker:** the gbdev community
+- **Licence:** CC0, as the page states
+- **Read:** 2026-12-26 (version `728441a`)
+- **First named in the repository:** 2026-10-10 (`fb1f26b`)
+- **Learned:** Game Boy and Game Boy Color processor, sound, video, cartridge chips, timers, serial port and buttons
+- **Public:** a community project with an open repository
+
+## Test programs
+
+`scripts/fetch-test-roms.sh` downloads these on request into `tests/roms/`. None is part of the repository. Each is public in the sense that its maker serves it openly from a repository or release page. All were read on 2026-12-26.
+
+| Source | Maker | Licence | What it checks, or where Pipit uses it | Results from real hardware |
+|--------|-------|---------|----------------------------------------|----------------------------|
+| [gba-tests](https://github.com/jsmolka/gba-tests) | jsmolka | MIT | GBA processor, memory, video, saves | not stated |
+| [FuzzARM](https://github.com/DenSinH/FuzzARM) | DenSinH | GPL-3.0 | GBA processor instructions | not stated |
+| [armwrestler-gba-fixed](https://github.com/destoer/armwrestler-gba-fixed) | destoer (author of the original not named) | none stated | GBA processor | not stated |
+| [gb-test-roms](https://github.com/retrio/gb-test-roms) (Blargg's tests) | Blargg; repository by retrio | none stated | Game Boy processor and timing | not stated |
+| [dmg-acid2](https://github.com/mattcurrie/dmg-acid2) v1.0 | mattcurrie | MIT | Game Boy video | compares with a photo from a real console |
+| [cgb-acid2](https://github.com/mattcurrie/cgb-acid2) v1.1 | mattcurrie | MIT | Game Boy Color video | compares with a photo from a real device |
+| [Mooneye test suite](https://github.com/Gekkio/mooneye-test-suite), build `mts-20260714-0944-31510e1` | Joonas Javanainen (Gekkio) | MIT | Game Boy behaviour | yes, run by hand on real consoles |
+| [rockwrestler](https://github.com/RockPolish/rockwrestler) | RockPolish | none stated | DS processors and hardware | not stated |
+| [WordleDS](https://github.com/Epicpkmn11/WordleDS) v3.2.3 | Epicpkmn11 (Pk11) | GPL-3.0 | DS 2D video and touch | not stated |
+| [GodMode9i](https://github.com/DS-Homebrew/GodMode9i) v3.10.0 | DS-Homebrew, main developer RocketRobz | GPL-3.0 | DS console text and file browser. Its v3.10.0 release notes mention adding a dev DSi blowfish key; the program is only downloaded on request and is not in the repository. | not stated |
+| [Nitro Engine examples](https://github.com/AntonioND/nitro-engine) v0.13.0 | AntonioND | examples CC0-1.0, library MIT | DS 3D video | not stated |
+
+Release and commit dates are `unknown`: the pages read gave no year. When each was first named in the repository: not looked up.
+
+## Not plain public documentation
+
+These are other programs' behaviour or code, or have no named origin. They are listed apart so that nobody mistakes them for documentation.
+
+### mGBA
+
+- **Link:** <https://github.com/mgba-emu/mgba> (site: <https://mgba.io/>)
+- **Maker:** Vicki Pfau
+- **Licence:** MPL-2.0
+- **Read:** 2026-12-26
+- **First named in the repository:** 2026-10-07 (`2d0b4d5`)
+- **Learned:** [architecture.md](architecture.md) says that where documentation is ambiguous, Pipit follows mGBA's behaviour. No code cites it. Whether any of its source code was read or copied is `unknown`.
+- **Public:** an open-source project
+
+### `librfu`, the Wireless Adapter driver inside games
+
+- **Link:** none given here. The only public copy found is `src/librfu_rfu.c` in `pret/pokeemerald`, a decompilation of a commercial game.
+- **Maker:** `unknown` (the driver's authors are not named; the `pret` group maintains the decompilation)
+- **Licence:** `unknown` (no licence file or statement found)
+- **Read:** 2026-12-26 (first lines only)
+- **First named in the repository:** 2026-10-11 (`6254c75`)
+- **Learned:** what a real adapter is expected to do. The code calls the driver's expectations "the ground truth". Whether the decompiled file was read or only games were watched running is `unknown`.
+- **Public:** the driver ships inside commercial games. It is not published as documentation.
+
+### "Published notes on the command set"
+
+- **Link:** `unknown`
+- **Maker:** `unknown`
+- **Licence:** `unknown`
+- **Read:** not identified
+- **First named in the repository:** 2026-10-11 (`6254c75`)
+- **Learned:** the Wireless Adapter's commands (`crates/gba/src/rfu.rs`)
+- **Public:** `unknown`. The code does not name the notes. A likely candidate, not confirmed, is the [wireless adapter write-up in gba-link-connection](https://github.com/afska/gba-link-connection/blob/master/docs/wireless_adapter.md) (repository licence MIT; the write-up states none).
+
+### `siirtc.c`, from a game decompilation
+
+- **Link:** none given here. It is `src/siirtc.c` in `pret/pokeemerald`.
+- **Maker:** `unknown` (the `pret` group maintains the decompilation)
+- **Licence:** `unknown`
+- **Read:** 2026-12-26 (header comment only)
+- **First named in the repository:** 2026-10-07 (`2d0b4d5`)
+- **Learned:** the order in which a game drives the cartridge clock chip. It is named only in a test helper (`crates/gba/src/cartridge/gpio.rs`).
+- **Public:** an open repository, but the file is decompiled commercial game code
+
+### libnds
+
+- **Link:** <https://github.com/blocksds/libnds> or <https://github.com/devkitPro/libnds>; which one was meant is `unknown`
+- **Maker:** BlocksDS or devkitPro
+- **Licence:** Zlib for the BlocksDS version; zlib-style terms in `libnds_license.txt` for the devkitPro version
+- **Read:** 2026-12-26
+- **First named in the repository:** 2026-10-13 (`7ec788f`)
+- **Learned:** the order of bits when the DS clock is read. It is named only in a test (`crates/nds/src/rtc.rs`).
+- **Public:** an open-source homebrew library
+
+### DS save-chip table
+
+- **Link:** `unknown`
+- **Maker:** `unknown`
+- **Licence:** `unknown`
+- **Read:** nothing to read; no source is named
+- **First named in the repository:** 2026-10-13 (`31f8c73`), the table itself
+- **Learned:** which save chip each listed game has (`crates/nds/src/savedb.rs`)
+- **Public:** `unknown`. The file says the list holds games whose chip is public knowledge, and cannot be traced further from the repository.
+
+## Games used by hand
+
+Retail games are also run to compare behaviour. Use your own games. No game is part of the repository, and no text or code is taken from them into it.
+
+## Planned for PlayStation 1
+
+There is no PlayStation 1 code yet. Everything in this section is **planned use**. All pages were read on 2026-12-26.
+
+### psx-spx, `stable` branch
+
+- **Link:** <https://github.com/psx-spx/psx-spx.github.io/blob/stable/docs/README.md> (site: <https://psx-spx.consoledev.net>)
+- **Maker:** the psx-spx group; its text is an edition of Martin "nocash" Korth's PlayStation specifications
+- **Licence:** none. Its README says the rights to republish the original were never properly obtained. No licence file was seen, though the file list read was cut short.
+- **Will be used for:** facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console.
+- **Public:** openly published. Its README also says that much of it was taken or reworded from material Sony kept confidential, and warns that work built on it cannot claim to be free of that origin.
+- **Date of the latest version:** `unknown`
+
+### Test programs and references
+
+| Source | Maker | Licence | Planned use | Results from real hardware |
+|--------|-------|---------|-------------|----------------------------|
+| [nugget `tests/`](https://github.com/pcsx-redux/nugget/tree/main/tests) | PCSX-Redux authors | MIT | proof for most hardware and BIOS stages, and test descriptions for the describer | partly: single tests say they were checked on consoles. Some check OpenBIOS, not the retail BIOS; retail results are the ones to use. |
+| [ps1-tests](https://github.com/JaCzekanski/ps1-tests) | Jakub Czekański | MIT | proof for graphics, geometry, video decoding and disc stages | not stated |
+| [SingleStepTests r3000](https://github.com/SingleStepTests/r3000) | SingleStepTests | MIT | first proof of the processor | **no**: generated from the ares emulator |
+
+Each is public as an open repository under the MIT licence.
+
+### OpenBIOS, for comparison only
+
+- **Link:** <https://github.com/pcsx-redux/nugget/blob/main/openbios/README.md>
+- **Maker:** PCSX-Redux authors
+- **Licence:** MIT for the repository; the OpenBIOS README has no licence section of its own
+- **Will be used for:** comparison by the checker only. It is never shipped, and whoever describes or writes Pipit's BIOS does not read it.
+- **Public:** an open repository. Its README says it was rewritten from reverse engineering a dump of a retail BIOS.
+
+### Results measured by Pipit
+
+- **Link:** none yet
+- **Maker:** Pipit
+- **Licence:** not applicable
+- **Will hold:** return values, register values, event order and controller and memory card behaviour measured on the developer's own console. No ROM, system code or internal tables are dumped.
+- **Public:** not started; date `unknown`
+
+### Processor manual
+
+**Not chosen yet.** It is to be an official MIPS R3000 or MIPS I manual, confirmed on its own page before the first line of processor code.
+
+- **Link, maker, licence, date read:** `unknown`
+
+### Not used as sources
+
+| What | Why |
+|------|-----|
+| psx-spx `master` branch | its README says most recent changes were written by an AI and not all reviewed |
+| PeterLemon/PSX | licence not confirmed |
+| Other emulators (ares, PCSX-Redux, Mednafen/Beetle PSX, DuckStation, PCSX2) | only the checker may compare behaviour and look for similar text; Pipit's writers do not read their source |
+| Disassemblies of Sony's BIOS, leaked development kits, OpenBIOS source | never opened by whoever describes or writes |
+
+## Records of how Pipit is made
+
+These records are **planned**. The PlayStation BIOS fact-list card will fill them. They live in [provenance/](provenance/README.md) and are tracked in git, because the project's `.vault` folder is not.
+
+- **Each BIOS routine,** in `docs/provenance/ps1-bios/`: the model and version, the prompts and files it was given, the numbers of the facts used, the commit, and the result of the check.
+- **Prompts,** in `docs/provenance/prompts/`.
+- **Design decisions made by people,** in `docs/provenance/decisions.md`: who, when, what and why.

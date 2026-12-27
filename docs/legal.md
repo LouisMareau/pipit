@@ -1,17 +1,56 @@
 # Legal notes
 
-Not legal advice — a summary of the lines the project stays inside.
+This page says how Pipit is made and where its lines are. It is not legal advice.
 
-- **Emulators are legal.** The core is written from public documentation (GBATEK,
-  ARM7TDMI technical reference) and tested with open-source ROMs. No Nintendo code is
-  used.
-- **No ROMs are distributed.** The app only opens files the user already has. Nothing
-  is uploaded: ROMs, saves and save states stay in the browser's storage on the device.
-- **No Nintendo BIOS.** Pipit ships its own replacement (high-level emulation of the
-  BIOS functions plus a small boot/IRQ stub). Users may optionally supply a BIOS dump
-  they made themselves; it is stored locally and never bundled.
-- **No trademarks.** The name, icon, screenshots and store listings avoid "Nintendo",
-  "Game Boy" and their logos. The README carries a non-affiliation notice.
-- **Other programs are the user's.** The Other tab (desktop app) starts programs the user has installed, such as Pokémon Infinite Fusion 2, from the folder they point at. Pipit bundles none of them, downloads none of them and copies nothing out of their folders; it only reads enough to recognise the game and then starts the program the user already has. The one exception to "copies nothing" is the user's own save files of Pokémon Infinite Fusion 2: to open the save the user picks, Pipit copies them to a backup folder and moves the others aside for the length of a run, both inside Pipit's own data folder, then moves them back. It never edits, uploads or deletes a save.
-- **Homebrew only in demos.** Any bundled demo content must be homebrew with a licence
-  that permits redistribution.
+Pipit is not connected to, affiliated with or endorsed by Nintendo or Sony.
+
+## What Pipit is written from
+
+Not everything comes from public documentation. Every source found for the emulator cores, their tests and their scripts is listed in [sources.md](sources.md), with what was taken from it and what could not be established.
+
+- **Documentation:** GBATEK, Pan Docs and ARM's manuals. GBATEK states no licence in the part that was read.
+- **Test programs:** published by their makers. Most state an open licence; three state none. They are downloaded for testing and are not part of Pipit.
+- **Another emulator's behaviour:** where documentation is ambiguous, Pipit follows what mGBA does.
+- **A driver inside games:** the Wireless Adapter is built to what the `librfu` driver shipped in games expects. The only public copy of it that was found is in a decompilation of a commercial game.
+- **A decompilation and a homebrew library:** two tests of the cartridge and DS clocks say they imitate `siirtc.c`, from a game decompilation, and libnds.
+- **Unnamed sources:** the list of which DS games use which save chip names no source, and neither do the "published notes" used for the Wireless Adapter.
+
+## BIOS
+
+- **Pipit contains no Nintendo BIOS.** It ships its own replacement.
+- **GBA:** the BIOS functions are written in Rust. A small built-in image holds the exception vectors, a reset stub, the interrupt dispatcher and one data word that games can read back. The code explains each word of the dispatcher by what software can observe, by compatibility, or as Pipit's own choice. Where the documented behaviour leaves only one possible instruction, a BIOS that games work with has that instruction too.
+- **DS:** the stand-ins are built by the code, and their functions are written in Rust.
+- **Your own GBA BIOS:** the app has no way to load one. The command-line tool accepts one, from your own console, with `--bios`.
+
+## The DS core and game cartridges
+
+This is what the code does, from reading it. No legal conclusion is drawn, and nothing below was tested by running it.
+
+- The DS core has no decryption code (no KEY1, KEY2 or Blowfish), and a search of the code found no console key or key table.
+- The emulated cartridge answers three commands: reading the game and two forms of asking for the chip's id.
+- A game is always started directly from its header. A game file whose secure area is still encrypted is copied as it is: nothing detects or decrypts it, and what then happens has not been tried.
+- Neither the app nor the command-line tool passes a DS BIOS file to the core. The command-line tool's `--bios` option is ignored for DS games.
+- Pipit has its own firmware image, made from values in the code. You may use the firmware from your own DS instead. The core reads your user settings and the wireless address from it, and games can read and write it as they would on the console. No key is read from it.
+
+## PlayStation (planned)
+
+There is no PlayStation code yet. This is the plan.
+
+- **Documentation:** the main source will be psx-spx. It says itself that part of it comes from Sony's confidential material. Pipit takes facts from it, never its text.
+- **The BIOS** will be independently written, by three separate roles, each filled by an AI model:
+  - A **describer** writes down numbered facts in its own words, each with its source. No code.
+  - A **writer**, starting fresh, works from those facts, the processor's manual and Pipit's own code. It is not given Sony's BIOS, a disassembly of it or the source of another BIOS.
+  - A **checker** compares the result with other BIOS replacements and emulators, and answers only whether it is fine or too similar somewhere.
+- **A limit:** what an AI model saw during its training cannot be checked. These rules control what each role is given, not what it may remember.
+- **Records:** what was used for each routine, the prompts and the decisions people made will be kept in [provenance/](provenance/README.md).
+
+## Your games and files
+
+- **No games are distributed.** Use your own games: the app only opens files you already have.
+- **Your files stay on your device unless you share them.** Sending a game to another device copies what you choose, the game and its save. Playing together shares your save with the other players. The connection is encrypted and goes from one device to the other, or through a relay when a direct connection is not possible.
+- **Other programs are yours.** The Other tab (desktop app) starts programs you have installed, such as Pokémon Infinite Fusion 2, from the folder you point at. Pipit bundles none of them, downloads none of them and copies nothing out of their folders; it only reads enough to recognise the game and then starts the program you already have. The one exception to "copies nothing" is your own save files of Pokémon Infinite Fusion 2: to open the save you pick, Pipit copies them to a backup folder and moves the others aside for the length of a run, both inside Pipit's own data folder, then moves them back. It never edits, uploads or deletes a save.
+
+## Names and demos
+
+- **No trademarks.** The name, icon, screenshots and store listings avoid "Nintendo", "Game Boy", "Sony", "PlayStation" and their logos. Consoles are named in plain text only.
+- **Homebrew only in demos.** Any bundled demo content must be homebrew with a licence that permits redistribution.

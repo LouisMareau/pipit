@@ -138,7 +138,7 @@ caches are not modelled: accesses outside the TCMs cost one bus cycle per
   0.46 % speed difference is absorbed by the `AudioWorklet`, which nudges its
   resampling rate by up to ±1 % to keep its buffer near 125 ms. Frames are posted
   as transferable buffers and recycled. ROMs and saves live in IndexedDB on the
-  device and are never uploaded anywhere. A game can keep several saves, one
+  device unless the player sends a game or plays together. A game can keep several saves, one
   row each in the `saveFiles` store (`<romId>:<saveId>`); the entry's
   `activeSave` names the one the game loads and writes back to, and the
   worker's save data is written to the save that was picked when the game

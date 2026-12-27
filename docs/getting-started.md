@@ -16,7 +16,8 @@ the players of a game, and a GBA game from your library in the GBA slot.
   To play on another device, hold a game in the library and send it, with the save you
   picked for it (a game can keep several), straight to the other one: a code or a QR
   code pairs them, both show the same three words to check nobody is in between, and
-  the bytes never touch a server.
+  the bytes are encrypted all the way, passing through a relay only when a direct
+  connection is not possible.
   MIT licensed.
 
 ## Getting started

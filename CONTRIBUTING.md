@@ -16,6 +16,10 @@ Thanks for looking! A few conventions keep the project easy to navigate.
 | Native commands for the desktop app (folders, launching programs) | `desktop/src-tauri/src/` (`bridge.rs`, `runs.rs`), registered in `src/main.rs`, `build.rs` and `capabilities/main.json` under `desktop/src-tauri/` |
 | A kind of program in the Other tab | its name in `web/src/types.ts`, its detection in `desktop/src-tauri/src/games.rs` (steps in [docs/architecture.md](docs/architecture.md#adding-a-program-kind)) |
 | Reference material and design notes | `docs/` |
+| An outside source the code, tests or scripts rely on | [docs/sources.md](docs/sources.md) |
+| Records of how Pipit is made (BIOS routines, prompts, decisions) | [docs/provenance/](docs/provenance/README.md) |
+
+Add a new source to [docs/sources.md](docs/sources.md) in the same change as the code that uses it; the reviewer checks it.
 
 Never commit ROMs, saves or BIOS files. `.gitignore` blocks the common extensions.
 
