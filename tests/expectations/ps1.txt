@@ -1,0 +1,118 @@
+# What the PlayStation test programs do today. The tests fail when a result gets
+# worse, and also when it gets better, until this file says so:
+#   PIPIT_RECORD=1 cargo test -p pipit-mips -p pipit-ps1
+# writes better and new results; a worse one is only ever written by hand.
+# "pass", "fail", or how many of 1,000 cases passed. Anything less than perfect
+# needs a reason at the end of its line.
+#
+# suite    test                                     result reason
+r3000      ADD                                      1000
+r3000      ADDI                                     1000
+r3000      ADDIU                                    1000
+r3000      ADDU                                     1000
+r3000      AND                                      1000
+r3000      ANDI                                     1000
+r3000      BCondZ                                   1000
+r3000      BEQ                                      1000
+r3000      BGTZ                                     1000
+r3000      BLEZ                                     1000
+r3000      BNE                                      1000
+r3000      BREAK                                    1000
+r3000      DIV                                      1000
+r3000      DIVU                                     1000
+r3000      J                                        1000
+r3000      JAL                                      1000
+r3000      JALR                                     1000
+r3000      JR                                       1000
+r3000      LB                                       1000
+r3000      LBU                                      1000
+r3000      LH                                       1000
+r3000      LHU                                      1000
+r3000      LUI                                      1000
+r3000      LW                                       1000
+r3000      LWL                                      1000
+r3000      LWR                                      1000
+r3000      MFHI                                     1000
+r3000      MFLO                                     1000
+r3000      MTHI                                     1000
+r3000      MTLO                                     1000
+r3000      MULT                                     1000
+r3000      MULTU                                    1000
+r3000      NOR                                      1000
+r3000      OR                                       1000
+r3000      ORI                                      1000
+r3000      SB                                       1000
+r3000      SH                                       1000
+r3000      SLL                                      1000
+r3000      SLLV                                     1000
+r3000      SLT                                      1000
+r3000      SLTI                                     1000
+r3000      SLTIU                                    1000
+r3000      SLTU                                     1000
+r3000      SRA                                      1000
+r3000      SRAV                                     1000
+r3000      SRL                                      1000
+r3000      SRLV                                     1000
+r3000      SUB                                      1000
+r3000      SUBU                                     1000
+r3000      SW                                       1000
+r3000      SWL                                      1000
+r3000      SWR                                      1000
+r3000      SYSCALL                                  1000
+r3000      XOR                                      1000
+r3000      XORI                                     1000
+cpu        cpu_quiet                                pass
+cpu        cpu_LWR_LWL_half                         pass
+cpu        cpu_LWR_LWL_nodelay                      pass
+cpu        cpu_LWR_LWL_delayed                      pass
+cpu        cpu_LWR_LWL_load_different               pass
+cpu        cpu_LW_LWR                               pass
+cpu        cpu_delayed_load                         pass
+cpu        cpu_delayed_load_cancelled               pass
+cpu        cpu_delayed_load_load                    pass
+cpu        cpu_BRANCH_BRANCH_slot                   pass
+cpu        cpu_untaken_BRANCH_BRANCH_slot           pass
+cpu        cpu_link_in_a_taken_slot                 pass
+cpu        cpu_JUMP_JUMP_slot                       pass
+cpu        cpu_DIV_by_zero                          pass
+cpu        cpu_DIVU_by_zero                         pass
+cpu        cpu_DIV_edge_results                     pass
+cpu        cpu_MULT_constant_operands               pass
+cpu        cpu_MULTU_constant_operands              pass
+cpu        links                                    pass
+cpu        delayslot_load_first_entry               pass
+cpu        nolink                                   pass
+cpu        link_register_tested                     pass
+cpu        store_ahead                              pass
+load-delay alu                                      pass
+load-delay multiply_and_divide                      pass
+load-delay stores                                   pass
+load-delay branches                                 pass
+load-delay jumps                                    pass
+load-delay moves_to_the_gte                         pass
+load-delay moves_from_coprocessors                  pass
+load-delay cancelled_loads                          pass
+icache     fill_pattern                             pass
+icache     tag_is_physical                          pass
+icache     valid_bits_controllable                  pass
+icache     code_survives_invalidation               pass
+icache     stale_cache                              pass
+icache     late_entry_keeps_earlier_words           pass
+icache     aliases                                  pass
+icache     rom_is_cached                            pass
+icache     expansion_rom_is_cached                  fail   needs a cartridge ROM, timer 2 and real ROM timing: not built yet
+icache     ram_writes_ignore_icache                 pass
+icache     consecutive_fills_compose                pass
+icache     invalid_word_full_refill                 pass
+icache     tag_write_sets_address                   pass
+icache     iblksz_sequential                        pass
+icache     iblksz_mismatch                          pass
+icache     biu_default                              pass
+icache     kseg1_runs_patched_code                  pass
+icache     dma_keeps_stale_cache                    pass
+icache     gpu_dma_keeps_stale_cache                fail   graphics: not built yet
+icache     mdec_dma_keeps_stale_cache               fail   video decoder: not built yet
+icache     cdrom_dma_keeps_stale_cache              fail   disc drive: not built yet
+icache     spu_dma_keeps_stale_cache                fail   sound: not built yet
+icache     exec_poked_word                          pass
+icache     exec_poked_line                          pass

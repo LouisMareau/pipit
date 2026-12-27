@@ -267,6 +267,7 @@ dependencies = [
  "pipit-gba",
  "pipit-gbc",
  "pipit-nds",
+ "pipit-ps1",
  "png",
 ]
 
@@ -298,6 +299,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pipit-mips"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "pipit-common",
+ "serde",
+]
+
+[[package]]
 name = "pipit-nds"
 version = "0.1.0"
 dependencies = [
@@ -305,6 +315,15 @@ dependencies = [
  "pipit-arm",
  "pipit-common",
  "pipit-gba",
+ "serde",
+]
+
+[[package]]
+name = "pipit-ps1"
+version = "0.1.0"
+dependencies = [
+ "pipit-common",
+ "pipit-mips",
  "serde",
 ]
 

@@ -4,6 +4,7 @@
 //! pipit run game.gba --frames 600 --screenshot build/shot.png
 //! pipit run test.gba --frames 60 --regs
 //! pipit bench game.gba
+//! pipit exe test.ps-exe
 //! pipit link game.gba --save a.sav --save b.sav --frames 3600 --screenshot build/link.png
 //! ```
 
@@ -15,6 +16,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use pipit_gba::Keys;
 
+mod exe;
 mod machine;
 use machine::{AnyLink, Machine};
 
@@ -96,6 +98,11 @@ enum Command {
         #[arg(long, default_value_t = 1800)]
         frames: u32,
     },
+    /// Run a PlayStation test program, and print its text and whether it passed.
+    ///
+    /// Exits with 0 when every test passed, 1 when one did not, and 2 when there
+    /// is no result.
+    Exe(exe::Options),
     /// Run two to four consoles joined by a link cable, in lockstep.
     Link {
         /// One ROM per console, or a single ROM shared by `--players` consoles.
@@ -163,6 +170,11 @@ fn main() -> Result<()> {
             peek7,
         } => {
             let rom_data = fs::read(&rom).with_context(|| format!("reading {}", rom.display()))?;
+            anyhow::ensure!(
+                !rom_data.starts_with(pipit_ps1::exe::MARKER),
+                "this is a PlayStation program: use `pipit exe {}`",
+                rom.display()
+            );
             let bios_data = bios.map(fs::read).transpose().context("reading BIOS")?;
             let firmware_data =
                 firmware.as_ref().map(fs::read).transpose().context("reading firmware")?;
@@ -283,6 +295,7 @@ fn main() -> Result<()> {
                 fps / 59.73
             );
         }
+        Command::Exe(options) => std::process::exit(exe::run(&options)),
         Command::Link {
             rom,
             players,

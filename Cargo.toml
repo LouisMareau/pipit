@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/common", "crates/arm", "crates/gba", "crates/nds", "crates/gbc", "crates/wasm", "crates/cli"]
+members = ["crates/common", "crates/arm", "crates/mips", "crates/ps1", "crates/gba", "crates/nds", "crates/gbc", "crates/wasm", "crates/cli"]
 # The desktop shell is its own Cargo project: Tauri's dependency tree stays out
 # of the core's builds and tests.
 exclude = ["desktop/src-tauri"]
@@ -16,6 +16,8 @@ authors = ["Loup Mareau"]
 [workspace.dependencies]
 pipit-common = { path = "crates/common" }
 pipit-arm = { path = "crates/arm" }
+pipit-mips = { path = "crates/mips" }
+pipit-ps1 = { path = "crates/ps1" }
 pipit-gba = { path = "crates/gba" }
 pipit-nds = { path = "crates/nds" }
 pipit-gbc = { path = "crates/gbc" }

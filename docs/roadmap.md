@@ -33,6 +33,18 @@ Checked items are done and covered by tests.
 - [x] Stage 6, playing together (`crates/nds/src/wifi.rs`, `link.rs`): the wireless hardware as games drive it (the registers, the 8 KB buffer RAM, the microsecond counter with its beacon interrupts, the transmit locations, the receive ring, and the multiplayer exchange the hardware runs by itself: the host's command, each client's reply, the host's acknowledgement), with the consoles of a link within range of each other and running in lockstep in 15 µs steps; `pipit link a.nds b.nds` joins up to sixteen (`--trace-rfu` lists every frame, `--check-rollback` proves the states restore exactly); online through the same input-lockstep netplay as the GBA, the pen travelling with the keys. Unit tests exchange a data frame and run a command round; the smoke test taps through WordleDS's help page on two linked consoles. Not checked against a real multiplayer game, as none is at hand: the receive header's frame-type flags and the acknowledgement's body are best guesses from the documentation
 - [ ] Wireless beyond local play: Download Play (the client needs the firmware's own program), the access-point side (out of scope: Nintendo's servers are gone)
 
+## PlayStation core (`crates/mips`, `crates/ps1`, in progress)
+
+- [x] Stage 1, the processor running test programs: an R3000A interpreter with branch and load delays, exceptions, interrupts and the instruction cache; memory, the interrupt controller, DMA channel 6, a program loader and save states; `pipit exe` prints a test program's text and its result; two runs can be compared step by step. nugget's `cpu` passes 23 of 23 and `load-delay` 8 of 8; `icache` passes 19 of 24, the other five waiting for hardware that is not built ([how to run them](../tests/README.md#playstation))
+- [ ] Pictures, timers and memory transfers
+- [ ] The geometry coprocessor
+- [ ] Controllers
+- [ ] Sound, video decoding and discs
+- [ ] A BIOS of Pipit's own (see [legal.md](legal.md))
+- [ ] Exact memory timing
+- [ ] Translation to WebAssembly (the interpreter stays the reference)
+- [ ] Games, and PlayStation in the web and desktop apps
+
 ## Game Boy / Game Boy Color core
 
 - [x] SM83 CPU (Blargg's `cpu_instrs`, `instr_timing`, `mem_timing`)

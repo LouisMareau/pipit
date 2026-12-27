@@ -1,0 +1,13 @@
+[package]
+name = "pipit-ps1"
+description = "PlayStation emulation core: no I/O, no platform code"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+pipit-common = { workspace = true }
+pipit-mips = { workspace = true }
+serde = { workspace = true }

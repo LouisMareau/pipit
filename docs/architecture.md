@@ -17,6 +17,16 @@ Pipit is split into a pure emulation core and thin front-ends around it.
             ┌────────────▼─────────────┐
             │  crates/arm              │   the ARM interpreter the GBA and DS share
             └──────────────────────────┘
+
+            ┌──────────────────────────┐
+            │  crates/cli (pipit exe)  │
+            └────────────┬─────────────┘
+            ┌────────────▼─────────────┐
+            │  crates/ps1              │   the PlayStation (first stage, test programs only)
+            └────────────┬─────────────┘
+            ┌────────────▼─────────────┐
+            │  crates/mips             │   the MIPS R3000A interpreter
+            └──────────────────────────┘
 ```
 
 ## The core (`crates/gba`)
@@ -65,7 +75,7 @@ CPU's cycle count is accurate without ticking components each cycle.
 ## The Game Boy core (`crates/gbc`)
 
 `Gbc` has the same shape of API as `Gba` and the same rules: no I/O, serde save
-states (through `crates/common`, which holds only the state file format the two
+states (through `crates/common`, which holds the state file format the
 cores share), deterministic. The machine is stepped per CPU M-cycle: every memory
 access ticks the bus once, and the tick advances the timer, the picture, the sound
 and the serial port, so instruction timing falls out of the access pattern.
@@ -127,6 +137,32 @@ advances and runs the events that came due (scanlines, timers, card words), so
 nothing one CPU does is seen by the other more than a slice late. The ARM9's
 caches are not modelled: accesses outside the TCMs cost one bus cycle per
 16-bit transfer, plus one for a non-sequential one to main memory.
+
+## The PlayStation core (`crates/mips`, `crates/ps1`)
+
+The first stage runs console test programs that print text. There are no pictures, sound, discs, controllers or BIOS, so no game runs, and neither the web app nor the desktop app uses it: `pipit exe` is the only front-end.
+
+`crates/mips` is the processor alone, kept apart so that a PlayStation 2 core can use it later: clock speed, revision and the presence of coprocessor 2 are options (`Config`). Memory, its costs, the interrupt line and coprocessor 2 reach it through the `Bus` trait.
+
+| Module | What it holds |
+|--------|---------------|
+| `mips/src/lib.rs` | `Cpu`, the whole processor state in a flat layout with no pointers; the `Bus` and `Backend` traits |
+| `mips/src/interpreter.rs` | The instructions, with branch and load delays and the time multiplication and division take |
+| `mips/src/cop0.rs` | Exceptions and interrupts |
+| `mips/src/icache.rs` | The instruction cache |
+| `ps1/src/memory.rs` | The memory map (RAM, scratchpad, ROM area, device registers) and what each access costs |
+| `ps1/src/irq.rs`, `dma.rs` | The interrupt controller; DMA channel 6 (ordering table clear) |
+| `ps1/src/exe.rs` | Loads a `PS-X EXE` program file |
+| `ps1/src/report.rs` | Reads pass and fail out of what a test program prints |
+| `ps1/src/compare.rs` | Runs two consoles side by side and reports the first difference |
+| `ps1/src/placeholders.rs` | Stand-ins for hardware not built yet |
+| `ps1/src/standin.rs` | Test scaffolding that answers the few BIOS calls the test programs make; not the start of a BIOS |
+
+`Ps1` owns the machine (`Cpu` and `Bus`) and a backend, and offers a small API: load a program, step or run, take the printed text, save and load a state. A state is refused by a console that holds another program.
+
+**The interpreter is the reference.** Running code sits behind the `Backend` trait, so a translator to WebAssembly can be added later. `compare` starts two consoles from the same state and steps them by instruction or by block, checking the processor and devices at every step and the memories every 1,024 steps and at the end. A backend's own data is not part of a save state. There is no translator yet.
+
+The design and the reasons for each rule are in [research/ps1-core-design.md](research/ps1-core-design.md), the sources in [sources.md](sources.md), and how to run the tests in [tests/README.md](../tests/README.md#playstation).
 
 ## Front-ends
 

@@ -32,9 +32,9 @@ This is what the code does, from reading it. No legal conclusion is drawn, and n
 - Neither the app nor the command-line tool passes a DS BIOS file to the core. The command-line tool's `--bios` option is ignored for DS games.
 - Pipit has its own firmware image, made from values in the code. You may use the firmware from your own DS instead. The core reads your user settings and the wireless address from it, and games can read and write it as they would on the console. No key is read from it.
 
-## PlayStation (planned)
+## PlayStation (in progress)
 
-There is no PlayStation code yet. This is the plan.
+Only the first stage exists: the processor and enough around it to run free test programs. It contains no BIOS. The few BIOS calls those programs make are answered by test scaffolding, which the writer of the BIOS is not to read. The rest of this section is the plan.
 
 - **Documentation:** the main source will be psx-spx. It says itself that part of it comes from Sony's confidential material. Pipit takes facts from it, never its text.
 - **The BIOS** will be independently written, by three separate roles, each filled by an AI model:

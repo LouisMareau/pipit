@@ -6,9 +6,26 @@ on:
   pull_request:
 
 jobs:
+  # The Rust tests need these on Windows too, where they cannot be built.
+  ps1-tests:
+    name: PlayStation test programs
+    runs-on: ubuntu-24.04 # fixed: its package is the compiler they are known to build with
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++-mipsel-linux-gnu
+      - run: sh scripts/build-ps1-tests.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ps1-tests
+          path: tests/roms/ps1/nugget/
+          if-no-files-found: error
+
   rust:
     name: Rust (${{ matrix.os }})
+    needs: ps1-tests
     runs-on: ${{ matrix.os }}
+    env:
+      PIPIT_REQUIRE_PS1_TESTS: 1 # a missing PlayStation test file fails instead of skipping
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
@@ -21,10 +38,16 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: sh scripts/fetch-test-roms.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: ps1-tests
+          path: tests/roms/ps1/nugget/
+      - run: sh scripts/fetch-ps1-tests.sh
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --release
       - run: cargo build --release -p pipit-wasm --target wasm32-unknown-unknown
+      - run: cargo build --release -p pipit-ps1 --target wasm32-unknown-unknown
 
   web:
     name: Web app

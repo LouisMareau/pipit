@@ -9,6 +9,7 @@ A clean, free Game Boy Advance and Game Boy Color emulator for the browser, your
 - **Private:** your games and saves stay on your device unless you send them or play together.
 - **Send to another device:** pair with a code and send a game with its save directly.
 - **Nintendo DS:** in progress, and already plays games in the browser.
+- **PlayStation:** just started. It runs [processor test programs](tests/README.md#playstation) from the command line, not games.
 - **Other games:** the desktop app can also start programs you installed yourself.
 
 No games or BIOS files are included.

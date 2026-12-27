@@ -50,6 +50,9 @@ crates/   Rust workspace — the emulator
   gba/    pipit-gba   the GBA core: memory/ video/ audio/ cartridge/ bios/ …
   gbc/    pipit-gbc   the Game Boy / Game Boy Color core
   nds/    pipit-nds   the Nintendo DS core: both CPUs, the 2D and 3D engines, sound, touch, clock, saves, wireless
+  mips/   pipit-mips  the MIPS R3000A interpreter, the PlayStation's processor
+  ps1/    pipit-ps1   the PlayStation core, first stage: runs test programs only
+  common/ pipit-common  what the cores share: the save state file format, recorded test results
   wasm/   pipit-wasm  WebAssembly bindings for the web app
   cli/    pipit-cli   headless runner: tests, screenshots, benchmarks
 web/      The app (Vite + TypeScript PWA): ui/ features/ platform/
@@ -60,8 +63,10 @@ scripts/  Developer helper scripts
 build/    All build outputs (gitignored)
 ```
 
-Each piece has one home: emulation logic only ever lives in `crates/gba`, anything a
+Each piece has one home: emulation logic only ever lives in the core crates, anything a
 user sees lives in `web/`, and nothing is written outside `build/` when building.
+
+The PlayStation core has no pictures, sound, discs or games yet. To run one of its test programs, see [tests/README.md](../tests/README.md#playstation).
 
 ## Status
 

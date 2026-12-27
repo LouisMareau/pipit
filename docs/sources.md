@@ -66,6 +66,56 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Learned:** Game Boy and Game Boy Color processor, sound, video, cartridge chips, timers, serial port and buttons
 - **Public:** a community project with an open repository
 
+## Used by the PlayStation core
+
+`crates/mips` (the processor) and `crates/ps1` (the console around it) are written from these. Where they disagree, results measured on consoles come first, then psx-spx, then IDT; the cases are listed in [research/ps1-core-design.md](research/ps1-core-design.md). All were read on 2026-12-27. The change that added these two crates is the first to use them.
+
+### IDT MIPS Microprocessor Family Software Developer's Guide
+
+- **Link:** <https://www.renesas.com/en/document/mas/idt-mips-software-developers-guide-vol-1>
+- **Maker:** IDT, now part of Renesas, on whose own site it was confirmed. Dated September 2000. SHA-256 of the file read: `9fb655b40b4c340a341a406217c7a4afd0a84039b0ed743e5e4ddfcdc7ee5bee`
+- **Licence:** copyright IDT, none granted: facts only
+- **Learned:** the system registers, exceptions, cache isolation and the state after a reset. It describes IDT's own processors, not Sony's.
+- **Public:** openly served by the maker
+
+### IDT instruction reference
+
+- **Link:** <https://www.renesas.com/en/document/mas/idt-assembler-software-reference-guide-vol-2>
+- **Maker:** IDT, now part of Renesas. Version 3.0, December 1998. SHA-256 of the file read: `124b082bf981ba77a176db9fb1c88182b869e9ddedd7863028494520b7482892`
+- **Licence:** copyright IDT, none granted: facts only
+- **Learned:** what each instruction does, and the MIPS I encodings (table 3.2)
+- **Public:** openly served by the maker
+
+### psx-spx, `stable` branch
+
+- **Link:** <https://github.com/psx-spx/psx-spx.github.io/blob/stable/docs/README.md> (site: <https://psx-spx.consoledev.net>), read at commit `6d7d1bc106a7e0b616b0330fe58401ab1ba57f0f` of 2026-10-08
+- **Maker:** the psx-spx group; its text is an edition of Martin "nocash" Korth's PlayStation specifications
+- **Licence:** none. Its README says the rights to republish the original were never properly obtained. No licence file was seen, though the file list read was cut short.
+- **Learned:** delays, exception codes and vectors, system registers, multiply and divide times, and the instruction cache with its control register, from the pages on the CPU, the memory map and memory control. For the console around it: which registers exist and how wide a store to them is, the interrupt controller, DMA channel 6, and the header of a program file, from the pages on the I/O map, interrupts, DMA channels, unpredictable things and CD-ROM file formats. Facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console.
+- **Also used for:** the [BIOS facts on start-up and ordinary calls](ps1-bios/facts-calls.md), from `kernelbios.md` and `cdromfileformats.md`, and the [BIOS facts on interrupts, events, threads and timers](ps1-bios/facts-events.md), from `kernelbios.md`, `interrupts.md` and `timers.md`, and the [BIOS facts on the controller port and memory cards](ps1-bios/facts-pad-card.md), from `controllersandmemorycards.md`, `serialinterfacessio.md` and `kernelbios.md`, read on 2026-12-27 through a page-fetching tool.
+- **Will also be used for:** the rest of the console, under the same rule
+- **Public:** openly published. Its README also says that much of it was taken or reworded from material Sony kept confidential, and warns that work built on it cannot claim to be free of that origin.
+
+### nugget, processor tests
+
+- **Link:** <https://github.com/pcsx-redux/nugget/tree/8c5f24f27c648ca947f102cf0ec603de82d72a15/tests/cpu>
+- **Maker:** PCSX-Redux authors
+- **Licence:** MIT
+- **Learned, measured on four or five console models:** which status bits exist and which coprocessor uses are refused (`cop0-sr`), what isolated stores do to a cache tag (`bcc-store`) and to a code word (`isc-bus`), and the address a data bus error reports, which addresses answer, how RAM repeats, and what the control registers hold after start-up (`bus-boundary`). Measured on two: writing HI or LO stops a running multiplication (`mult-timing`)
+- **Learned from what the tests expect:** nested delay slots (`cpu`), coprocessor branches (`cop-branch`), cache fills and shared lines (`icache`), the gaps between devices (`io-map`), and how a test prints, reports and ends, with the few BIOS calls it makes (`crates/ps1/src/standin.rs` and `report.rs`)
+- **Used for:** `pipit exe` runs its programs `cpu`, `load-delay` and `icache`. `scripts/build-ps1-tests.sh` builds them outside the project, with the test framework [libcester](https://github.com/pcsx-redux/libcester) (MIT) that nugget pins at `1875a92cb29822999642dfb7bfd881eb1247999a`. `crates/ps1/tests/nugget.rs` checks every case. None of it is in the repository.
+- **Not taken:** any code. The repository's `openbios/` folder was not opened.
+- **Public:** an open repository
+
+### SingleStepTests r3000
+
+- **Link:** <https://github.com/SingleStepTests/r3000/tree/51e227447d0b93882a8f13c87c6cee72819efdd3>
+- **Maker:** SingleStepTests
+- **Licence:** MIT
+- **Used for:** a cross-check, downloaded by `scripts/fetch-ps1-tests.sh` and run by `crates/mips/tests/r3000.rs`: 1,000 cases for each of 55 instructions. **Not measured on a console:** they were generated from the ares emulator. 5,468 of them are exceptions, although its README says there are none.
+- **Learned:** what the undocumented values of the `rt` field do in the "branch on less than zero" group
+- **Public:** an open repository
+
 ## Test programs
 
 `scripts/fetch-test-roms.sh` downloads these on request into `tests/roms/`. None is part of the repository. Each is public in the sense that its maker serves it openly from a repository or release page. All were read on 2026-12-26.
@@ -156,16 +206,7 @@ Retail games are also run to compare behaviour. Use your own games. No game is p
 
 ## Planned for PlayStation 1
 
-There is no PlayStation 1 code yet. Everything in this section is **planned use**, except where an entry says it is already used. All pages were read on 2026-12-26 unless an entry says otherwise.
-
-### psx-spx, `stable` branch
-
-- **Link:** <https://github.com/psx-spx/psx-spx.github.io/blob/stable/docs/README.md> (site: <https://psx-spx.consoledev.net>)
-- **Maker:** the psx-spx group; its text is an edition of Martin "nocash" Korth's PlayStation specifications
-- **Licence:** none. Its README says the rights to republish the original were never properly obtained. No licence file was seen, though the file list read was cut short.
-- **Used for:** facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console. So far: the [BIOS facts on start-up and ordinary calls](ps1-bios/facts-calls.md), from `kernelbios.md` and `cdromfileformats.md`, and the [BIOS facts on interrupts, events, threads and timers](ps1-bios/facts-events.md), from `kernelbios.md`, `interrupts.md` and `timers.md`, and the [BIOS facts on the controller port and memory cards](ps1-bios/facts-pad-card.md), from `controllersandmemorycards.md`, `serialinterfacessio.md` and `kernelbios.md`, read on 2026-12-27 through a page-fetching tool.
-- **Public:** openly published. Its README also says that much of it was taken or reworded from material Sony kept confidential, and warns that work built on it cannot claim to be free of that origin.
-- **Date of the latest version:** 2026-10-08 (commit `6d7d1bc` of `stable`, seen on 2026-12-27)
+Only the processor, its memory, a program loader and the BIOS fact lists exist so far, and [their sources](#used-by-the-playstation-core) are listed apart. Everything in this section is **planned use**. All pages were read on 2026-12-26.
 
 ### Test programs and references
 
@@ -173,7 +214,6 @@ There is no PlayStation 1 code yet. Everything in this section is **planned use*
 |--------|-------|---------|-------------|----------------------------|
 | [nugget `tests/`](https://github.com/pcsx-redux/nugget/tree/main/tests) | PCSX-Redux authors | MIT | proof for most hardware and BIOS stages, and test descriptions for the describer | partly: single tests say they were checked on consoles. Some check OpenBIOS, not the retail BIOS; retail results are the ones to use. |
 | [ps1-tests](https://github.com/JaCzekanski/ps1-tests) | Jakub Czekański | MIT | proof for graphics, geometry, video decoding and disc stages | not stated |
-| [SingleStepTests r3000](https://github.com/SingleStepTests/r3000) | SingleStepTests | MIT | first proof of the processor | **no**: generated from the ares emulator |
 
 Each is public as an open repository under the MIT licence.
 
@@ -192,12 +232,6 @@ Each is public as an open repository under the MIT licence.
 - **Licence:** not applicable
 - **Will hold:** return values, register values, event order and controller and memory card behaviour measured on the developer's own console. No ROM, system code or internal tables are dumped.
 - **Public:** not started; date `unknown`
-
-### Processor manual
-
-**Not chosen yet.** It is to be an official MIPS R3000 or MIPS I manual, confirmed on its own page before the first line of processor code.
-
-- **Link, maker, licence, date read:** `unknown`
 
 ### Not used as sources
 

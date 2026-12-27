@@ -1,6 +1,6 @@
 [package]
 name = "pipit-common"
-description = "What the emulation cores share: the save-state format"
+description = "What the emulation cores share: the save-state format and the check of recorded test results"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

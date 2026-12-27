@@ -16,6 +16,8 @@ Cargo.lock.bak
 *.gbc
 *.gb
 *.sav
+*.ps-exe
+*.json.bin
 *.ss?
 bios.bin
 

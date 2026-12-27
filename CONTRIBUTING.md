@@ -7,6 +7,8 @@ Thanks for looking! A few conventions keep the project easy to navigate.
 | You are changing… | Put it in |
 |-------------------|-----------|
 | How the GBA is emulated (CPU, memory, video, audio, saves, BIOS) | `crates/gba/src/<subsystem>/` |
+| How the PlayStation is emulated | the processor in `crates/mips/src/`, the console around it in `crates/ps1/src/` |
+| The recorded PlayStation test results | `tests/expectations/ps1.txt` (rules in [tests/README.md](tests/README.md#the-recorded-results)) |
 | What JavaScript can call | `crates/wasm/` |
 | Command-line tooling, test harness glue | `crates/cli/` |
 | Anything a user sees or touches | `web/src/ui/` |
@@ -54,10 +56,13 @@ Run what CI runs (`.github/workflows/ci.yml`), from the repository root. Changin
 
 ```bash
 sh scripts/fetch-test-roms.sh   # a test whose ROM is missing is skipped, not failed
+sh scripts/build-ps1-tests.sh   # Linux or WSL; see tests/README.md
+sh scripts/fetch-ps1-tests.sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --release
 cargo build --release -p pipit-wasm --target wasm32-unknown-unknown
+cargo build --release -p pipit-ps1 --target wasm32-unknown-unknown
 (cd web && npm ci && npm run lint && npm test && npm run build)
 ```
 

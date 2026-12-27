@@ -15,6 +15,7 @@ path = "src/main.rs"
 pipit-gba = { workspace = true }
 pipit-gbc = { workspace = true }
 pipit-nds = { workspace = true }
+pipit-ps1 = { workspace = true }
 clap = { workspace = true }
 png = { workspace = true }
 anyhow = { workspace = true }
