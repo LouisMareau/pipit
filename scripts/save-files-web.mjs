@@ -2,8 +2,9 @@
 // Browser check of several save files per game, on a built web app: the upgrade
 // of an older library, the save list on a game card, a game loading and writing
 // back its picked save, sending a game with its picked save, deleting or
-// updating a game with all its saves, and the name and number of games: older
-// libraries corrected, and games matched between new and older Pipits. Muted
+// updating a game with all its saves, the name and number of games (older
+// libraries corrected, and games matched between new and older Pipits), and two
+// windows changing the same library entry at the same moment. Muted
 // headless Chrome over the DevTools protocol; each part runs on its own origin,
 // so on its own fresh library.
 //
@@ -94,6 +95,52 @@ const P = "window.pipit";
 /** A made-up ROM with `parts` ([offset, text or bytes]) written in, as page code. */
 const madeUpRom = (parts, size = 32768) => `(() => { const a = new Uint8Array(${size}); for (const [at, part] of ${JSON.stringify(parts)}) a.set(typeof part === "string" ? new TextEncoder().encode(part) : part, at); return a.buffer; })()`;
 
+// Two windows share one library, so a change to an entry must read and write it
+// in one transaction. These hold a window between the two: `holdReads` keeps the
+// answers to its reads of the entry `id`, when they come from a readonly
+// transaction over exactly `stores`, until `releaseReads`; the other window makes
+// its change meanwhile. A read in the transaction that also writes is never held.
+// `writes` counts the entry's stored changes made by the window (`writeId`'s, when another).
+const holdReads = (page, id, { stores = "roms", writeId = id } = {}) =>
+  page.evaluate(`(() => {
+    if (!window.readGap) {
+      const gap = (window.readGap = { waiting: [] });
+      const { get, put } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.get = function (key) {
+        const real = get.call(this, key);
+        const { mode, objectStoreNames } = this.transaction;
+        if (!gap.on || this.name !== "roms" || key !== gap.id || mode !== "readonly" || Array.from(objectStoreNames).join() !== gap.stores) return real;
+        return {
+          get result() { return real.result; },
+          get error() { return real.error; },
+          set onerror(f) { real.onerror = f; },
+          set onsuccess(f) { real.onsuccess = () => (gap.on ? (gap.held++, gap.waiting.push(f)) : f()); },
+        };
+      };
+      IDBObjectStore.prototype.put = function (value, ...rest) {
+        if (this.name === "roms" && value.id === gap.writeId) this.transaction.addEventListener("complete", () => gap.writes++);
+        return put.call(this, value, ...rest);
+      };
+    }
+    Object.assign(window.readGap, { on: true, id: ${JSON.stringify(id)}, writeId: ${JSON.stringify(writeId)}, stores: ${JSON.stringify(stores)}, held: 0, writes: 0 });
+    return true;
+  })()`);
+const releaseReads = (page) => page.evaluate(`(() => { window.readGap.on = false; for (const f of window.readGap.waiting.splice(0)) f(); return true; })()`);
+/**
+ * Once `page` has read the entry and not yet written it (or, when it does both
+ * at once, has written it), makes `change` and lets `page` go on. Returns how
+ * it went, for a check's detail.
+ */
+async function changeInGap(page, change) {
+  await waitFor("window.readGap.held > 0 || window.readGap.writes > 0", "the entry's read", page);
+  const { held, writes } = await page.evaluate("({ held: window.readGap.held, writes: window.readGap.writes })");
+  await change();
+  await releaseReads(page);
+  if (writes) return "changed after the write";
+  await waitFor("window.readGap.writes > 0", "the entry's write", page, 10).catch(() => {});
+  return `changed between the read and the write (${held} read held)`;
+}
+
 // 1. An older library (database version 3, one save per game) upgrades, and
 // every save becomes its game's first save, byte-identical. Then the storage
 // calls, and deleting and updating a game with all its saves (points 1 and 6).
@@ -168,6 +215,32 @@ async function upgradeAndStorage() {
   await evaluate(`${P}.setActiveSave("${oldRom}", "${two.saveId}")`);
   await evaluate(`${P}.putSave("${newRom}", new Uint8Array([3,3,3]).buffer)`);
   check("adding the same game again keeps its pick", await evaluate(`${P}.addRom("Old.gba", ${fill(256, 1)}).then((e) => e.activeSave === "${two.saveId}")`));
+  // Everything of the two games, and an update that fails at its last write.
+  const rows = `new Promise((res) => { const r = indexedDB.open("pipit"); r.onsuccess = () => { const names = ["roms", "romData", "saveFiles"]; const t = r.result.transaction(names); const all = names.map((n) => t.objectStore(n).getAll()); t.oncomplete = () => { r.result.close(); res(JSON.stringify(all.map((a) => a.result), (_, v) => (v instanceof ArrayBuffer ? Array.from(new Uint8Array(v)) : v))); }; }; })`;
+  const untouched = await evaluate(rows);
+  const failed = await evaluate(`(async () => { const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (...args) { if (this.name === "roms") throw new Error("no room"); return put.apply(this, args); }; try { await ${P}.replaceRom("${oldRom}", "${newRom}"); return "no error"; } catch (error) { return error.message; } finally { IDBObjectStore.prototype.put = put; } })()`);
+  check("an update that fails says so and changes nothing", failed === "no room" && (await evaluate(rows)) === untouched, failed);
+  // A write the browser accepts and then fails (here a key added twice): the
+  // reason reaches the caller, and the player who adds a game, not "null".
+  const refusal = await evaluate(`(async () => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (...args) { const r = put.apply(this, args); return this.name === "romData" ? this.add(...args) : r; };
+    try {
+      const thrown = await ${P}.addRom("Refused.gba", ${fill(256, 9)}).then(() => "no error", (error) => error?.message ?? String(error));
+      const input = document.querySelector('input[type=file][accept*=".gba"]');
+      const files = new DataTransfer();
+      files.items.add(new File([${fill(256, 9)}], "Refused.gba"));
+      input.files = files.files;
+      input.dispatchEvent(new Event("change"));
+      const shown = input.closest(".tab-panel").querySelector('[data-error="add-rom"]');
+      for (let i = 0; i < 50 && !shown.textContent; i++) await new Promise((r) => setTimeout(r, 100));
+      return { thrown, shown: shown.textContent };
+    } finally { IDBObjectStore.prototype.put = put; }
+  })()`);
+  const isReason = (text) => !!text && !["null", "undefined", "no error"].includes(text);
+  check("a write that fails in the browser gives its reason", isReason(refusal.thrown), refusal.thrown);
+  check("the player adding a game is shown that reason", isReason(refusal.shown) && refusal.shown === refusal.thrown, refusal.shown);
+  check("and nothing of that game is stored", (await evaluate(rows)) === untouched);
   await evaluate(`${P}.replaceRom("${oldRom}", "${newRom}")`);
   const moved = await evaluate(`${P}.listSaves("${newRom}")`);
   check("updating a game carries all its saves (and keeps the new one's)", moved.length === 3 && moved.map((s) => s.size).sort().join() === "1,2,3", JSON.stringify(moved));
@@ -464,8 +537,8 @@ async function sending() {
 
   // One transfer: `before(stage)` runs once the send dialog shows ("opened")
   // and once the sender has read its items ("started"); `receive` makes the
-  // receiver's choices before it takes them.
-  async function transfer(from, to, game, { before = async () => {}, receive = async () => {} } = {}) {
+  // receiver's choices before it takes them, `taking` runs while it does.
+  async function transfer(from, to, game, { before = async () => {}, receive = async () => {}, taking = async () => {} } = {}) {
     const result = {};
     await from.evaluate(`${P}.refreshLibrary().then(() => true)`);
     await from.evaluate(`(async () => { const main = ${item(game)}.querySelector('.rom-main'); const ev = (type) => main.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, pointerType: 'touch', isPrimary: true })); ev('pointerdown'); await new Promise((r) => setTimeout(r, 800)); ev('pointerup'); main.click(); return true; })()`);
@@ -485,6 +558,7 @@ async function sending() {
     await receive();
     result.offer = await to.evaluate(`(() => { const d = ${dialog}; return { rom: Array.from(d.querySelectorAll('input[name=transfer-rom]')).map((i) => i.value + (i.checked ? '*' : '')), save: d.querySelector('[data-offer=save]')?.checked, saveLabel: d.querySelector('[data-offer=save]')?.nextElementSibling.textContent, where: Array.from(d.querySelectorAll('.transfer-save-where label, .transfer-save-where p')).map((e) => (e.querySelector('input')?.checked ? '* ' : '') + e.textContent) }; })()`);
     await to.evaluate(`${dialog}.querySelector('[data-action=receive]').click(); true`);
+    await taking();
     await waitFor(`/Received|Nothing|damaged|went away|cancel|not/.test(${dialog}.querySelector('.transfer-status').textContent)`, "the end of the transfer", to);
     result.status = await to.evaluate(`${dialog}.querySelector('.transfer-status').textContent`);
     await sleep(500);
@@ -536,6 +610,42 @@ async function sending() {
     check("B→A: the picked save now holds the sent bytes", (await dataOf(A, id, s2.saveId)) === h11 && list.find((s) => s.saveId === s2.saveId).active);
     check("B→A: the other saves are byte-identical", (await dataOf(A, id, s1.saveId)) === h11 && (await dataOf(A, id, received.saveId)) === h22);
     check("B→A: the receiver says where it went", two.status.includes('into "Nuzlocke"'), two.status);
+
+    // The sender notes the transfer on the entry (`updateRom`) while the receiver
+    // stores the save and picks it. The receiver waits for the sender's read, so
+    // its pick always lands in the sender's gap.
+    const stored = `/^Received/.test(${dialog}.querySelector('.transfer-status').textContent)`;
+    const held = await A.evaluate(`${P}.addRom("held.gba", ${madeUpRom([[0xa0, "HELD"], [0xac, "HELD"]])})`);
+    await A.evaluate(`${P}.createSave("${held.id}", "Save 1", ${fill(4096, 0x11)})`);
+    const nuzlocke = await A.evaluate(`${P}.createSave("${held.id}", "Nuzlocke", ${fill(4096, 0x22)})`);
+    await A.evaluate(`${P}.setActiveSave("${held.id}", "${nuzlocke.saveId}")`);
+    let how;
+    await transfer(A, B, held.name, {
+      before: async (stage) => {
+        if (stage === "started") await holdReads(A, held.id);
+      },
+      receive: () => holdReads(B, held.id, { stores: "roms,saveFiles" }),
+      taking: async () => {
+        how = await changeInGap(A, async () => {
+          await releaseReads(B);
+          await waitFor(stored, "the save to be stored", B);
+        });
+      },
+    });
+    list = await saves(B, held.id);
+    check("updateRom: a sender noting the transfer keeps the receiver's pick", list.length === 3 && !!list.find((s) => s.name === "Nuzlocke (received)")?.active, `${how}: ${JSON.stringify(list.map((s) => `${s.name}${s.active ? "*" : ""}`))}`);
+    await transfer(A, B, held.name, {
+      before: async (stage) => {
+        if (stage === "started") await holdReads(A, held.id);
+      },
+      taking: async () => {
+        await waitFor(stored, "the save to be stored", B);
+        how = await changeInGap(A, () => B.evaluate(`${P}.deleteRom("${held.id}").then(() => true)`));
+      },
+    });
+    const gone = await B.evaluate(`${P}.listRoms().then((l) => !l.some((e) => e.id === "${held.id}"))`);
+    check("updateRom: a sender noting the transfer does not bring back a deleted game", gone, how);
+    await B.evaluate(`${P}.deleteRom("${held.id}").then(() => true)`);
 
     // An older sender (no save names; simulated by dropping the name from the
     // offer) to a receiver that removed the game: back with "Received save".
@@ -680,7 +790,96 @@ async function matching() {
   }
 }
 
-for (const run of [upgradeAndStorage, saveList, loadAndWriteBack, sending, identity, matching]) {
+// 7. Two windows on one library: what one changes on an entry while the other is
+// starting, adding again or updating that game stays (`updateRom` is in part 4).
+async function twoWindows() {
+  part = "two windows";
+  const sramRom = join(roms, "gba-tests", "save", "sram.gba");
+  if (!existsSync(sramRom)) {
+    check("gba-tests' save ROMs are present (scripts/fetch-test-roms.sh)", false, roms);
+    return;
+  }
+  const url = `${await freshOrigin()}/?link=local`;
+  await main.send("Page.navigate", { url });
+  const win = await browser.newWindow(url);
+  const B = { send: win.send, evaluate: undefined };
+  B.evaluate = evaluator(B);
+  // A game with two saves, "One" picked. The bytes keep the ROM from writing its save.
+  const add = async (name, rom) => {
+    const { id } = await evaluate(`${P}.addRom("${name}.gba", ${rom})`);
+    const one = await evaluate(`${P}.createSave("${id}", "One", ${pattern(32768, 31, 7)})`);
+    const two = await evaluate(`${P}.createSave("${id}", "Two", ${pattern(32768, 13, 0x5a)})`);
+    await evaluate(`${P}.setActiveSave("${id}", "${one.saveId}")`);
+    return { id, name, two: two.saveId };
+  };
+  const pickTwo = (game) => () => B.evaluate(`${P}.setActiveSave("${game.id}", "${game.two}").then(() => true)`);
+  const start = async (game) => {
+    await evaluate(`${P}.refreshLibrary().then(() => true)`);
+    await holdReads(main, game.id);
+    await evaluate(`(() => { Array.from(document.querySelectorAll(".rom-name")).find((n) => n.textContent === "${game.name}").closest(".rom-main").click(); return true; })()`);
+  };
+  const back = async () => {
+    await evaluate(`document.querySelector('.player [data-action="back"]').click(); true`);
+    await sleep(1500); // the worker sends the last save, which is written half a second later
+  };
+  const pickOf = async (id) => (await B.evaluate(`${P}.listSaves("${id}")`)).map((s) => `${s.name}${s.active ? "*" : ""}`).join();
+  // The same ROM with a byte more is another game.
+  const sram = (extra) => `(() => { const a = atob("${readFileSync(sramRom).toString("base64")}"); return Uint8Array.from(a + "\\0".repeat(${extra}), (c) => c.charCodeAt(0)).buffer; })()`;
+
+  try {
+    await appReady();
+    await appReady(B);
+    const played = await add("played", sram(0));
+
+    // The checks below mean nothing if the reads are not held, so that comes first.
+    await holdReads(main, played.id);
+    await evaluate(`(() => { window.probe = "waiting"; const r = indexedDB.open("pipit"); r.onsuccess = () => { const g = r.result.transaction("roms", "readonly").objectStore("roms").get("${played.id}"); g.onsuccess = () => { window.probe = g.result.name; r.result.close(); }; }; return true; })()`);
+    await waitFor("window.readGap.held === 1", "the read to be held");
+    await sleep(300);
+    const during = await evaluate("window.probe");
+    await releaseReads(main);
+    check("a separate read of an entry is held until it is released", during === "waiting" && (await evaluate("window.probe")) === "played", during);
+
+    await start(played);
+    let how = await changeInGap(main, pickTwo(played));
+    let picks = await pickOf(played.id);
+    check("touchRom: starting a game keeps a pick made in the other window", picks === "One,Two*", `${how}: ${picks}`);
+    await back();
+
+    const removed = await add("removed", sram(1));
+    await start(removed);
+    how = await changeInGap(main, () => B.evaluate(`${P}.deleteRom("${removed.id}").then(() => true)`));
+    const gone = await B.evaluate(`${P}.listRoms().then((l) => !l.some((e) => e.id === "${removed.id}"))`);
+    check("touchRom: starting a game does not bring it back once the other window deleted it", gone, how);
+    await back();
+
+    const againRom = madeUpRom([[0xa0, "AGAIN"]]);
+    const again = await add("again", againRom);
+    await holdReads(main, again.id);
+    await evaluate(`(() => { window.running = ${P}.addRom("again.gba", ${againRom}); return true; })()`);
+    how = await changeInGap(main, pickTwo(again));
+    await evaluate("window.running.then(() => true)");
+    picks = await pickOf(again.id);
+    check("addRom: adding a game again keeps a pick made in the other window", picks === "One,Two*", `${how}: ${picks}`);
+
+    const older = await add("older", madeUpRom([[0xa0, "BUILD"], [0x200, [1]]]));
+    const newer = await evaluate(`${P}.addRom("newer.gba", ${madeUpRom([[0xa0, "BUILD"], [0x200, [2]]])})`);
+    await holdReads(main, older.id, { writeId: newer.id });
+    await evaluate(`(() => { window.running = ${P}.replaceRom("${older.id}", "${newer.id}"); return true; })()`);
+    // Once the update is stored whole, the old game is gone and a pick on it is refused, not lost.
+    let refused = false;
+    how = await changeInGap(main, async () => {
+      refused = await B.evaluate(`${P}.setActiveSave("${older.id}", "${older.two}").then(() => false, () => true)`);
+    });
+    await evaluate("window.running.then(() => true)");
+    picks = await pickOf(newer.id);
+    check("replaceRom: updating a game carries a pick made in the other window", picks === (refused ? "One*,Two" : "One,Two*"), `${how}${refused ? ", refused" : ""}: ${picks}`);
+  } finally {
+    await win.closeWindow().catch(() => {});
+  }
+}
+
+for (const run of [upgradeAndStorage, saveList, loadAndWriteBack, sending, identity, matching, twoWindows]) {
   try {
     await run();
   } catch (error) {
