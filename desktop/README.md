@@ -169,6 +169,10 @@ The design expected Pipit's menus not to draw over a native child window. The re
 
 The commands are in `src-tauri/src/self_build.rs`; the page side is `web/src/ui/rebuild-dialog.ts`. `node scripts/desktop-build-web.mjs <built web folder>` (49 checks) checks the page against a fake shell. The measurements behind the design are in the vault note *Rebuild Pipit before playing Infinite Fusion 2*.
 
+### Opening an entry on GitHub
+
+The app's window opens no links, so "Does this game work?" asks the shell: `open_report` opens the filled-in entry in the player's own browser. It takes an address from the page, the one exception to ids only, and accepts nothing but Pipit's form for a new entry with the form's own fields; anything else is refused with `bad_address`. When the system cannot open it (`open_failed`), the window offers **Copy the link**. The command is in `src-tauri/src/report.rs`; [the design note](../docs/research/game-report-sending.md) has the reasons.
+
 ### Why no shell or file plugin
 
 Those plugins let a page run commands or read and write files, limited only by a rule list. Here the page should not name a program or a path at all. Our own commands, which take ids, are the narrowest thing that does the job. The folder dialog is called from Rust (`rfd`), so the page cannot ask for any other dialog.

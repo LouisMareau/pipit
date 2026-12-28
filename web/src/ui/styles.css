@@ -2166,3 +2166,169 @@ button.save-pick:hover {
     padding: 0 4px 4px 34px;
   }
 }
+
+/* "Does this game work?" (ui/report-dialog.ts): the question on a game's card,
+   and its window. The question sits on the side of the card, or under the game
+   on a phone, where it would leave no room for the name. */
+.rom-ask {
+  align-self: stretch;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.rom-ask:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+/* The card clips what sticks out of it. */
+.rom-ask:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (max-width: 559px) {
+  .rom-ask {
+    flex: 0 0 100%;
+    order: 1;
+    border-top: 1px solid var(--surface-2);
+  }
+
+  .rom > .save-list {
+    order: 2;
+  }
+}
+
+/* Fixed, as the library may be scrolled down to the game asked about; and one
+   row no taller than the screen, so a long window scrolls inside itself. */
+.report-dialog {
+  position: fixed;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* Focused to have it read out when the step changes; it is no control. */
+.report-dialog h2 {
+  outline: none;
+}
+
+.report-dialog [type="submit"] {
+  margin-left: auto;
+}
+
+.report-dialog p {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.report-dialog p:empty {
+  display: none;
+}
+
+.report-dialog .btn {
+  min-height: 44px;
+}
+
+.report-dialog .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: none;
+}
+
+.report-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.report-choice {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.report-choice:has(:checked) {
+  border-color: var(--accent);
+}
+
+.report-choice input {
+  accent-color: var(--accent);
+}
+
+.report-line {
+  display: grid;
+  gap: 6px;
+}
+
+.report-line input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* smaller, and an iPhone zooms in on it */
+}
+
+.report-hint {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.report-count {
+  flex: none;
+}
+
+.report-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.report-fields dt {
+  color: var(--muted);
+}
+
+.report-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A phone: each value under its heading. */
+@media (max-width: 480px) {
+  .report-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .report-fields dd:not(:last-child) {
+    margin-bottom: 8px;
+  }
+}
+
+.report-long,
+.report-offline {
+  color: #e5b43c;
+}
+
+.report-way-out a {
+  display: inline-block;
+  padding: 10px 0;
+  color: var(--accent);
+}

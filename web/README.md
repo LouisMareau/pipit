@@ -78,7 +78,7 @@ While a game runs, the top bar has a gear button, **Game settings**, just before
   data whenever the game writes its backup memory.
 - Audio goes to an `AudioWorklet` with a small ring buffer that resamples 32768 Hz
   to the device rate.
-- ROMs, saves and settings live in IndexedDB. Nothing leaves the device.
+- ROMs, saves and settings live in IndexedDB. Games and saves leave the device only when the player sends a game or plays together. A player may also choose to send an answer about a game to GitHub, which holds [only a few fields](../docs/legal.md#what-an-entry-holds); how that is built is in [docs/game-list.md](../docs/game-list.md#asking-and-sending).
 
 ## Several saves per game
 

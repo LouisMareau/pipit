@@ -18,6 +18,7 @@
     "allow-host-key",
     "allow-host-focus",
     "allow-host-volume",
+    "allow-open-report",
     "allow-desktop-build-available",
     "allow-desktop-build-start",
     "allow-desktop-build-cancel",

@@ -3,8 +3,9 @@
 // `npm test`.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { headerIdentity, receivedHeader, sameGame } from "../src/features/gamelist/identity.ts";
+import { fileFingerprint, headerIdentity, receivedHeader, sameGame } from "../src/features/gamelist/identity.ts";
 
 /** A blank ROM with `parts` ([offset, text or bytes]) written in. */
 function rom(parts, size = 0x200) {
@@ -78,6 +79,19 @@ test("receivedHeader cleans and caps, and ignores anything else", () => {
   for (const bad of [undefined, null, "GAME", 3, [], {}, { name: "GAME" }, { name: 1, number: "ABCE" }]) {
     assert.equal(receivedHeader(bad), undefined);
   }
+});
+
+test("a file's fingerprint tells a hack from the original with the same header", () => {
+  // As storage.ts computes a library entry's id.
+  const fingerprint = (bytes) => fileFingerprint(createHash("sha1").update(bytes).digest("hex"));
+  const parts = [[0xa0, "TEST QUEST"], [0xac, "ZZTE"]];
+  const original = rom(parts);
+  const hack = rom([...parts, [0x1ff, [1]]]);
+  assert.deepEqual(headerIdentity("gba", original), headerIdentity("gba", hack));
+  assert.equal(fingerprint(original), fingerprint(rom(parts)));
+  assert.notEqual(fingerprint(original), fingerprint(hack));
+  // The published SHA-1 of "abc" is a9993e36 4706816a ba3e2571 7850c26c 9cd0d89d.
+  assert.equal(fingerprint("abc"), "a9993e364706");
 });
 
 const game = (name, number, more = {}) => ({ system: "gbc", title: "t", gameCode: "c", header: { name, number }, ...more });

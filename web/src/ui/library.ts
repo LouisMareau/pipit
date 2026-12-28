@@ -64,6 +64,8 @@ export class Library {
   onPlay: (entry: RomEntry) => void = () => {};
   /** A long press (or a right click) on a game: send it to another device. */
   onHold: (entry: RomEntry) => void = () => {};
+  /** "Does this game work?" was pressed on a game's card. */
+  onAsk: (entry: RomEntry) => void = () => {};
   /** "Receive from another device" was chosen. */
   onReceive: () => void = () => {};
   /** Adds and edits the Other tab's programs; only in the desktop app. */
@@ -101,7 +103,7 @@ export class Library {
     this.element.innerHTML = `
       <header class="library-header">
         <h1><img src="${import.meta.env.BASE_URL}icons/icon.svg" alt="" width="36" height="36" /> Pipit</h1>
-        <p class="muted">Your games stay on this device. Nothing is uploaded.</p>
+        <p class="muted">Your games and saves stay on this device unless you share them.</p>
         <p class="library-transfer"><button class="btn" data-action="receive">Receive from another device…</button><span class="muted small">Hold a game to send it to another device.</span></p>
       </header>
       <nav class="tabs" role="tablist" aria-label="Library">
@@ -359,6 +361,7 @@ export class Library {
         <span class="rom-name"></span>
         <span class="rom-meta muted small"></span>
       </button>
+      <button class="btn small rom-ask" data-action="ask-works">Does this game work?</button>
       <button class="btn btn-icon rom-delete" title="Remove from library" aria-label="Remove">&#10005;</button>`;
     item.querySelector(".rom-name")!.textContent = entry.name;
     const { name, number } = entry.header ?? { name: entry.title, number: entry.gameCode };
@@ -423,6 +426,9 @@ export class Library {
         await this.refresh();
       }
     });
+    const ask = item.querySelector<HTMLButtonElement>(".rom-ask")!;
+    ask.setAttribute("aria-label", `Does this game work? ${entry.name}`);
+    ask.addEventListener("click", () => this.onAsk(entry));
     const saves = this.saveList(entry);
     item.querySelector(".rom-delete")!.before(saves.toggle);
     item.append(saves.panel);

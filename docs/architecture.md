@@ -220,7 +220,7 @@ The design and the reasons for each rule are in [research/ps1-core-design.md](re
 
 ## Game names, versions and lights
 
-The library reads each game's name and number from its header, and every web build is stamped with a version. The rules that turn players' answers into a light are in `web/src/features/gamelist/`, with no screen or network, so Node can run them as well as the app. Nothing is sent yet. See [game-list.md](game-list.md).
+The library reads each game's name and number from its header, and every web build is stamped with a version. The rules that turn players' answers into a light are in `web/src/features/gamelist/`, with no screen or network, so Node can run them as well as the app. "Does this game work?" (`ui/report-dialog.ts`) builds an entry and hands it to the sender (`features/sender.ts`), the one part to replace when entries go somewhere else than GitHub. Nothing goes out until the player presses its button. See [game-list.md](game-list.md).
 
 ## The Other tab and the desktop launch bridge
 

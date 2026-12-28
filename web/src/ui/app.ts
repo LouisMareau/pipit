@@ -29,6 +29,7 @@ import { KeyboardSettings } from "./keyboard-settings";
 import { LayoutEditor } from "./layout-editor";
 import { Library } from "./library";
 import { LinkDialog } from "./link-dialog";
+import { ReportDialog } from "./report-dialog";
 import { Screen } from "./screen";
 import { SideScreens } from "./side-screens";
 import { TouchControls } from "./touch-controls";
@@ -166,6 +167,8 @@ export class App {
   private linkDialog = new LinkDialog();
   private confirmDialog = new ConfirmDialog();
   private rebuildDialog = new RebuildDialog();
+  /** "Does this game work?", asked from a game's card or while playing. */
+  private reportDialog = new ReportDialog();
   /** Playing together (see platform/netplay.ts); null when playing alone. */
   private session: LinkSession | null = null;
   /** A connection being made for a session (hosting or joining). */
@@ -262,6 +265,7 @@ export class App {
           <div class="slots"><span class="small">Load</span>${slotButtons("load-state")}</div>
           <p class="muted small">Shift+F1–F3 saves, F1–F3 loads.</p>
         </div>
+        <button class="btn" data-action="ask-works">Does this game work?</button>
         <h4>Link cable</h4>
         <button class="btn" data-action="link">Play together…</button>
         <button class="btn hidden" data-action="leave-link">Leave the session</button>
@@ -305,9 +309,10 @@ export class App {
     this.player.querySelector(".toolbar-controller")!.append(this.controller.element);
     this.stage.append(this.touch.element);
     this.layoutEditor = new LayoutEditor(this.stage);
-    this.player.append(this.controllerSettings.element, this.keyboardSettings.element, this.dsSettings.element, this.linkDialog.element, this.confirmDialog.element);
+    this.player.append(this.controllerSettings.element, this.keyboardSettings.element, this.dsSettings.element, this.linkDialog.element, this.confirmDialog.element, this.reportDialog.element);
     this.root.append(this.library.element, this.player, this.hosted.element, this.transferDialog.element);
     this.wireTransfer();
+    this.wireReport();
 
     this.library.onPlay = (entry) => this.play(entry);
     // The dialog lives in the player (so it shows when the player is
@@ -917,6 +922,32 @@ export class App {
     ]);
   }
 
+  private wireReport() {
+    this.library.onAsk = (entry) => {
+      // As the library's questions do, it leaves the hidden player meanwhile.
+      this.root.append(this.reportDialog.element);
+      this.openReport(entry);
+    };
+  }
+
+  /** Asks whether `entry` works, over the library or the running game. */
+  private openReport(entry: RomEntry) {
+    const opener = document.activeElement as HTMLElement | null;
+    // Playing together, a pause would stop everyone's game.
+    if (!this.session) this.pauseForDialog(true);
+    // Enter and Space are game keys: the window needs them.
+    this.input.setKeyboardActive(false);
+    this.reportDialog.onClose = () => {
+      this.player.append(this.reportDialog.element);
+      this.input.setKeyboardActive(this.current !== null);
+      this.pauseForDialog(false);
+      // While playing, the button that opened it went with the menu: More or the menu disc is there.
+      const back = this.current ? Array.from(this.player.querySelectorAll<HTMLElement>('button[data-action="menu"]')).find((el) => el.getClientRects().length > 0) : opener;
+      back?.focus();
+    };
+    this.reportDialog.open(entry);
+  }
+
   /** Dialogs pause the game, unless the player had paused it already. */
   private dialogPaused = false;
   private pauseForDialog(open: boolean) {
@@ -1460,6 +1491,10 @@ export class App {
           this.pauseForDialog(true);
           this.keyboardSettings.open(this.settings.keyboardMapping);
           break;
+        case "ask-works":
+          this.setMenuOpen(false);
+          if (this.current) this.openReport(this.current);
+          break;
         case "link":
           this.setMenuOpen(false);
           this.openLinkDialog();
@@ -1519,7 +1554,7 @@ export class App {
       }
     });
     window.addEventListener("keydown", (e) => {
-      if (!this.current) return;
+      if (!this.current || this.reportDialog.isOpen) return;
       if (e.code === "Escape") {
         // The settings panel first: in the drawer it sits inside the open menu.
         if (this.isSettingsOpen()) this.setSettingsOpen(false);

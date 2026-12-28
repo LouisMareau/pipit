@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CAPS, cleanLine, parseEntry } from "../src/features/gamelist/entry.ts";
+import { CAPS, cleanLine, lineLength, parseEntry } from "../src/features/gamelist/entry.ts";
 import { groupKey, LIGHTS, lightFor, summarise } from "../src/features/gamelist/rules.ts";
 
 const entry = (more = {}) => ({
@@ -15,6 +15,7 @@ const entry = (more = {}) => ({
   console: "gbc",
   name: "TEST QUEST",
   number: "H-3C",
+  fingerprint: "0123456789ab",
   version: "0.1.0+20261226075436.49136f3",
   answer: "yes",
   line: "Fine.",
@@ -69,6 +70,14 @@ test("parseEntry refuses anything malformed, without throwing", () => {
   }
 });
 
+test("the fingerprint may be missing, but not be anything else", () => {
+  assert.equal(parseEntry(entry({ fingerprint: undefined })).fingerprint, "");
+  assert.equal(parseEntry(entry({ fingerprint: "" })).fingerprint, "");
+  for (const bad of ["0123456789a", "0123456789abc", "0123456789AB", "0123456789ag", " 0123456789ab", "0123456789ab\n", 1, null, []]) {
+    assert.equal(parseEntry(entry({ fingerprint: bad })), null, JSON.stringify(bad));
+  }
+});
+
 test("name, number and version: at the cap is kept, one over is refused", () => {
   assert.deepEqual(CAPS, { name: 16, number: 8, version: 48, line: 200 });
   for (const field of ["name", "number", "version"]) {
@@ -87,6 +96,13 @@ test("the line is cut at 200 characters, never inside an emoji", () => {
   // A cut after a space leaves none at the end.
   assert.equal(cleanLine(`${"x".repeat(199)} y`), "x".repeat(199));
   assert.equal(parseEntry(entry({ line: "x".repeat(999) })).line, "x".repeat(200));
+});
+
+test("the length of a line is counted as it is cut: cleaned, and an emoji once", () => {
+  assert.equal(lineLength(""), 0);
+  assert.equal(lineLength("  a \n b\u200b  "), 3);
+  assert.equal(lineLength("🎮".repeat(200)), CAPS.line);
+  assert.equal(lineLength("x".repeat(250)), 250);
 });
 
 test("the line loses control and text-reordering characters", () => {
@@ -175,9 +191,9 @@ test("no report, no line", () => {
   assert.deepEqual(summarise([]), { games: [], skipped: 0 });
 });
 
-test("another name, number or console is another game: a hack's answers stay its own", () => {
+test("another name, number, console or file is another game: a hack's answers stay its own", () => {
   const original = [report(1, "yes"), report(2, "yes")];
-  for (const change of [{ name: "TEST QUEST HACK" }, { name: "Test Quest" }, { number: "H-51" }, { console: "gba" }]) {
+  for (const change of [{ name: "TEST QUEST HACK" }, { name: "Test Quest" }, { number: "H-51" }, { console: "gba" }, { fingerprint: "ba9876543210" }, { fingerprint: "" }]) {
     const { games } = summarise([...original, report(3, "crashed", { entry: change }), report(1, "no", { entry: change })]);
     const lights = Object.fromEntries(games.map(({ key, light }) => [key, light]));
     assert.deepEqual(lights, { [groupKey(entry())]: "works", [groupKey(entry(change))]: "problems" });
@@ -186,12 +202,12 @@ test("another name, number or console is another game: a hack's answers stay its
   assert.notEqual(groupKey(entry({ name: 'A","B', number: "C" })), groupKey(entry({ name: "A", number: 'B","C' })));
 });
 
-test("games come sorted by name, number, then console", () => {
-  const games = [{ name: "B" }, { name: "A", number: "2" }, { name: "A", number: "1" }, { name: "A", number: "1", console: "gba" }];
+test("games come sorted by name, number, console, then fingerprint", () => {
+  const games = [{ name: "B" }, { name: "A", number: "2" }, { name: "A", number: "1" }, { name: "A", number: "1", console: "gba" }, { name: "B", fingerprint: "000000000000" }];
   const sorted = summarise(games.map((game) => report(1, "yes", { entry: game }))).games;
   assert.deepEqual(
-    sorted.map(({ name, number, console }) => `${name} ${number} ${console}`),
-    ["A 1 gba", "A 1 gbc", "A 2 gbc", "B H-3C gbc"],
+    sorted.map(({ name, number, console, fingerprint }) => `${name} ${number} ${console} ${fingerprint}`),
+    ["A 1 gba 0123456789ab", "A 1 gbc 0123456789ab", "A 2 gbc 0123456789ab", "B H-3C gbc 000000000000", "B H-3C gbc 0123456789ab"],
   );
 });
 
@@ -206,12 +222,13 @@ test("the command prints every game of the sample, all four lights among them", 
   assert.equal(status, 0, stderr);
   const rows = stdout.trimEnd().split("\n").map((row) => row.split(/ {2,}/));
   assert.deepEqual(rows, [
-    ["Console", "Name", "Number", "Yes", "No", "Crashed", "Light"],
-    ["GBA", "MADEUP RACER", "ZZTE", "1", "0", "0", LIGHTS.second.name],
-    ["GBA", "MADEUP RACER", "ZZTP", "1", "1", "0", LIGHTS.mixed.name],
-    ["DS", "PAPER BOATS", "-", "0", "1", "1", LIGHTS.problems.name],
-    ["GBC", "TEST QUEST", "H-3C", "2", "0", "0", LIGHTS.works.name],
-    ["GBC", "TEST QUEST HACK", "H-51", "0", "1", "0", LIGHTS.problems.name],
+    ["Console", "Name", "Number", "Fingerprint", "Yes", "No", "Crashed", "Light"],
+    ["GBA", "MADEUP RACER", "ZZTE", "20a1c5e80b97", "1", "0", "0", LIGHTS.second.name],
+    ["GBA", "MADEUP RACER", "ZZTP", "31b2d6f91ca8", "1", "1", "0", LIGHTS.mixed.name],
+    ["DS", "PAPER BOATS", "-", "-", "0", "1", "1", LIGHTS.problems.name],
+    ["GBC", "TEST QUEST", "H-3C", "0123456789ab", "2", "0", "0", LIGHTS.works.name],
+    ["GBC", "TEST QUEST", "H-3C", "ba9876543210", "0", "0", "1", LIGHTS.problems.name],
+    ["GBC", "TEST QUEST HACK", "H-51", "42c3e7fa2db9", "0", "1", "0", LIGHTS.problems.name],
     [""],
     ["Skipped reports (malformed): 2"],
   ]);

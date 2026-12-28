@@ -48,7 +48,28 @@ Only the first stage exists: the processor and enough around it to run free test
 
 - **No games are distributed.** Use your own games: the app only opens files you already have.
 - **Your files stay on your device unless you share them.** Sending a game to another device copies what you choose, the game and its save. Playing together shares your save with the other players. The connection is encrypted and goes from one device to the other, or through a relay when a direct connection is not possible.
+- **An answer about a game is sent only if you send it.** "Does this game work?" lets you answer for a Game Boy (Color), Game Boy Advance or DS game, shows you what would go out, and opens it as a filled-in entry on Pipit's public GitHub page. [What an entry holds](#what-an-entry-holds) says what is in it.
 - **Other programs are yours.** The Other tab (desktop app) starts programs you have installed, such as Pokémon Infinite Fusion 2, from the folder you point at. Pipit bundles none of them, downloads none of them and copies nothing out of their folders; it only reads enough to recognise the game and then starts the program you already have. The one exception to "copies nothing" is your own save files of Pokémon Infinite Fusion 2: to open the save you pick, Pipit copies them to a backup folder and moves the others aside for the length of a run, both inside Pipit's own data folder, then moves them back. It never edits, uploads or deletes a save.
+
+## What an entry holds
+
+| Field | What it is |
+|-------|------------|
+| Console | Game Boy / Color, Game Boy Advance or DS |
+| Game name | The name inside the game's header, not the file's name |
+| Game number | The number from the header, when it has one |
+| File fingerprint | A short code of 12 characters worked out from the game's file, to tell a ROM hack from the original |
+| Pipit version | The build of Pipit you played in |
+| Does it work? | Yes, No or Crashed |
+| In your own words | One line you may add, up to 200 characters |
+
+The entry also gets a title made from the name, number, console and answer.
+
+- **It is public.** GitHub shows your account name with the entry, and when it was sent. You need a free GitHub account.
+- **What the fingerprint says.** It is the start of the file's SHA-1 checksum, worked out on your device. The game cannot be rebuilt from it. The same file gives everyone the same one, so somebody with that file, or with a list of checksums, can tell which exact file you played.
+- **When it leaves your device.** Opening the question and reading the preview send nothing. Pressing **Open on GitHub** opens a page whose address holds the entry, so GitHub receives those words at that moment. The entry is published only when you submit it on GitHub.
+- **Never in an entry:** a game, a save, a BIOS or firmware file, or a file's name or folder. Your own line is sent as you wrote it (tidied to one line and cut at 200 characters), so put in it only what you want others to read.
+- **Entries that ask for games, or link to them, are removed.**
 
 ## Names and demos
 

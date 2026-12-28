@@ -150,6 +150,7 @@ export type FromWorker =
   | { type: "error"; message: string };
 
 export interface RomEntry {
+  /** The SHA-1 of the ROM file in hex. Its first characters go out as an entry's fingerprint, so it must stay that. */
   id: string;
   name: string;
   /** Absent in entries from before the Game Boy core: those are Advance games. */

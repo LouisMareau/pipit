@@ -11,6 +11,7 @@ mod bridge;
 mod game_audio;
 mod games;
 mod host;
+mod report;
 mod runs;
 mod saves;
 mod self_build;
@@ -48,6 +49,7 @@ fn main() {
             bridge::host_key,
             bridge::host_focus,
             bridge::host_volume,
+            report::open_report,
             self_build::desktop_build_available,
             self_build::desktop_build_start,
             self_build::desktop_build_cancel,

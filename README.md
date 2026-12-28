@@ -10,6 +10,7 @@ A clean, free Game Boy Advance and Game Boy Color emulator for the browser, your
 - **Send to another device:** pair with a code and send a game with its save directly.
 - **Nintendo DS:** in progress, and already plays games in the browser.
 - **PlayStation:** just started. It runs [processor test programs](tests/README.md#playstation) from the command line, not games.
+- **Does this game work?** answer for a game and, if you choose, [send your answer](docs/legal.md#what-an-entry-holds) to Pipit's public GitHub page.
 - **Other games:** the desktop app can also start programs you installed yourself.
 
 No games or BIOS files are included.

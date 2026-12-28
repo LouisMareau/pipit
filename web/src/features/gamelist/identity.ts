@@ -57,6 +57,18 @@ function gameBoyIdentity(rom: Uint8Array): GameHeader {
   };
 }
 
+/** How much of the hash an entry holds: 48 bits, so files that share a header never meet by chance. */
+export const FINGERPRINT_LENGTH = 12;
+
+/**
+ * A short code for a game's file, which tells a ROM hack from the original
+ * whose name and number it kept. `sha1` is the SHA-1 of the whole file in hex,
+ * as a library entry's `id` is. The same file gives the same code everywhere.
+ */
+export function fileFingerprint(sha1: string): string {
+  return sha1.slice(0, FINGERPRINT_LENGTH).toLowerCase();
+}
+
 /** The header another device sent, cleaned as our own are; undefined when it sent none, or something else. */
 export function receivedHeader(value: unknown): GameHeader | undefined {
   if (typeof value !== "object" || value === null) return undefined;

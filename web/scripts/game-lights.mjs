@@ -20,12 +20,13 @@ try {
 if (!Array.isArray(reports)) fail(`${path} is not a list of reports.`);
 
 const { games, skipped } = summarise(reports);
-const table = [["Console", "Name", "Number", "Yes", "No", "Crashed", "Light"]];
-for (const { console: system, name, number, counts, light } of games) {
+const table = [["Console", "Name", "Number", "Fingerprint", "Yes", "No", "Crashed", "Light"]];
+for (const { console: system, name, number, fingerprint, counts, light } of games) {
   table.push([
     SYSTEM_NAMES[system],
     name || "Untitled",
     number || "-",
+    fingerprint || "-",
     String(counts.yes),
     String(counts.no),
     String(counts.crashed),

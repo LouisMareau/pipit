@@ -50,6 +50,9 @@ export type BridgeCode =
   | "bad_rect"
   | "unknown_key"
   | "bad_volume"
+  // Opening an entry on GitHub.
+  | "bad_address"
+  | "open_failed"
   // Rebuilding Pipit from its source folder.
   | "busy"
   | "not_built"
@@ -233,6 +236,12 @@ export const onStarted = (handler: (run: Run) => void) => on("desktop://started"
 /** Calls `handler` once per run when its program exits; the value is the function that stops listening. */
 export const onExited = (handler: (exit: RunExit) => void) => on("desktop://exited", handler);
 
+/**
+ * Opens a filled-in entry on GitHub in the player's own browser. The shell
+ * refuses any address but Pipit's form with its own fields (`bad_address`).
+ */
+export const openReport = (url: string) => call<boolean>("open_report", { url });
+
 // Rebuilding Pipit (a desktop build made from a source checkout): the shell
 // runs its one fixed build command in its own source folder, renaming the
 // running exe aside, and on success restarts into the new build. The page
@@ -265,6 +274,6 @@ export const startupIntent = () => call<string | null>("startup_intent");
 
 /** `window.pipitDesktop` in dev builds: the bridge from the dev console, e.g. `await pipitDesktop.pickFolder()`. */
 export function exposeForDevConsole() {
-  const bridge = { isDesktop, pickFolder, checkExecutable, pickInfiniteFusion, listRegistry, forget, listSaveSlots, pickSaveSlot, launch, stop, listRuns, onStarted, onExited, hostPlace, hostKey, onHosted, desktopBuildAvailable, desktopBuildStart, desktopBuildCancel, desktopBuildRestart, onDesktopBuild, startupIntent };
+  const bridge = { isDesktop, pickFolder, checkExecutable, pickInfiniteFusion, listRegistry, forget, listSaveSlots, pickSaveSlot, launch, stop, listRuns, onStarted, onExited, hostPlace, hostKey, onHosted, openReport, desktopBuildAvailable, desktopBuildStart, desktopBuildCancel, desktopBuildRestart, onDesktopBuild, startupIntent };
   (window as unknown as { pipitDesktop: typeof bridge }).pipitDesktop = bridge;
 }

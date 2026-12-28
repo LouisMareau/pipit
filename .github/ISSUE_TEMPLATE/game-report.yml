@@ -1,0 +1,57 @@
+# The ids, headings and order are those of web/src/features/gamelist/form.ts, and
+# Pipit fills the fields in by id: change both together. `npm test` compares them.
+name: Does this game work?
+description: Tell other players whether a game works in Pipit. Pipit fills this in for you.
+title: "Game report: "
+labels: ["game report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The easiest way here is from Pipit: press **Does this game work?** on a game, and this form opens filled in.
+
+        - Sending needs a free GitHub account. **This entry and your GitHub name are public.**
+        - **Entries that ask for games, or link to them, are removed.**
+        - Please leave the filled-in fields as they are: they say which game and which Pipit this is about.
+  - type: input
+    id: console
+    attributes:
+      label: Console
+      description: "Game Boy / Color, Game Boy Advance or DS"
+    validations:
+      required: true
+  - type: input
+    id: game-name
+    attributes:
+      label: Game name
+      description: The name inside the game, as Pipit's library shows it. Not the file's name.
+  - type: input
+    id: game-number
+    attributes:
+      label: Game number
+      description: As Pipit's library shows it, after the name. Some games have none.
+  - type: input
+    id: file-fingerprint
+    attributes:
+      label: File fingerprint
+      description: "A short code Pipit works out from the game's file, to tell a ROM hack from the original. Leave it empty if Pipit did not fill it in."
+  - type: input
+    id: pipit-version
+    attributes:
+      label: Pipit version
+      description: At the bottom of Pipit's library.
+    validations:
+      required: true
+  - type: input
+    id: answer
+    attributes:
+      label: Does it work?
+      description: "Yes, No or Crashed"
+    validations:
+      required: true
+  - type: textarea
+    id: line
+    attributes:
+      label: In your own words
+      description: Optional, one line of up to 200 characters. No links.
+      render: text

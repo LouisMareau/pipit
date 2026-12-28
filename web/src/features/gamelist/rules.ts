@@ -29,7 +29,7 @@ export const LIGHTS: Record<Light, { name: string; colour: string }> = {
 export type Counts = Record<Answer, number>;
 
 /** The fields that say which game an entry is about. */
-export type GameId = Pick<Entry, "console" | "name" | "number">;
+export type GameId = Pick<Entry, "console" | "name" | "number" | "fingerprint">;
 
 export interface GameSummary extends GameId {
   key: string;
@@ -38,19 +38,19 @@ export interface GameSummary extends GameId {
 }
 
 export interface Summary {
-  /** By name, then number, then console. */
+  /** By name, then number, console and fingerprint. */
   games: GameSummary[];
   /** Reports that could not be read, and count for nothing. */
   skipped: number;
 }
 
 /**
- * Entries with the same key are about the same game. A ROM hack that keeps the
- * original's name and number shares its key: how to tell those apart is
- * undecided, and belongs here once it is.
+ * Entries with the same key are about the same game. The fingerprint gives a
+ * ROM hack its own key when it keeps the original's name and number, and every
+ * other build of a game too. Entries without one share a key of their own.
  */
-export function groupKey({ console, name, number }: GameId): string {
-  return JSON.stringify([console, name, number]);
+export function groupKey({ console, name, number, fingerprint }: GameId): string {
+  return JSON.stringify([console, name, number, fingerprint]);
 }
 
 /** The light for these counts; null when nobody has answered. */
@@ -90,10 +90,13 @@ export function summarise(reports: readonly unknown[]): Summary {
     const light = lightFor(counts);
     const [first] = latest.values();
     if (!light || !first) continue;
-    const { console, name, number } = first.entry;
-    games.push({ key, console, name, number, counts, light });
+    const { console, name, number, fingerprint } = first.entry;
+    games.push({ key, console, name, number, fingerprint, counts, light });
   }
-  games.sort((a, b) => compare(a.name, b.name) || compare(a.number, b.number) || compare(a.console, b.console));
+  games.sort(
+    (a, b) =>
+      compare(a.name, b.name) || compare(a.number, b.number) || compare(a.console, b.console) || compare(a.fingerprint, b.fingerprint),
+  );
   return { games, skipped };
 }
 

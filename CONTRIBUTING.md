@@ -73,6 +73,12 @@ node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:
 node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:4173/?link=local&lag=0:120" build/smoke-lag.png
 ```
 
+After changing "Does this game work?" or how entries are sent, also run its browser check on the built app. CI does not run it. It blocks every outside address, so no entry is ever sent.
+
+```bash
+node scripts/game-question-web.mjs
+```
+
 ## Commits
 
 Short imperative subject line (`Add Flash 1M write cycle`), body explaining the why

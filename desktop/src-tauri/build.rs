@@ -17,6 +17,7 @@ const COMMANDS: &[&str] = &[
     "host_key",
     "host_focus",
     "host_volume",
+    "open_report",
     "desktop_build_available",
     "desktop_build_start",
     "desktop_build_cancel",

@@ -1,8 +1,8 @@
 # Game names, versions and lights
 
-This is the groundwork for "Works in Pipit": telling players whether a game works, from other players' answers. Pipit can now say which game is which and which build of itself is running, and it has the rules that turn answers into a light. Nothing is collected or sent yet, and the app shows no lights.
+This is the groundwork for "Works in Pipit": telling players whether a game works, from other players' answers. Pipit can say which game is which and which build of itself is running, it lets a player send an answer to GitHub, and it has the rules that turn answers into a light. Nothing reads the sent answers back yet, and the app shows no lights.
 
-The reasons behind these choices are in [research/game-entries.md](research/game-entries.md). This page says what the code does.
+The reasons behind these choices are in [research/game-entries.md](research/game-entries.md) and [research/game-report-sending.md](research/game-report-sending.md). This page says what the code does.
 
 ## Name and number
 
@@ -19,7 +19,7 @@ A game's name and number are read from its header, never from the file name. The
 - **Names** stop at the first zero byte. Only printable ASCII is kept, repeated spaces become one, and the ends are trimmed. Lower case stays.
 - **Game codes** count only when all four characters are capital letters or digits. Otherwise the number is empty, as for most homebrew.
 - **Manufacturer code.** The header does not say whether it has one. Pipit takes it to be there when the game is a Color game, the licensee byte at `0x14B` is `0x33`, the four bytes at `0x13F` are capital letters or digits, and the 11 bytes before them hold a name. This is a guess that works out the same for every copy of a game.
-- **`H-XX`** is the header checksum, computed from bytes `0x134`–`0x14C`. It separates many games that share a name, but games with different names can have the same one. It is not a fingerprint of the file.
+- **`H-XX`** is the header checksum, computed from bytes `0x134`–`0x14C`. It separates many games that share a name, but games with different names can have the same one. It is not the fingerprint of the file, which is below.
 
 ### Games already in a library
 
@@ -31,7 +31,7 @@ The older `title` and `gameCode` fields are still written the way they always we
 
 The receiving device decides whether it already has the game:
 
-- When both sides know the header, the console and name must match, and so must the number. Two `H-` numbers may differ when the name is not empty, so a new homebrew build still matches. A game with neither name nor number never matches.
+- When both sides know the header, the console and name must match, and so must the number. Two `H-` numbers may differ when the name is not empty, so a new homebrew build still matches. The file's fingerprint (below) plays no part. A game with neither name nor number never matches.
 - When either side is an older Pipit, it matches on `gameCode` and `title`, as before.
 
 ## Pipit's version
@@ -59,11 +59,14 @@ The version is shown at the bottom of the library, for example `0.1.0+2026122607
 | `console` | `gbc`, `gba` or `nds` | |
 | `name` | the name from the header | 16 |
 | `number` | the number from the header | 8 |
+| `fingerprint` | a short code for the game's file; may be empty or missing | exactly 12 |
 | `version` | the Pipit version the game was played in | 48 |
 | `answer` | `yes`, `no` or `crashed` | |
 | `line` | the player's own words; may be empty or missing | 200 |
 
-`parseEntry` (`web/src/features/gamelist/entry.ts`) returns the cleaned entry, or nothing if it is malformed: a missing or wrong-typed field, an unknown `schema`, `console` or `answer`, both `name` and `number` empty, or a `name`, `number` or `version` that is too long or not printable ASCII. `version` must not be empty. Unknown extra fields are ignored.
+`parseEntry` (`web/src/features/gamelist/entry.ts`) returns the cleaned entry, or nothing if it is malformed: a missing or wrong-typed field, an unknown `schema`, `console` or `answer`, both `name` and `number` empty, or a `name`, `number` or `version` that is too long or not printable ASCII. `version` must not be empty, and a `fingerprint` that is there must be 12 lower-case hex digits. Unknown extra fields are ignored.
+
+The **fingerprint** is the first 12 hex digits of the SHA-1 of the whole ROM file (`fileFingerprint` in `web/src/features/gamelist/identity.ts`). Pipit has it already: it is the start of the game's `id` in the library, computed on the device when the game was added. The same file always gives the same one, whatever its name, and changing a single byte gives another.
 
 The player's `line` is never refused for its content. It becomes one line, control characters and characters that reorder or hide text are removed, and it is cut at 200 (an emoji is not split in half).
 
@@ -71,11 +74,49 @@ Everything in an entry is plain text. Show it as text, never as HTML or Markdown
 
 A **report** is an entry plus who sent it and when: `account` (the numeric GitHub account id), `at` (when it was sent) and `seq` (the issue number). These three must come from GitHub, never from text the player types.
 
+## Asking and sending
+
+**Does this game work?** is on every Game Boy (Color), Game Boy Advance and DS card in the library and in the player's ⋯ menu. The player picks an answer, may add a line, reads what would be sent, then presses **Open on GitHub**. The window is `web/src/ui/report-dialog.ts`. It keeps nothing. The game is named from its header only; a game with no name and no number cannot be asked about. What goes out, and when, is in [the legal notes](legal.md#what-an-entry-holds).
+
+### The sender
+
+`web/src/features/sender.ts` is the replaceable part. A `Sender` has a `notice` (what the player must know), an `action` (the button's words), `preview(entry)` (exactly what will go out, with no request) and `send(entry)`. `send` answers `opened`, `sent`, `blocked` or `failed`. The GitHub sender never answers `sent`, because Pipit cannot see what happens on GitHub.
+
+A database later means writing another `Sender` and exporting it as `sender`. The window needs no change. `send` must be called straight from the click, with nothing awaited before, or browsers block the page.
+
+The GitHub sender opens `https://github.com/LouisMareau/pipit/issues/new` with the fields filled in (`web/src/features/gamelist/github.ts`). In the desktop app the shell opens it in the player's browser and accepts no other address (see [the desktop README](../desktop/README.md)). If the page does not open, the window offers the link.
+
+### The form's fields
+
+The form is `.github/ISSUE_TEMPLATE/game-report.yml`. The ids, headings and wordings are in one table, `web/src/features/gamelist/form.ts`, in this order:
+
+| Entry field | Form id | Heading | Values |
+|-------------|---------|---------|--------|
+| `console` | `console` | Console | `Game Boy / Color`, `Game Boy Advance`, `DS` |
+| `name` | `game-name` | Game name | may be empty |
+| `number` | `game-number` | Game number | may be empty |
+| `fingerprint` | `file-fingerprint` | File fingerprint | empty only when the form was filled in by hand |
+| `version` | `pipit-version` | Pipit version | |
+| `answer` | `answer` | Does it work? | `Yes`, `No`, `Crashed` |
+| `line` | `line` | In your own words | may be empty |
+
+- **Title:** `Game report: <name> (<number>, <CONSOLE>): <answer>`, for people reading the page. Nothing should read it back.
+- **Label:** the form asks for `game report`. It has to be created once in the repository, or entries arrive without it.
+- **Schema:** there is no field for `schema`. This form means schema 1.
+
+### For the list job (not built)
+
+A sent form is an issue whose text holds `### <heading>` sections; the ids are not in it. Read them in the table's order. Everything after the last heading is the player's line, so a line that imitates a heading cannot replace another field. `account`, `at` and `seq` come from GitHub's issue, never from the text. The full rules are in [the design](research/game-report-sending.md#4-reading-an-entry-back-for-f-363). The exact shape of a sent issue has not been seen yet.
+
+**Changing a heading or a wording stops older entries from being read.** Treat them as fixed once the first entry is sent. `npm test` checks that the form and the table agree.
+
 ## Rules for the lights
 
 `summarise` (`web/src/features/gamelist/rules.ts`) takes a list of reports:
 
-- A game is one combination of console, name and number. The version does not split it.
+- A game is one combination of console, name, number and fingerprint. The version does not split it.
+- So a ROM hack never counts for the original, even when it keeps the original's name and number. Neither does any other version of the file: another revision, a trimmed copy or a new homebrew build gets its own line.
+- Answers without a fingerprint, from a form filled in by hand, get a line of their own.
 - Each account counts once per game, with its latest answer. Two reports sent in the same second are ordered by `seq`.
 - A malformed report counts for nothing and is added to a "skipped" total. It does not cancel the same account's earlier, readable one.
 
@@ -97,9 +138,9 @@ From `web/`, with Node 22.18 or later:
 npm run lights -- tests/fixtures/reports.json
 ```
 
-It prints each game's console, name, number, yes, no and crashed counts and light, then how many reports it skipped. The sample file holds made-up reports that show all four lights and two skipped reports. To try your own, give it any JSON file holding a list of reports. `npm test` runs the tests for names, versions, entries and rules, and CI runs it too.
+It prints each game's console, name, number, fingerprint, yes, no and crashed counts and light, then how many reports it skipped. The sample file holds made-up reports that show all four lights and two skipped reports. To try your own, give it any JSON file holding a list of reports. `npm test` runs the tests for names, versions, entries and rules, and CI runs it too.
 
 ## Not solved yet
 
-- **ROM hacks.** A hack with its own name or number gets its own line. A hack that keeps the original's name and number **shares the original's line**. How to tell the two apart is not decided; a short fingerprint of the file has been suggested. No field for it exists. Settle this before answers are first collected, since answers sent without it cannot be separated later.
-- **Homebrew with the same header.** Many DS homebrew games are all named `HOMEBREW` and have no number. They count as one game, would share one light, and match each other when sent between devices.
+- **One game, several lines.** Every different file of a game collects its answers apart (see the rules above), so a green light takes two players with the very same file. Whether a page should show such lines together is for the list to settle; their answers must not be added up, or hacks count for the original again.
+- **Homebrew with the same header.** Many DS homebrew games are all named `HOMEBREW` and have no number. Their fingerprints keep their answers apart, but a list shows them all under one name, and they still match each other when sent between devices.

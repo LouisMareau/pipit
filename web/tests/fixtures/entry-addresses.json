@@ -1,0 +1,40 @@
+[
+  {
+    "entry": {
+      "schema": 1,
+      "console": "gbc",
+      "name": "TEST QUEST",
+      "number": "H-3C",
+      "fingerprint": "0123456789ab",
+      "version": "0.1.0+20261226075436.49136f3",
+      "answer": "yes",
+      "line": ""
+    },
+    "address": "https://github.com/LouisMareau/pipit/issues/new?template=game-report.yml&title=Game+report%3A+TEST+QUEST+%28H-3C%2C+GBC%29%3A+Yes&console=Game+Boy+%2F+Color&game-name=TEST+QUEST&game-number=H-3C&file-fingerprint=0123456789ab&pipit-version=0.1.0%2B20261226075436.49136f3&answer=Yes"
+  },
+  {
+    "entry": {
+      "schema": 1,
+      "console": "nds",
+      "name": "",
+      "number": "TEST",
+      "version": "0.1.0+20261226075436.49136f3",
+      "answer": "no",
+      "line": "a+b & c = 100% #1 ? \"é\" 🎮 ' < > ` | ^ \\ ~ ;"
+    },
+    "address": "https://github.com/LouisMareau/pipit/issues/new?template=game-report.yml&title=Game+report%3A+Untitled+%28TEST%2C+NDS%29%3A+No&console=DS&game-number=TEST&pipit-version=0.1.0%2B20261226075436.49136f3&answer=No&line=a%2Bb+%26+c+%3D+100%25+%231+%3F+%22%C3%A9%22+%F0%9F%8E%AE+%27+%3C+%3E+%60+%7C+%5E+%5C+%7E+%3B"
+  },
+  {
+    "entry": {
+      "schema": 1,
+      "console": "gba",
+      "name": "&&&&&&&&&&&&&&&&",
+      "number": "&&&&&&&&",
+      "fingerprint": "ffffffffffff",
+      "version": "&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&",
+      "answer": "crashed",
+      "line": "🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮🎮"
+    },
+    "address": "https://github.com/LouisMareau/pipit/issues/new?template=game-report.yml&title=Game+report%3A+%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26+%28%26%26%26%26%26%26%26%26%2C+GBA%29%3A+Crashed&console=Game+Boy+Advance&game-name=%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26&game-number=%26%26%26%26%26%26%26%26&file-fingerprint=ffffffffffff&pipit-version=%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26%26&answer=Crashed&line=%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE%F0%9F%8E%AE"
+  }
+]

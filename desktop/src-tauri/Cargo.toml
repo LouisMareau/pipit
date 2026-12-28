@@ -18,14 +18,17 @@ getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Hosting a launched game inside the main window (src/host.rs).
+# Hosting a launched game inside the main window (src/host.rs), and opening an
+# entry in the browser (src/report.rs: Com and Shell).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_System_Com",
   "Win32_System_Threading",
   "Win32_UI_Accessibility",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
 # The hosted game's audio sessions (src/game_audio.rs): COM interfaces.

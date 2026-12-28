@@ -4,6 +4,7 @@
 // docs/research/game-entries.md.
 
 import type { System } from "../../types";
+import { FINGERPRINT_LENGTH } from "./identity";
 
 const CONSOLES: readonly System[] = ["gbc", "gba", "nds"];
 
@@ -17,6 +18,8 @@ export interface Entry {
   /** From the game's header (identity.ts), like the number; one of the two may be empty. */
   name: string;
   number: string;
+  /** From the game's file (`fileFingerprint` in identity.ts); empty when a hand-filled entry has none. */
+  fingerprint: string;
   /** The Pipit version the game was played in. */
   version: string;
   answer: Answer;
@@ -27,6 +30,8 @@ export interface Entry {
 /** The longest each text may be, in characters (code points, so an emoji counts once). */
 export const CAPS = { name: 16, number: 8, version: 48, line: 200 } as const;
 
+const FINGERPRINT = new RegExp(`^(?:[0-9a-f]{${FINGERPRINT_LENGTH}})?$`);
+
 /**
  * The entry in `value`, cleaned; null when it is not one. Fields it does not
  * know are ignored, so a later Pipit can add some.
@@ -34,20 +39,30 @@ export const CAPS = { name: 16, number: 8, version: 48, line: 200 } as const;
 export function parseEntry(value: unknown): Entry | null {
   if (typeof value !== "object" || value === null) return null;
   const fields = value as Record<string, unknown>;
-  const { schema, console, answer, line = "" } = fields;
+  const { schema, console, answer, line = "", fingerprint = "" } = fields;
   if (schema !== 1 || !isOneOf(CONSOLES, console) || !isOneOf(ANSWERS, answer) || typeof line !== "string") return null;
   const name = machineText(fields.name, CAPS.name);
   const number = machineText(fields.number, CAPS.number);
   const version = machineText(fields.version, CAPS.version);
   if (name === null || number === null || !version) return null;
-  // Without a name and a number, nothing says which game this is.
+  if (typeof fingerprint !== "string" || !FINGERPRINT.test(fingerprint)) return null;
+  // Without a name and a number, nothing tells a reader which game this is.
   if (!name && !number) return null;
-  return { schema, console, name, number, version, answer, line: cleanLine(line) };
+  return { schema, console, name, number, fingerprint, version, answer, line: cleanLine(line) };
 }
 
 /** The player's line as it is kept: one line, no invisible controls, cut at the cap. */
 export function cleanLine(text: string): string {
-  const cleaned = text
+  return [...cleanText(text)].slice(0, CAPS.line).join("").trimEnd();
+}
+
+/** How long the line is once cleaned but not yet cut, counted as the cap is. */
+export function lineLength(text: string): number {
+  return [...cleanText(text)].length;
+}
+
+function cleanText(text: string): string {
+  return text
     // Control characters, line breaks and halves of a broken emoji.
     .replace(/[\p{Cc}\p{Cs}\u2028\u2029]/gu, " ")
     // Characters that reorder or hide text. U+200D stays: it joins emoji.
@@ -55,7 +70,6 @@ export function cleanLine(text: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .normalize("NFC");
-  return [...cleaned].slice(0, CAPS.line).join("").trimEnd();
 }
 
 /** Text Pipit filled in itself: printable ASCII within its cap, trimmed. Null for anything else, as nobody typed it. */

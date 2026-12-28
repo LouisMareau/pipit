@@ -1,6 +1,6 @@
 # Game identity, entry format and rules for the lights
 
-Date: 2026-12-26.
+Date: 2026-12-26. Since then, entries have a fingerprint of the game's file, which is part of the grouping key: see [game-report-sending.md](game-report-sending.md), contract 8. What this page says about having none is out of date.
 
 ## Question
 
