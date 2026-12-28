@@ -25,6 +25,7 @@ use crate::slot2::Slot2;
 use crate::sound::{self, Sound};
 use crate::spi::Spi;
 use crate::timers::Timers;
+use crate::unanswered::{kind, Unanswered};
 use crate::video::{self, Video, SCREEN_HEIGHT};
 use crate::wifi::Wifi;
 use serde::{Deserialize, Serialize};
@@ -110,6 +111,11 @@ pub struct Bus {
     pub wifi: Wifi,
     /// The GBA slot: a cartridge, the Rumble Pak or nothing.
     pub slot2: Slot2,
+    /// Requests of the game that Pipit could not answer, from both processors (the
+    /// unit is `ARM9` or `ARM7`). Not machine state: a restored state keeps the
+    /// list of the running game.
+    #[serde(skip)]
+    pub(crate) unanswered: Unanswered,
 }
 
 impl Bus {
@@ -156,6 +162,7 @@ impl Bus {
             sound: Sound::new(),
             wifi: Wifi::new(),
             slot2: Slot2::Empty,
+            unanswered: Unanswered::default(),
         };
         if let Some(image) = bios9 {
             let n = image.len().min(BIOS9_SIZE);
@@ -324,6 +331,42 @@ impl Bus {
         }
         if s.other_sync {
             self.raise(cpu ^ 1, Interrupt::IpcSync);
+        }
+    }
+
+    pub(crate) fn note_undefined(&mut self, cpu: usize, thumb: bool) {
+        let kind = if thumb { kind::UNDEFINED_THUMB } else { kind::UNDEFINED_ARM };
+        self.unanswered.note(kind, cpu as u8, 0);
+    }
+
+    /// Notes the request a device on the bus has just had no answer to, if any.
+    fn note_request(&mut self, cpu: usize, request: Option<(u8, u8)>) {
+        if let Some((kind, number)) = request {
+            self.unanswered.note(kind, cpu as u8, number.into());
+        }
+    }
+
+    /// ROMCTRL written, which may start a card command.
+    fn write_romctrl(&mut self, cpu: usize, value: u32, mask: u32) {
+        self.cart.write_romctrl(value, mask, &mut self.scheduler);
+        let request = self.cart.take_unknown_command().map(|c| (kind::CARD_COMMAND, c));
+        self.note_request(cpu, request);
+        self.card_check();
+    }
+
+    /// A word for the 3D engine's FIFO (below 440h) or one of its command ports.
+    fn write_3d_command(&mut self, reg: u32, value: u32) {
+        self.gpu3d.write_io32(reg, value);
+        let Some(command) = self.gpu3d.take_unknown_command() else { return };
+        // The FIFO cannot tell how many parameters an unknown command has, so what
+        // looks like further ones may be those: pieces of the game, not kept.
+        let trusted = reg >= 0x440
+            || self
+                .unanswered
+                .entries()
+                .all(|e| e.kind != kind::COMMAND_3D || e.number == u32::from(command));
+        if trusted {
+            self.note_request(ARM9, Some((kind::COMMAND_3D, command)));
         }
     }
 

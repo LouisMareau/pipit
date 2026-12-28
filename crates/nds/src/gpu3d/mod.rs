@@ -143,6 +143,9 @@ pub struct Gpu3d {
     pub overflow: bool,
     /// Set when the swap handed a scene over; the bus renders and clears it.
     pub render_pending: bool,
+    /// A command that does not exist, given since the last look.
+    #[serde(skip)]
+    unknown: Option<u8>,
 }
 
 /// How many parameters a command takes; `None` for commands that do not exist.
@@ -226,6 +229,7 @@ impl Gpu3d {
             scene_flags: 0,
             overflow: false,
             render_pending: false,
+            unknown: None,
         }
     }
 
@@ -243,6 +247,9 @@ impl Gpu3d {
                 let cmd = (word >> (i * 8)) as u8;
                 if let Some(n) = param_count(cmd) {
                     self.pending.push_back((cmd, n));
+                } else if cmd != 0 {
+                    // 0 pads a pack. The rest of a pack is no surer than what follows it.
+                    self.unknown.get_or_insert(cmd);
                 }
             }
         }
@@ -253,7 +260,13 @@ impl Gpu3d {
     /// write, so a multi-parameter command spans several writes.
     pub fn write_port(&mut self, reg: u32, word: u32) {
         let cmd = ((reg - 0x400) / 4) as u8;
-        let Some(n) = param_count(cmd) else { return };
+        let Some(n) = param_count(cmd) else {
+            // Clearing a range of registers writes 0 here.
+            if word != 0 {
+                self.unknown = Some(cmd);
+            }
+            return;
+        };
         let continuing = self.pending.back().is_some_and(|&(c, k)| c == cmd && k > 0)
             && self.params.len() < self.params_wanted();
         if !continuing {
@@ -263,6 +276,10 @@ impl Gpu3d {
             self.params.push(word);
         }
         self.run_ready();
+    }
+
+    pub(crate) fn take_unknown_command(&mut self) -> Option<u8> {
+        self.unknown.take()
     }
 
     /// Runs the commands at the front of the queue whose parameters are in,

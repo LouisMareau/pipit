@@ -25,6 +25,10 @@ fn run(relative: &str, frames: u32) -> Option<Gba> {
     for _ in 0..frames {
         gba.run_frame();
     }
+    // None of these programs asks for anything Pipit lacks, so one that lists a
+    // request has found either a fault or a harmless request to leave out.
+    let listed: Vec<_> = gba.unanswered().entries().collect();
+    assert!(listed.is_empty(), "{relative}: {listed:?}");
     Some(gba)
 }
 

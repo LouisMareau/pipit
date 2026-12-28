@@ -25,9 +25,10 @@ const FIELDS: &[&str] = &[
     "file-fingerprint",
     "pipit-version",
     "answer",
+    "report",
     "line",
 ];
-/// In bytes. The longest entry makes under 3,000.
+/// In bytes. The page cuts a problem report to stay within it (`MAX_ADDRESS`).
 const MAX_LEN: usize = 4000;
 
 /// The address, parsed, when it is one the page may open.

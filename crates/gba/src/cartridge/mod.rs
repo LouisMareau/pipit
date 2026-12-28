@@ -40,6 +40,9 @@ pub struct Cartridge {
     /// machine state (linked players must hash identical states).
     #[serde(skip)]
     dirty: bool,
+    /// The ROM holds the clock library, so its GPIO port leads to a clock.
+    #[serde(skip)]
+    has_clock: bool,
     /// GPIO port (RTC). Always present: a game that never enables it just sees ROM.
     gpio: Gpio,
     /// Scheduler time of the latest access, for the clock.
@@ -61,12 +64,14 @@ impl Cartridge {
             SaveType::Flash128K => Backup::Flash(Flash::new(true)),
             SaveType::Eeprom => Backup::Eeprom(Eeprom::new()),
         };
-        Self { rom, backup, save_type, dirty: false, gpio: Gpio::new(), now: 0 }
+        let has_clock = rom.as_chunks::<4>().0.windows(2).any(|w| w == [*b"SIIR", *b"TC_V"]);
+        Self { rom, backup, save_type, dirty: false, has_clock, gpio: Gpio::new(), now: 0 }
     }
 
     /// Moves the ROM out of `other` (restoring a save state keeps the loaded ROM).
     pub fn take_rom_from(&mut self, other: &mut Cartridge) {
         self.rom = std::mem::take(&mut other.rom);
+        self.has_clock = other.has_clock;
     }
 
     pub fn save_type(&self) -> SaveType {
@@ -172,6 +177,13 @@ impl Cartridge {
         self.write_rom16(addr + 2, (value >> 16) as u16);
     }
 
+    /// Whether this write switches on the GPIO port of a cartridge without a clock:
+    /// something else is behind it (a sensor, rumble), and Pipit has only the clock.
+    #[inline]
+    pub(crate) fn is_unknown_gpio_enable(&self, addr: u32, value: u32) -> bool {
+        addr == 0x0800_00C8 && value != 0 && !self.has_clock
+    }
+
     /// Tells an EEPROM how long the DMA driving it is, so it can tell the 512-byte
     /// protocol (6-bit addresses) from the 8 KB one (14-bit) on first contact.
     pub fn eeprom_dma_hint(&mut self, count: u32) {
@@ -200,6 +212,14 @@ impl Cartridge {
             }
             Backup::Flash(flash) => self.dirty |= flash.write(addr & 0xFFFF, value),
             _ => {}
+        }
+    }
+
+    /// The command of the last `write_backup`, if the Flash chip does not know it.
+    pub(crate) fn take_unknown_command(&mut self) -> Option<u8> {
+        match &mut self.backup {
+            Backup::Flash(flash) => flash.take_unknown_command(),
+            _ => None,
         }
     }
 
@@ -267,6 +287,22 @@ mod tests {
         let mut rom = vec![0u8; 0x200];
         rom[0x100..0x109].copy_from_slice(b"FLASH1M_V");
         assert_eq!(detect_save_type(&rom), SaveType::Flash128K);
+    }
+
+    #[test]
+    fn only_a_port_without_a_clock_is_unknown() {
+        let mut rom = vec![0u8; 0x200];
+        let cart = Cartridge::new(rom.clone());
+        assert!(cart.is_unknown_gpio_enable(0x0800_00C8, 1));
+        assert!(!cart.is_unknown_gpio_enable(0x0800_00C8, 0));
+        assert!(!cart.is_unknown_gpio_enable(0x0800_00C4, 1));
+        rom[0x104..0x10F].copy_from_slice(b"SIIRTC_V001");
+        let mut cart = Cartridge::new(rom);
+        assert!(!cart.is_unknown_gpio_enable(0x0800_00C8, 1));
+        // As when a state is loaded: the clock goes with the ROM.
+        let mut restored = Cartridge::new(vec![0u8; 0x200]);
+        restored.take_rom_from(&mut cart);
+        assert!(!restored.is_unknown_gpio_enable(0x0800_00C8, 1));
     }
 
     #[test]

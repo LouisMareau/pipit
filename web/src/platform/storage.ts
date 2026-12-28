@@ -1,6 +1,7 @@
 // IndexedDB storage. Everything stays on the device: ROMs, saves and settings.
 
 import { HEADER_REV, headerIdentity } from "../features/gamelist/identity";
+import type { Run } from "../features/gamelist/run";
 import type { ProgramEntry, RomEntry, SaveFile, SaveInfo, Settings, System } from "../types";
 import { DEFAULT_SETTINGS, programKind } from "../types";
 
@@ -188,6 +189,24 @@ export async function deleteRom(id: string) {
   // The pre-version-4 row the upgrade left behind as a backup.
   await tx("saves", "readwrite", (s) => s.delete(id));
   await tx("states", "readwrite", (s) => s.delete(IDBKeyRange.bound(`${id}:`, `${id}:￿`)));
+  await tx("settings", "readwrite", (s) => s.delete(lastRunKey(id)));
+  await tx("settings", "readwrite", (s) => s.delete(stoppedRunKey(id)));
+}
+
+// What is remembered of a game's runs, for a problem report: its last one, and the
+// last that ended in a crash or a freeze.
+
+const lastRunKey = (id: string) => `run:${id}`;
+const stoppedRunKey = (id: string) => `stopped-run:${id}`;
+
+export async function putRun(id: string, run: Run) {
+  await tx("settings", "readwrite", (s) => s.put({ key: lastRunKey(id), run }));
+  if (run.stop) await tx("settings", "readwrite", (s) => s.put({ key: stoppedRunKey(id), run }));
+}
+
+export async function getRuns(id: string): Promise<{ last: Run | null; stopped: Run | null }> {
+  const read = async (key: string) => (await tx<{ run: Run } | undefined>("settings", "readonly", (s) => s.get(key)))?.run ?? null;
+  return { last: await read(lastRunKey(id)), stopped: await read(stoppedRunKey(id)) };
 }
 
 // A game's battery saves. Each game has none, one or several save files (see

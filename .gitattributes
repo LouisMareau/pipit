@@ -4,3 +4,4 @@
 *.gba binary
 *.sav binary
 *.wasm binary
+*.rle binary

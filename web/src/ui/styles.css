@@ -735,6 +735,11 @@ html.hosting #app,
   --toast-hold: 1000ms;
 }
 
+/* A game that stopped: a longer text, and nothing on screen to explain it. */
+.toast.long {
+  --toast-hold: 10000ms;
+}
+
 body[data-chrome="drawer"] .toast {
   top: calc(12px + env(safe-area-inset-top));
 }
@@ -2336,6 +2341,7 @@ button.save-pick:hover {
 
 .report-fields dd {
   margin: 0;
+  white-space: pre-wrap; /* Pipit's report has several lines */
   overflow-wrap: anywhere;
 }
 

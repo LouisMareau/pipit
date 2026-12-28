@@ -138,7 +138,7 @@ await shot("cards-wide");
 await sleep(1500);
 
 // Each console and answer: nothing is requested, and what is shown is what is sent.
-const HEADINGS = { console: "Console", "game-name": "Game name", "game-number": "Game number", "file-fingerprint": "File fingerprint", "pipit-version": "Pipit version", answer: "Does it work?", line: "In your own words" };
+const HEADINGS = { console: "Console", "game-name": "Game name", "game-number": "Game number", "file-fingerprint": "File fingerprint", "pipit-version": "Pipit version", answer: "Does it work?", report: "Pipit report", line: "In your own words" };
 const cases = [
   { system: "gbc", rom: "B", words: "Game Boy / Color", answer: "yes", line: "" },
   { system: "gba", rom: "A", words: "Game Boy Advance", answer: "no", line: "### Console <b>&amp;</b> + 100% é \u{1F3AE}" },
@@ -257,11 +257,11 @@ await press("ArrowRight");
 await press("ArrowRight");
 check("arrows pick an answer", (await evaluate(`document.querySelector("${D} :checked").value`)) === "crashed");
 const stops = [];
-for (let i = 0; i < 5; i++) {
+for (let i = 0; i < 6; i++) {
   stops.push(await focused());
   await press("Tab");
 }
-check("Tab goes round inside the window", stops.join() === "crashed,text,submit,close,crashed", stops.join());
+check("Tab goes round inside the window", stops.join() === "crashed,text,report,submit,close,crashed", stops.join());
 await evaluate(`document.querySelector("${D} [data-action=close]").focus()`);
 await press("Tab", 8);
 check("and backwards", (await focused()) === "submit");

@@ -31,6 +31,7 @@ pub use joypad::key;
 pub use link::Link;
 pub use memory::Bus;
 pub use pipit_common::snapshot::{self, StateError};
+pub use pipit_common::unanswered::{self, Unanswered};
 
 use serde::{Deserialize, Serialize};
 
@@ -114,8 +115,20 @@ impl Gbc {
     pub fn load_state(&mut self, data: &[u8]) -> Result<(), StateError> {
         let mut restored: Gbc = snapshot::read(&STATE_FORMAT, &self.title(), data)?;
         restored.bus.cart.take_rom_from(&mut self.bus.cart);
+        // The requests belong to this run of the game, not to the state.
+        std::mem::swap(&mut restored.bus.unanswered, &mut self.bus.unanswered);
         *self = restored;
         Ok(())
+    }
+
+    /// What the game asked for since it started that Pipit could not answer.
+    pub fn unanswered(&self) -> &Unanswered {
+        &self.bus.unanswered
+    }
+
+    /// Runs frames again without counting their requests twice (after a rollback).
+    pub fn set_unanswered_quiet(&mut self, quiet: bool) {
+        self.bus.unanswered.set_quiet(quiet);
     }
 
     /// A hash of the whole machine state, to check that two emulations agree.

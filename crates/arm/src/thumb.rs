@@ -75,6 +75,7 @@ impl Cpu {
     fn thumb_undefined<B: Bus>(&mut self, bus: &mut B) {
         let lr = self.regs[15].wrapping_sub(2);
         bus.idle(1);
+        bus.undefined(true);
         self.exception(bus, vector::UNDEFINED, mode::UND, lr);
     }
 

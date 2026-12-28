@@ -7,7 +7,8 @@
 // buffers are recycled with the UI thread. (Large per-frame allocations cause
 // periodic garbage-collection pauses that show up as stutter.)
 
-import init, { Emulator, firmware_user, firmware_with_user } from "@wasm/pipit_wasm.js";
+import init, { crash_for_test, Emulator, firmware_user, firmware_with_user } from "@wasm/pipit_wasm.js";
+import { readUnanswered, sourcePlace } from "../features/gamelist/run";
 import type { DsUser, FromWorker, LinkLoad, Slot2Load, System, ToWorker } from "../types";
 
 const SAVE_CHECK_FRAMES = 60;
@@ -15,6 +16,11 @@ const SAVE_CHECK_FRAMES = 60;
 const SYSTEM_CODES: Record<System, number> = { gba: 0, gbc: 1, nds: 2, ps1: 3 };
 /** On a link, how often the state digest is reported for comparison with the partner's. */
 const HASH_FRAMES = 60;
+/** How often a list of requests in which only the counts grew is sent again. */
+const RECORD_FRAMES = 60;
+/** The test program that crashes on purpose, and after how many frames. */
+const CRASH_TITLE = "PIPIT CRASH";
+const CRASH_FRAMES = 120;
 
 let emulator: Emulator | null = null;
 let memory: WebAssembly.Memory | null = null;
@@ -36,6 +42,18 @@ let colorMode = 1;
 let colorStrength = 1;
 let frameCounter = 0;
 const spareBuffers: ArrayBuffer[] = [];
+/** Where the core keeps the requests it could not answer (0: nowhere), in 32-bit words. */
+let recordPtr = 0;
+let recordLen = 0;
+/** Entries used and requests that did not fit, as last sent: a change is sent at once. */
+let sentUsed = 0;
+let sentMore = 0;
+/** The whole list as last sent. */
+let sentRecord = "";
+let crashesOnPurpose = false;
+/** After a crash nothing in this worker can be trusted: it says so once and is replaced. */
+let dead = false;
+let panickedAt: string | null = null;
 
 // Frame-rate statistics for the toolbar and for stutter diagnostics.
 let fpsWindowStart = 0;
@@ -47,8 +65,42 @@ let maxGapMs = 0;
 
 const post = (msg: FromWorker, transfer: Transferable[] = []) => self.postMessage(msg, transfer);
 
-self.onmessage = async (event: MessageEvent<ToWorker>) => {
-  const msg = event.data;
+// The WASM module calls this when it panics, just before it stops.
+(self as unknown as { pipitPanicked: (file: string, line: number) => void }).pipitPanicked = (file, line) => {
+  panickedAt = sourcePlace(file, line);
+};
+
+self.onmessage = (event: MessageEvent<ToWorker>) => {
+  if (!dead) handle(event.data).catch(crashed);
+};
+// Whatever runs outside a message, such as a fast-forward burst.
+self.addEventListener("error", (event) => {
+  event.preventDefault();
+  crashed();
+});
+self.addEventListener("unhandledrejection", (event) => {
+  event.preventDefault();
+  crashed();
+});
+
+/**
+ * The emulator crashed. The list of requests is read straight from memory: the
+ * module's own functions cannot be relied on any more. The error itself is not
+ * passed on, since its message can hold values from the game.
+ */
+function crashed() {
+  if (dead) return;
+  dead = true;
+  stopFastForward();
+  post({ type: "crashed", record: readUnanswered(recordWords()), at: panickedAt });
+}
+
+/** A fault that stops the module, rather than an answer such as "not a state of this game". */
+function isCrash(error: unknown): boolean {
+  return error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
+}
+
+async function handle(msg: ToWorker) {
   switch (msg.type) {
     case "load":
       await load(msg.rom, msg.save, msg.bios, msg.unixSeconds, msg.system, msg.link, msg.slot2, msg.firmware, msg.saveType);
@@ -61,6 +113,7 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
     case "pause":
       running = false;
       stopFastForward();
+      sendRecord();
       break;
     case "frame":
       if (!running || fastForward || !emulator) break;
@@ -141,6 +194,7 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
         // Fast-forward halts at a program that has stopped; this state may run.
         if (fastForward && running) startFastForward();
       } catch (error) {
+        if (isCrash(error)) throw error;
         post({ type: "error", message: String(error) });
       }
       break;
@@ -149,8 +203,11 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
       // game changed) would corrupt frames: only the right size goes back in.
       if (spareBuffers.length < 8 && msg.pixels.byteLength === emulator?.frame_len()) spareBuffers.push(msg.pixels);
       break;
+    case "freezeForTest":
+      // Not an empty loop: the bundler would leave that out.
+      for (;;) lastFrameAt = performance.now();
   }
-};
+}
 
 async function load(
   rom: ArrayBuffer,
@@ -165,17 +222,25 @@ async function load(
 ) {
   try {
     await ensureWasm();
-    emulator?.free();
-    // Nothing may use the freed one when the new game is refused below.
-    emulator = null;
-    lastSave = save;
-    // Frame buffers are sized for the console; the pool may hold the other size.
-    spareBuffers.length = 0;
-    states.clear();
-    view = link?.local ?? 0;
-    const biosBytes = bios ? new Uint8Array(bios) : undefined;
-    const firmwareBytes = firmware ? new Uint8Array(firmware) : undefined;
-    linked = link !== undefined && link.players > 1;
+  } catch (error) {
+    refused(error);
+    return;
+  }
+  recordPtr = recordLen = 0;
+  sentUsed = sentMore = 0;
+  sentRecord = "";
+  emulator?.free();
+  // Nothing may use the freed one when the new game is refused below.
+  emulator = null;
+  lastSave = save;
+  // Frame buffers are sized for the console; the pool may hold the other size.
+  spareBuffers.length = 0;
+  states.clear();
+  view = link?.local ?? 0;
+  const biosBytes = bios ? new Uint8Array(bios) : undefined;
+  const firmwareBytes = firmware ? new Uint8Array(firmware) : undefined;
+  linked = link !== undefined && link.players > 1;
+  try {
     emulator = Emulator.linked(
       new Uint8Array(rom),
       linked && link ? link.players : 1,
@@ -185,30 +250,67 @@ async function load(
       link?.wireless === true,
       firmwareBytes,
     );
-    // A chip the player named: before the saves, which fill it.
-    if (saveType && saveType !== "auto") emulator.set_save_type(saveType);
-    if (link && linked) {
-      link.saves.forEach((data, i) => {
-        if (data) emulator?.load_player_save_data(i, new Uint8Array(data));
-      });
-    } else if (save) {
-      emulator.load_save_data(new Uint8Array(save));
-    }
-    emulator.set_time(unixSeconds);
-    applySlot2(slot2);
-    emulator.set_keys(keys);
-    emulator.set_color_correction(colorMode, colorStrength);
-    frameCounter = 0;
-    post({
-      type: "loaded",
-      title: emulator.title(),
-      gameCode: emulator.game_code(),
-      width: emulator.width(),
-      height: emulator.height(),
-    });
   } catch (error) {
-    post({ type: "error", message: `Could not start the game: ${String(error)}` });
+    if (isCrash(error)) throw error;
+    refused(error);
+    return;
   }
+  recordPtr = emulator.unanswered_ptr();
+  recordLen = emulator.unanswered_len();
+  crashesOnPurpose = emulator.title() === CRASH_TITLE;
+  // A chip the player named: before the saves, which fill it.
+  if (saveType && saveType !== "auto") emulator.set_save_type(saveType);
+  if (link && linked) {
+    link.saves.forEach((data, i) => {
+      if (data) emulator?.load_player_save_data(i, new Uint8Array(data));
+    });
+  } else if (save) {
+    emulator.load_save_data(new Uint8Array(save));
+  }
+  emulator.set_time(unixSeconds);
+  applySlot2(slot2);
+  emulator.set_keys(keys);
+  emulator.set_color_correction(colorMode, colorStrength);
+  frameCounter = 0;
+  post({
+    type: "loaded",
+    title: emulator.title(),
+    gameCode: emulator.game_code(),
+    width: emulator.width(),
+    height: emulator.height(),
+  });
+}
+
+function refused(error: unknown) {
+  post({ type: "error", message: `Could not start the game: ${String(error)}` });
+}
+
+/** The core's list of requests, in WASM memory: a new view each time, as memory can grow. */
+function recordWords(): Uint32Array {
+  return memory && recordPtr ? new Uint32Array(memory.buffer, recordPtr, recordLen) : new Uint32Array(0);
+}
+
+/** After each frame: a new entry goes out at once, grown counts about once a second. */
+function checkRecord() {
+  if (!recordPtr) return;
+  const words = recordWords();
+  const grown = words[0] !== sentUsed || (sentMore === 0 && words[1] !== 0);
+  if (grown || (words[0] !== 0 && frameCounter % RECORD_FRAMES === 0)) sendRecord();
+}
+
+/** Sends the list of requests, unless the UI has it as it is. */
+function sendRecord() {
+  const record = readUnanswered(recordWords());
+  const text = JSON.stringify(record);
+  if (record.requests.length === 0 || text === sentRecord) return;
+  sentRecord = text;
+  sentUsed = record.requests.length;
+  sentMore = record.more;
+  post({ type: "record", record });
+}
+
+function crashOnPurpose() {
+  if (crashesOnPurpose && frameCounter >= CRASH_FRAMES) crash_for_test();
 }
 
 /** Loads the WASM module once. */
@@ -250,8 +352,10 @@ function stopFastForward() {
 function step() {
   // A program that has stopped keeps its last picture.
   if (!emulator || emulator.stopped() !== undefined) return;
+  crashOnPurpose();
   emulator.run_frame();
   frameCounter++;
+  checkRecord();
 
   const now = performance.now();
   if (lastFrameAt) windowMaxGap = Math.max(windowMaxGap, now - lastFrameAt);
@@ -300,9 +404,11 @@ function rollback(toFrame: number, inputs: number[][], snapshots: boolean[]) {
   inputs.forEach((row, i) => {
     if (snapshots[i]) keep(frameCounter);
     row.forEach((k, player) => emulator?.set_player_keys(player, k));
+    crashOnPurpose();
     emulator?.run_frame_silent();
     frameCounter++;
   });
+  checkRecord();
   emulator.refresh_frame();
   postFrame();
 }

@@ -3,6 +3,7 @@
 //! from `pipit_arm::swi`.
 
 use crate::memory::{View, ARM7, ARM9};
+use crate::unanswered::kind;
 use pipit_arm::swi as generic;
 use pipit_arm::Cpu;
 
@@ -36,7 +37,7 @@ pub fn call<V: View>(cpu: &mut Cpu, bus: &mut V, number: u8) {
         0x1A if me == ARM7 => cpu.regs[0] = sine_table(cpu.regs[0]),
         0x1B if me == ARM7 => cpu.regs[0] = pitch_table(cpu.regs[0]),
         0x1C if me == ARM7 => cpu.regs[0] = volume_table(cpu.regs[0]),
-        _ => {}
+        _ => bus.bus().unanswered.note(kind::BIOS_CALL, me as u8, u32::from(number)),
     }
 }
 

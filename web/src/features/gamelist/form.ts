@@ -36,6 +36,7 @@ export const FIELDS: readonly Field[] = [
   { id: "file-fingerprint", heading: "File fingerprint", text: (entry) => entry.fingerprint },
   { id: "pipit-version", heading: "Pipit version", text: (entry) => entry.version },
   { id: "answer", heading: "Does it work?", text: (entry) => ANSWER_WORDS[entry.answer] },
+  { id: "report", heading: "Pipit report", text: (entry) => entry.report ?? "" },
   { id: "line", heading: "In your own words", text: (entry) => entry.line },
 ];
 

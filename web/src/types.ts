@@ -1,6 +1,7 @@
 // Messages between the UI thread and the emulator worker, plus shared types.
 
 import type { GameHeader } from "./features/gamelist/identity";
+import type { Unanswered } from "./features/gamelist/run";
 
 /** Key bits, matching `pipit_gba::Keys`; X and Y are the DS's (`pipit_nds::Keys`). */
 export const Key = {
@@ -123,7 +124,9 @@ export type ToWorker =
   | { type: "requestSave" }
   | { type: "saveState"; slot: number }
   | { type: "loadState"; data: ArrayBuffer }
-  | { type: "returnFrame"; pixels: ArrayBuffer };
+  | { type: "returnFrame"; pixels: ArrayBuffer }
+  /** For the checks in scripts/: the worker never answers again. */
+  | { type: "freezeForTest" };
 
 export type FromWorker =
   | { type: "loaded"; title: string; gameCode: string; width: number; height: number }
@@ -157,6 +160,10 @@ export type FromWorker =
   | { type: "firmware"; data: ArrayBuffer }
   | { type: "firmwareUser"; user: DsUser }
   | { type: "state"; slot: number; data: ArrayBuffer }
+  /** The game asked for something Pipit has no answer to; the whole list so far. */
+  | { type: "record"; record: Unanswered }
+  /** The emulator crashed, and this worker is of no more use; `at` as in `Stop`. */
+  | { type: "crashed"; record: Unanswered; at: string | null }
   | { type: "error"; message: string };
 
 export interface RomEntry {

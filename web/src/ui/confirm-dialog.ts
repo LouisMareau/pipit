@@ -46,6 +46,11 @@ export class ConfirmDialog {
     });
   }
 
+  /** Takes an open question back; it counts as declined. */
+  dismiss() {
+    this.answer(false);
+  }
+
   private answer(value: boolean) {
     const resolve = this.resolve;
     this.resolve = null;

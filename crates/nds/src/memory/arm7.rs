@@ -252,6 +252,9 @@ impl pipit_arm::Bus for View7<'_> {
             false
         }
     }
+    fn undefined(&mut self, thumb: bool) {
+        self.0.note_undefined(ARM7, thumb);
+    }
 }
 
 /// Where an ARM7 address at 03xxxxxxh lands given WRAMCNT: `(shared, offset)`.

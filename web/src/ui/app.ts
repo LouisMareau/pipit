@@ -1,6 +1,9 @@
 // Top-level UI: library screen and player screen, wired to the emulator worker.
 
 import { receivedHeader, sameGame } from "../features/gamelist/identity";
+import type { Answer } from "../features/gamelist/entry";
+import type { Run, Stop, Unanswered } from "../features/gamelist/run";
+import { PIPIT_VERSION } from "../features/pipit-version";
 import { exportSave, pickFile, pickSaveFile } from "../features/saves";
 import { takeScreenshot } from "../features/screenshots";
 import { AudioOutput } from "../platform/audio";
@@ -60,6 +63,10 @@ interface TestHooks {
   /** A ROM made for a test, and its removal. */
   addRom: (name: string, data: ArrayBuffer) => Promise<RomEntry>;
   deleteRom: (id: string) => Promise<void>;
+  /** What is remembered of a game's runs (see `features/gamelist/run.ts`). */
+  runs: (id: string) => Promise<{ last: Run | null; stopped: Run | null }>;
+  /** Makes the emulator stop answering. */
+  freeze: () => void;
 }
 
 /**
@@ -170,6 +177,9 @@ export class App {
   private saveTarget: SaveTarget | null = null;
   /** The save of the game being loaded; it takes over at `loaded` (see `wireEmulator`). */
   private nextSaveTarget: SaveTarget | null = null;
+  /** What is remembered of the running game, and of the one being loaded: they change over as the saves do. */
+  private run: { romId: string; run: Run } | null = null;
+  private nextRun: { romId: string; run: Run } | null = null;
   /** Save writes, one after another, so a game's first writes start one save, not several. */
   private saveWrites: Promise<void> = Promise.resolve();
   private linkDialog = new LinkDialog();
@@ -208,6 +218,8 @@ export class App {
     refreshLibrary: () => this.library.refresh(),
     addRom: (name, data) => storage.addRom(new File([data], name)),
     deleteRom: (id) => storage.deleteRom(id),
+    runs: (id) => storage.getRuns(id),
+    freeze: () => this.emulator.freezeForTest(),
   };
   private keyScript: ScriptedKeys | null = null;
   private saveWaiters: ((data: ArrayBuffer) => void)[] = [];
@@ -748,6 +760,7 @@ export class App {
     const slot2 = await this.slot2Load(entry);
     const firmware = entry.system === "nds" ? await storage.getFile("ds-firmware") : null;
     this.nextSaveTarget = target;
+    this.nextRun = this.newRun(entry.id, false);
     this.emulator.load(rom, save, null, entry.system ?? "gba", undefined, undefined, slot2, firmware, entry.saveType);
     await this.refreshSlot2Options(entry);
     await storage.touchRom(entry.id);
@@ -774,6 +787,11 @@ export class App {
     this.emulator.requestSave();
     this.setRunning(false);
     this.flushSave();
+    this.showLibrary();
+  }
+
+  /** From the player to the library; the game has been dealt with. */
+  private showLibrary() {
     this.setMenuOpen(false);
     this.current = null;
     this.player.classList.add("hidden");
@@ -793,6 +811,74 @@ export class App {
     }
   }
 
+  private newRun(romId: string, linked: boolean): { romId: string; run: Run } {
+    return { romId, run: { requests: [], more: 0, stop: null, version: PIPIT_VERSION, linked } };
+  }
+
+  private storeRun() {
+    if (!this.run) return;
+    storage.putRun(this.run.romId, { ...this.run.run }).catch((error) => console.warn("could not store the game's record", error));
+  }
+
+  /**
+   * The emulator crashed or froze; the client has already replaced it. The save
+   * keeps what the game wrote before: nothing is asked of the lost emulator, and
+   * from here on nothing is written for that game.
+   */
+  private gameStopped(stop: Stop, record: Unanswered | null) {
+    const playStation = this.current?.system === "ps1";
+    // It may have happened while a game was loading: then it is that game's.
+    this.run = this.nextRun ?? this.run;
+    this.nextRun = null;
+    if (this.run) {
+      Object.assign(this.run.run, record, { stop });
+      this.storeRun();
+      this.run = null;
+    }
+
+    // A write the game made in the last half second is still to be stored.
+    if (this.saveTimer !== null) this.flushSave();
+    for (const resolve of this.saveWaiters.splice(0)) resolve(this.latestSave?.slice(0) ?? new ArrayBuffer(0));
+    this.saveTarget = null;
+    this.nextSaveTarget = null;
+    this.slot2Target = null;
+    this.latestSave = null;
+    this.dsSettingsPending = false;
+
+    if (this.current) {
+      const session = this.session;
+      this.session = null;
+      session?.leave();
+      this.dialogPaused = false;
+      this.confirmDialog.dismiss();
+      if (this.reportDialog.isOpen) this.reportDialog.close();
+      this.controllerSettings.close();
+      this.keyboardSettings.close();
+      this.dsSettings.close();
+      if (this.layoutEditor.isOpen) {
+        this.layoutEditor.close();
+        this.endLayoutEdit();
+      }
+      this.clearLinkUi();
+      this.setRunning(false);
+      this.setFastForward(false);
+      this.paused = false;
+      this.player.querySelector('[data-action="pause"]')!.classList.remove("active");
+      this.input.setRumble(false);
+      this.audio.clear();
+      // The library is outside the player, which may be what fills the screen.
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      this.showLibrary();
+    }
+    const what = stop.how === "crashed" ? "Pipit's emulator crashed" : "Pipit's emulator stopped answering";
+    // Neither saves nor reports exist there yet.
+    if (playStation) {
+      this.toast(`The program stopped: ${what}.`, { long: true });
+      return;
+    }
+    this.toast(`The game stopped: ${what}. Your save is as the game last wrote it. “Does this game work?” can send a report.`, { long: true });
+  }
+
   private wireEmulator() {
     this.pacer.onFrame = () => this.onDisplayFrame();
     this.emulator.on("loaded", (_title, _code, width, height) => {
@@ -803,6 +889,11 @@ export class App {
         this.saveTarget = this.nextSaveTarget;
         this.nextSaveTarget = null;
         this.latestSave = null;
+      }
+      if (this.nextRun) {
+        this.run = this.nextRun;
+        this.nextRun = null;
+        this.storeRun();
       }
       this.setPictureSize(width, height);
       this.setRunning(true);
@@ -858,6 +949,12 @@ export class App {
       this.toast(`State ${slot} saved`);
       await this.refreshStateSlots();
     });
+    this.emulator.on("record", (record) => {
+      if (!this.run) return;
+      Object.assign(this.run.run, record);
+      this.storeRun();
+    });
+    this.emulator.on("stopped", (stop, record) => this.gameStopped(stop, record));
     this.emulator.on("error", (message) => this.toast(message));
   }
 
@@ -977,7 +1074,19 @@ export class App {
       const back = this.current ? Array.from(this.player.querySelectorAll<HTMLElement>('button[data-action="menu"]')).find((el) => el.getClientRects().length > 0) : opener;
       back?.focus();
     };
-    this.reportDialog.open(entry);
+    this.reportDialog.open(entry, (answer) => this.runToReport(entry.id, answer));
+  }
+
+  /** The run of a game that a report is on: the one being played, or what was kept of the game. */
+  private async runToReport(romId: string, answer: Answer): Promise<Run | null> {
+    if (this.current && this.run?.romId === romId) return this.run.run;
+    const { last, stopped } = await storage.getRuns(romId).catch((error) => {
+      console.warn("could not read the game's record", error);
+      return { last: null, stopped: null };
+    });
+    // A game that crashed may have been played again since. A crash of another
+    // Pipit version says little about this one.
+    return answer === "crashed" && stopped?.version === PIPIT_VERSION ? stopped : last;
   }
 
   /** Dialogs pause the game, unless the player had paused it already. */
@@ -1263,6 +1372,7 @@ export class App {
     this.slot2Target = null;
     // The linked game writes back to the same save as before the session.
     this.nextSaveTarget = this.saveTarget;
+    this.nextRun = this.current && this.newRun(this.current.id, true);
     this.emulator.load(rom, null, null, this.current?.system ?? "gba", start.link, start.epoch);
     this.sessionPlayers = start.link.players;
     this.sessionWireless = start.link.wireless === true;
@@ -1349,12 +1459,13 @@ export class App {
     this.screen.fit();
   }
 
-  /** Shows a notice card; a `brief` one (controller events) stays about a second. */
-  private toast(message: string, options: { brief?: boolean } = {}) {
+  /** Shows a notice card; a `brief` one (controller events) stays about a second, a `long` one ten. */
+  private toast(message: string, options: { brief?: boolean; long?: boolean } = {}) {
     // One notice at a time: a new one replaces whatever is still showing.
     for (const old of document.querySelectorAll(".toast")) old.remove();
     const el = document.createElement("div");
-    el.className = options.brief ? "toast brief" : "toast";
+    el.className = options.brief ? "toast brief" : options.long ? "toast long" : "toast";
+    if (options.long) el.setAttribute("role", "alert");
     el.textContent = message;
     document.body.append(el);
     // The card fades in, holds, then slides off the screen; it goes once the slide ends.

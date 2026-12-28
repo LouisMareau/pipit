@@ -197,6 +197,7 @@ impl Cpu {
     fn arm_undefined<B: Bus>(&mut self, bus: &mut B) {
         let lr = self.regs[15].wrapping_sub(4);
         bus.idle(1);
+        bus.undefined(false);
         self.exception(bus, vector::UNDEFINED, mode::UND, lr);
     }
 

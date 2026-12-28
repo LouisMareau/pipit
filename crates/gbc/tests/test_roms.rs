@@ -19,6 +19,13 @@ fn rom(relative: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// None of these programs asks for anything Pipit lacks, so one that lists a
+/// request has found either a fault or a harmless request to leave out.
+fn assert_all_answered(relative: &str, gbc: &Gbc) {
+    let listed: Vec<_> = gbc.unanswered().entries().collect();
+    assert!(listed.is_empty(), "{relative}: {listed:?}");
+}
+
 /// Runs until the test prints its verdict (or `max_frames` pass) and returns the text.
 fn blargg(relative: &str, max_frames: u32) -> Option<String> {
     let mut gbc = Gbc::new(rom(relative)?);
@@ -31,6 +38,7 @@ fn blargg(relative: &str, max_frames: u32) -> Option<String> {
         }
     }
     println!("{relative}:\n{text}");
+    assert_all_answered(relative, &gbc);
     Some(text)
 }
 
@@ -61,6 +69,7 @@ fn mooneye(relative: &str) -> Option<bool> {
     let mut gbc = Gbc::new(rom(relative)?);
     for _ in 0..20_000_000u32 {
         if gbc.bus.peek(gbc.cpu.pc) == 0x40 {
+            assert_all_answered(relative, &gbc);
             let c = &gbc.cpu;
             return Some([c.b, c.c, c.d, c.e, c.h, c.l] == [3, 5, 8, 13, 21, 34]);
         }
@@ -188,6 +197,7 @@ fn acid2(relative: &str) -> Option<u64> {
     for _ in 0..120 {
         gbc.run_frame();
     }
+    assert_all_answered(relative, &gbc);
     let hash = frame_hash(&gbc);
     println!("{relative}: frame hash {hash:#018x}");
     Some(hash)

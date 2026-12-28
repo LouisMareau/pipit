@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use pipit_common::unanswered::{kind, Unanswered};
 use pipit_gba::{Gba, Keys};
 use pipit_gbc::Gbc;
 use pipit_nds::Nds;
@@ -229,6 +230,16 @@ impl Machine {
         }
     }
 
+    /// What the game asked for that Pipit could not answer, one line each; empty
+    /// when there was nothing.
+    pub fn unanswered(&self) -> Vec<String> {
+        match self {
+            Machine::Gba(g) => describe_unanswered(g.unanswered(), &[]),
+            Machine::Gbc(g) => describe_unanswered(g.unanswered(), &[]),
+            Machine::Nds(n) => describe_unanswered(n.unanswered(), &[" (ARM9)", " (ARM7)"]),
+        }
+    }
+
     /// The CPU's registers, for `--regs`.
     pub fn registers(&self) -> String {
         match self {
@@ -327,6 +338,36 @@ impl Machine {
             }
         }
     }
+}
+
+/// `units` names the processors of a console that has several.
+fn describe_unanswered(list: &Unanswered, units: &[&str]) -> Vec<String> {
+    let mut lines: Vec<String> = list
+        .entries()
+        .map(|e| {
+            let (unit, count) = (units.get(usize::from(e.unit)).unwrap_or(&""), e.count);
+            let name = match e.kind {
+                // These never have a number.
+                kind::UNDEFINED_ARM => return format!("undefined-arm{unit} x{count}"),
+                kind::UNDEFINED_THUMB => return format!("undefined-thumb{unit} x{count}"),
+                kind::ILLEGAL_INSTRUCTION => return format!("illegal-instruction{unit} x{count}"),
+                kind::BIOS_CALL => "bios-call",
+                kind::CARTRIDGE => "cartridge",
+                kind::REGISTER => "register",
+                kind::SAVE_COMMAND => "save-command",
+                kind::CARD_COMMAND => "card-command",
+                kind::FIRMWARE_COMMAND => "firmware-command",
+                kind::COMMAND_3D => "3d-command",
+                kind::MICROPHONE => "microphone",
+                other => return format!("kind-{other} 0x{:02X}{unit} x{count}", e.number),
+            };
+            format!("{name} 0x{:02X}{unit} x{count}", e.number)
+        })
+        .collect();
+    if list.more() > 0 {
+        lines.push(format!("({} more did not fit the record)", list.more()));
+    }
+    lines
 }
 
 pub fn is_ds(path: &Path) -> bool {

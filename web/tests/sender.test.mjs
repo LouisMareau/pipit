@@ -44,9 +44,9 @@ test("GitHub's form has the table's fields, in its order", () => {
     FIELDS.map(({ id, heading }) => ({ id, heading })),
   );
   // GitHub fills in text fields only, and a line that comes last cannot pass for another field.
-  assert.deepEqual(formInputs.map(({ type }) => type), ["input", "input", "input", "input", "input", "input", "textarea"]);
+  assert.deepEqual(formInputs.map(({ type }) => type), ["input", "input", "input", "input", "input", "input", "textarea", "textarea"]);
   assert.equal(formInputs.at(-1).id, "line");
-  // A name or a number may be empty, and so may the fingerprint and the line.
+  // A name or a number may be empty, and so may the fingerprint, the report and the line.
   assert.deepEqual(formInputs.filter(({ required }) => required).map(({ id }) => id), ["console", "pipit-version", "answer"]);
 });
 

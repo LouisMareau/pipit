@@ -1,6 +1,9 @@
-// UI-thread handle on the emulator worker: a small typed event emitter.
+// UI-thread handle on the emulator worker: a small typed event emitter. When the
+// emulator crashes or freezes, its worker is ended and a new one takes its place.
 
+import type { Stop, Unanswered } from "../features/gamelist/run";
 import type { DsUser, FromWorker, LinkLoad, Slot2Load, System, ToWorker } from "../types";
+import { TICK_MS, Watchdog } from "./watchdog";
 
 type Handlers = {
   frame: (frame: Extract<FromWorker, { type: "frame" }>) => void;
@@ -14,23 +17,46 @@ type Handlers = {
   firmwareUser: (user: DsUser) => void;
   state: (slot: number, data: ArrayBuffer) => void;
   hash: (frame: number, hash: number) => void;
+  /** The game's requests Pipit could not answer, whenever the list changes. */
+  record: (record: Unanswered) => void;
+  /**
+   * The game is gone, and a new worker without a game is ready. `record` is null
+   * after a freeze: the last one reported stands.
+   */
+  stopped: (stop: Stop, record: Unanswered | null) => void;
   error: (message: string) => void;
 };
 
 export class EmulatorClient {
-  private worker: Worker;
+  private worker!: Worker;
   private handlers: Partial<Handlers> = {};
+  private watchdog = new Watchdog();
+  private watching: ReturnType<typeof setInterval> | null = null;
+  /** Between `load` and `loaded` no frame can be expected. */
+  private loading = false;
+  /** What a new worker has to be told again. */
+  private keys = 0;
+  private colors: { mode: number; strength: number } | null = null;
 
   constructor() {
+    this.start();
+  }
+
+  private start() {
     // Vite only bundles workers it can see statically, so this exact form matters.
-    this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-    this.worker.onmessage = (event: MessageEvent<FromWorker>) => {
+    const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    this.worker = worker;
+    worker.onmessage = (event: MessageEvent<FromWorker>) => {
+      if (worker !== this.worker) return;
       const msg = event.data;
       switch (msg.type) {
         case "frame":
+          this.watchdog.answered(msg.stopped !== undefined);
           this.handlers.frame?.(msg);
           break;
         case "loaded":
+          this.loading = false;
+          this.watchdog.answered();
           this.handlers.loaded?.(msg.title, msg.gameCode, msg.width, msg.height);
           break;
         case "save":
@@ -51,12 +77,42 @@ export class EmulatorClient {
         case "hash":
           this.handlers.hash?.(msg.frame, msg.hash);
           break;
+        case "record":
+          this.handlers.record?.(msg.record);
+          break;
+        case "crashed":
+          this.replace({ how: "crashed", at: msg.at }, msg.record);
+          break;
         case "error":
           this.handlers.error?.(msg.message);
           break;
       }
     };
-    this.worker.onerror = (event) => this.handlers.error?.(event.message);
+    worker.onerror = (event) => this.handlers.error?.(event.message);
+  }
+
+  /** The worker is lost: ends it, starts another, and says what happened. */
+  private replace(stop: Stop, record: Unanswered | null) {
+    this.stopWatching();
+    this.loading = false;
+    this.worker.terminate();
+    this.start();
+    if (this.colors) this.setColorCorrection(this.colors.mode, this.colors.strength);
+    this.setKeys(this.keys);
+    this.handlers.stopped?.(stop, record);
+  }
+
+  private startWatching() {
+    this.watchdog.reset(performance.now());
+    this.watching ??= setInterval(() => {
+      if (this.watchdog.tick(performance.now(), !document.hidden)) this.replace({ how: "froze" }, null);
+    }, TICK_MS);
+  }
+
+  private stopWatching() {
+    if (this.watching !== null) clearInterval(this.watching);
+    this.watching = null;
+    this.watchdog.reset(performance.now());
   }
 
   on<K extends keyof Handlers>(event: K, handler: Handlers[K]) {
@@ -82,6 +138,8 @@ export class EmulatorClient {
     firmware?: ArrayBuffer | null,
     saveType?: string,
   ) {
+    this.loading = true;
+    this.watchdog.reset(performance.now());
     this.send({ type: "load", rom, save, bios, unixSeconds, system, link, slot2, firmware, saveType }, [rom]);
   }
 
@@ -106,14 +164,17 @@ export class EmulatorClient {
   }
 
   run() {
+    this.startWatching();
     this.send({ type: "run" });
   }
 
   pause() {
+    this.stopWatching();
     this.send({ type: "pause" });
   }
 
   setKeys(keys: number) {
+    this.keys = keys;
     this.send({ type: "keys", keys });
   }
 
@@ -131,6 +192,7 @@ export class EmulatorClient {
    * link, with every player's keys, and whether to keep the state before it.
    */
   requestFrame(keys?: number[], frame?: number, snapshot?: boolean) {
+    if (!this.loading) this.watchdog.asked(performance.now());
     this.send({ type: "frame", keys, frame, snapshot });
   }
 
@@ -156,7 +218,13 @@ export class EmulatorClient {
 
   /** 0 = raw colours, 1 = GBA LCD look at `strength` 0-1. */
   setColorCorrection(mode: number, strength: number) {
+    this.colors = { mode, strength };
     this.send({ type: "colors", mode, strength });
+  }
+
+  /** For the checks in scripts/: the worker stops answering, as a frozen one does. */
+  freezeForTest() {
+    this.send({ type: "freezeForTest" });
   }
 
   requestSave() {

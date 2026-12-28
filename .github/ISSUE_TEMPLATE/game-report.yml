@@ -50,6 +50,12 @@ body:
     validations:
       required: true
   - type: textarea
+    id: report
+    attributes:
+      label: Pipit report
+      description: Filled in by Pipit after No or Crashed. Leave it empty otherwise.
+      render: text
+  - type: textarea
     id: line
     attributes:
       label: In your own words

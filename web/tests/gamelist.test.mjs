@@ -79,7 +79,7 @@ test("the fingerprint may be missing, but not be anything else", () => {
 });
 
 test("name, number and version: at the cap is kept, one over is refused", () => {
-  assert.deepEqual(CAPS, { name: 16, number: 8, version: 48, line: 200 });
+  assert.deepEqual(CAPS, { name: 16, number: 8, version: 48, line: 200, report: 1500 });
   for (const field of ["name", "number", "version"]) {
     const full = "X".repeat(CAPS[field]);
     assert.equal(parseEntry(entry({ [field]: full }))[field], full);

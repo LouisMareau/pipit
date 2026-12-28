@@ -53,7 +53,7 @@ The rest of this section is the plan for the BIOS.
 
 - **No games are distributed.** Use your own games: the app only opens files you already have.
 - **Your files stay on your device unless you share them.** Sending a game to another device copies what you choose, the game and its save. Playing together shares your save with the other players. The connection is encrypted and goes from one device to the other, or through a relay when a direct connection is not possible.
-- **An answer about a game is sent only if you send it.** "Does this game work?" lets you answer for a Game Boy (Color), Game Boy Advance or DS game, shows you what would go out, and opens it as a filled-in entry on Pipit's public GitHub page. If you submit it, most of it is also shown in Pipit's public game lists. [What an entry holds](#what-an-entry-holds) says what is in it.
+- **An answer about a game is sent only if you send it.** "Does this game work?" lets you answer for a Game Boy (Color), Game Boy Advance or DS game, shows you what would go out, and opens it as a filled-in entry on Pipit's public GitHub page. After **No** or **Crashed** you may also choose to add Pipit's report on the game. If you submit it, most of the answer is also shown in Pipit's public game lists. [What an entry holds](#what-an-entry-holds) says what is in both.
 - **Other programs are yours.** The Other tab (desktop app) starts programs you have installed, such as Pokémon Infinite Fusion 2, from the folder you point at. Pipit bundles none of them, downloads none of them and copies nothing out of their folders; it only reads enough to recognise the game and then starts the program you already have. The one exception to "copies nothing" is your own save files of Pokémon Infinite Fusion 2: to open the save you pick, Pipit copies them to a backup folder and moves the others aside for the length of a run, both inside Pipit's own data folder, then moves them back. It never edits, uploads or deletes a save.
 
 ## What an entry holds
@@ -66,6 +66,7 @@ The rest of this section is the plan for the BIOS.
 | File fingerprint | A short code of 12 characters worked out from the game's file, to tell a ROM hack from the original |
 | Pipit version | The build of Pipit you played in |
 | Does it work? | Yes, No or Crashed |
+| Pipit report | Empty, unless you chose **Send a report** after No or Crashed. [What the report holds](#what-the-report-holds) |
 | In your own words | One line you may add, up to 200 characters |
 
 The entry also gets a title made from the name, number, console and answer.
@@ -81,8 +82,23 @@ The entry also gets a title made from the name, number, console and answer.
 A job on GitHub turns the entries into [three lists on Pipit's website](game-list.md#the-published-lists), which anyone can read.
 
 - **Repeated from an entry:** the console, game name, game number, file fingerprint, Pipit version, answer, your line and when you sent it. Only your latest answer for a game is shown, and a game lists at most its 50 newest.
-- **Not repeated:** your account name or id, the issue's number and its title. Somebody can still find your entry on GitHub from its words or its time, and see your name there.
+- **Not repeated:** your account name or id, the issue's number and its title, and Pipit's report if you added one. Somebody can still find your entry on GitHub from its words or its time, and see your name there.
 - **Changing your entry:** editing the issue changes what the lists say at their next update. Closing it does not take it off. If an edit leaves it unreadable, an earlier entry of yours for that game counts again.
+
+### What the report holds
+
+The report is a few lines of plain text, and you read all of it before anything goes out. It holds:
+
+- **How the game stopped:** that Pipit kept running, stopped answering, or crashed. For a crash it may name the file and line of Pipit's own source code where it happened.
+- **Whether you played alone or together with others.**
+- **What the game asked for and Pipit could not answer:** for each request, its kind, a number that names it (a BIOS call's number, a command byte or a hardware register's position), which of the two processors asked on a DS, and how often it came. An instruction Pipit does not know is listed without a number. For a Game Boy cartridge type Pipit does not support, the number is the type byte from the game's header.
+- **How many requests there were**, and how many are not listed because they did not fit.
+
+The report can also say only that Pipit has no record of the game. The entry's **Pipit version** is then the one you have now; otherwise it is the version that ran the game.
+
+**A report never holds** a piece of the game (beyond the header facts above), the console's memory, a save, the file's name or folder, or a BIOS. Your own line is the one part you write yourself.
+
+To be able to offer it, Pipit keeps this record on your device for each game you play: the last run, and the last run that crashed or froze. It goes when you remove the game, and it leaves your device only in a report you send.
 
 ## Names and demos
 

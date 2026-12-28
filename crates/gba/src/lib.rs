@@ -26,7 +26,7 @@ pub mod rfu;
 pub mod scheduler;
 pub mod sio;
 pub mod wireless;
-pub use pipit_common::snapshot;
+pub use pipit_common::{snapshot, unanswered};
 pub mod timers;
 pub mod video;
 
@@ -35,6 +35,7 @@ pub use keypad::Keys;
 pub use link::Link;
 pub use memory::Bus;
 pub use snapshot::StateError;
+pub use unanswered::Unanswered;
 
 use pipit_arm::{mode, Arch, Cpu};
 use serde::{Deserialize, Serialize};
@@ -190,8 +191,20 @@ impl Gba {
         let mut restored: Gba = snapshot::read(&STATE_FORMAT, &self.game_code(), data)?;
         restored.bus.cart.take_rom_from(&mut self.bus.cart);
         restored.bus.bios.take_image_from(&mut self.bus.bios);
+        // The requests belong to this run of the game, not to the state.
+        std::mem::swap(&mut restored.bus.unanswered, &mut self.bus.unanswered);
         *self = restored;
         Ok(())
+    }
+
+    /// What the game asked for since it started that Pipit could not answer.
+    pub fn unanswered(&self) -> &Unanswered {
+        &self.bus.unanswered
+    }
+
+    /// Runs frames again without counting their requests twice (after a rollback).
+    pub fn set_unanswered_quiet(&mut self, quiet: bool) {
+        self.bus.unanswered.set_quiet(quiet);
     }
 
     /// Sets the cartridge real-time clock from a Unix timestamp (seconds).

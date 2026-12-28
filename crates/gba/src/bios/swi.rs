@@ -5,6 +5,7 @@
 //! the bus so timing and side effects (DMA, I/O) stay right.
 
 use crate::memory::Bus;
+use crate::unanswered::kind;
 use pipit_arm::swi::{
     bit_unpack, cpu_fast_set, cpu_set, diff_16bit_unfilter, diff_8bit_unfilter, div, huff_uncomp,
     isqrt, lz77_uncomp, rl_uncomp,
@@ -58,9 +59,12 @@ pub fn call(cpu: &mut Cpu, bus: &mut Bus, number: u8) {
         0x18 => diff_16bit_unfilter(cpu, bus),
         0x19 => sound_bias(cpu, bus),
         0x1F => midi_key_to_freq(cpu, bus),
-        // Sound driver calls (0x1A-0x1E, 0x28-0x29) belong to the legacy BIOS sound
-        // library; every retail game ships its own driver in the ROM.
-        _ => {}
+        // Clearing the sound channels and turning the sound driver off or on only
+        // serve the BIOS sound driver, which a game has to start with 0x1A first.
+        0x1E | 0x28 | 0x29 => {}
+        // The rest of that driver (0x1A-0x1D) is missing too: retail games ship
+        // their own in the ROM.
+        _ => bus.unanswered.note(kind::BIOS_CALL, 0, u32::from(number)),
     }
 }
 

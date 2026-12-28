@@ -7,11 +7,37 @@
 //! as a pointer into WASM memory (RGBA bytes, ready for an `ImageData`) so the
 //! worker can copy them out without an intermediate `Vec`.
 
-use pipit_gba::{Gba, Keys};
+use pipit_gba::{Gba, Keys, Unanswered};
 use pipit_gbc::Gbc;
 use pipit_nds::{Nds, Slot2};
 use pipit_ps1::{Ps1, Stop};
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    /// Set by the worker (`web/src/platform/worker.ts`) before it loads this module.
+    /// `catch`, so that a page without it still gets the plain crash.
+    #[wasm_bindgen(js_name = pipitPanicked, catch)]
+    fn panicked(file: &str, line: u32) -> Result<(), JsValue>;
+}
+
+/// Tells the worker where a panic happened, just before it stops the module. Only
+/// the place: a panic's message can hold values from the game.
+#[wasm_bindgen(start)]
+fn report_panics() {
+    std::panic::set_hook(Box::new(|info| {
+        if let Some(at) = info.location() {
+            let _ = panicked(at.file(), at.line());
+        }
+    }));
+}
+
+/// Crashes on purpose, as a fault in a core would. The worker calls it for the test
+/// program titled `PIPIT CRASH` only (`scripts/make-report-roms.mjs`).
+#[wasm_bindgen]
+pub fn crash_for_test() {
+    panic!("crash asked for by the test program");
+}
 
 /// `system` values the front-end passes: 0 is a Game Boy Advance.
 const SYSTEM_GBC: u8 = 1;
@@ -411,7 +437,9 @@ impl Emulator {
     /// Runs one frame without converting the picture or keeping the sound: for
     /// re-simulating after a rollback.
     pub fn run_frame_silent(&mut self) {
+        self.set_unanswered_quiet(true);
         self.advance();
+        self.set_unanswered_quiet(false);
         match &mut self.core {
             Core::Gba(link) => link.nodes_mut().iter_mut().for_each(|node| {
                 node.drain_audio();
@@ -422,6 +450,44 @@ impl Emulator {
             Core::Nds(link) => link.nodes_mut().iter_mut().for_each(|node| {
                 node.drain_audio();
             }),
+            Core::Ps1(_) => {}
+        }
+    }
+
+    /// This player's list of requests Pipit could not answer, as 32-bit words in
+    /// WASM memory; `pipit_common::unanswered` describes the layout. It keeps its
+    /// address for as long as this `Emulator` lives, so a caller can ask once and
+    /// still read it after the core has crashed. Null for a PlayStation, which keeps
+    /// no list yet.
+    pub fn unanswered_ptr(&self) -> *const u32 {
+        self.unanswered().map_or(std::ptr::null(), |list| list.words().as_ptr())
+    }
+
+    /// Length of that list in 32-bit words.
+    pub fn unanswered_len(&self) -> usize {
+        self.unanswered().map_or(0, |list| list.words().len())
+    }
+
+    fn unanswered(&self) -> Option<&Unanswered> {
+        match &self.core {
+            Core::Gba(link) => Some(link.nodes()[self.local].unanswered()),
+            Core::Gbc(link) => Some(link.nodes()[self.local].unanswered()),
+            Core::Nds(link) => Some(link.nodes()[self.local].unanswered()),
+            Core::Ps1(_) => None,
+        }
+    }
+
+    fn set_unanswered_quiet(&mut self, quiet: bool) {
+        match &mut self.core {
+            Core::Gba(link) => {
+                link.nodes_mut().iter_mut().for_each(|node| node.set_unanswered_quiet(quiet));
+            }
+            Core::Gbc(link) => {
+                link.nodes_mut().iter_mut().for_each(|node| node.set_unanswered_quiet(quiet));
+            }
+            Core::Nds(link) => {
+                link.nodes_mut().iter_mut().for_each(|node| node.set_unanswered_quiet(quiet));
+            }
             Core::Ps1(_) => {}
         }
     }

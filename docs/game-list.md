@@ -65,6 +65,9 @@ The version is shown at the bottom of the library, for example `0.1.0+2026122607
 | `version` | the Pipit version the game was played in | 48 |
 | `answer` | `yes`, `no` or `crashed` | |
 | `line` | the player's own words; may be empty or missing | 200 |
+| `report` | Pipit's [problem report](reading-a-report.md); only after `no` or `crashed`, otherwise missing | 1,500 |
+
+A `report` that is not text or is too long is dropped and the rest of the entry still counts.
 
 `parseEntry` (`web/src/features/gamelist/entry.ts`) returns the cleaned entry, or nothing if it is malformed: a missing or wrong-typed field, an unknown `schema`, `console` or `answer`, both `name` and `number` empty, or a `name`, `number` or `version` that is too long or not printable ASCII. `version` must not be empty, and a `fingerprint` that is there must be 12 lower-case hex digits. Unknown extra fields are ignored.
 
@@ -78,7 +81,7 @@ A **report** is an entry plus who sent it and when: `account` (the numeric GitHu
 
 ## Asking and sending
 
-**Does this game work?** is on every Game Boy (Color), Game Boy Advance and DS card in the library and in the player's ⋯ menu. The player picks an answer, may add a line, reads what would be sent, then presses **Open on GitHub**. The window is `web/src/ui/report-dialog.ts`. It keeps nothing. The game is named from its header only; a game with no name and no number cannot be asked about. What goes out, and when, is in [the legal notes](legal.md#what-an-entry-holds).
+**Does this game work?** is on every Game Boy (Color), Game Boy Advance and DS card in the library and in the player's ⋯ menu. The player picks an answer, may add a line, reads what would be sent, then presses **Open on GitHub**. After **No** or **Crashed**, **Send a report** shows the same preview with Pipit's [problem report](reading-a-report.md) added; it goes out by the same button. The window is `web/src/ui/report-dialog.ts`. It keeps nothing (the record the report is made from is kept [by the app](architecture.md#problem-reports-what-pipit-could-not-answer)). The game is named from its header only; a game with no name and no number cannot be asked about. What goes out, and when, is in [the legal notes](legal.md#what-an-entry-holds).
 
 ### The sender
 
@@ -100,6 +103,7 @@ The form is `.github/ISSUE_TEMPLATE/game-report.yml`. The ids, headings and word
 | `fingerprint` | `file-fingerprint` | File fingerprint | empty only when the form was filled in by hand |
 | `version` | `pipit-version` | Pipit version | |
 | `answer` | `answer` | Does it work? | `Yes`, `No`, `Crashed` |
+| `report` | `report` | Pipit report | filled in only when the player adds a report |
 | `line` | `line` | In your own words | may be empty |
 
 - **Title:** `Game report: <name> (<number>, <CONSOLE>): <answer>`, for people reading the page. Nothing should read it back.
@@ -110,7 +114,7 @@ The form is `.github/ISSUE_TEMPLATE/game-report.yml`. The ids, headings and word
 
 A sent form is an issue whose text holds `### <heading>` sections; the ids are not in it. `readIssue` (`web/src/features/gamelist/issue.ts`) finds the headings in the table's order. Everything after the last one is the player's line, so a line that imitates a heading cannot replace another field. The code block GitHub puts around the line is taken off, and `_No response_` means empty. `account`, `at` and `seq` come from GitHub's issue (the account's numeric id, the creation time, the issue number), never from the text. The title, whether the issue is open and the `game report` label do not matter.
 
-A `Pipit report` section between the answer and the line is also accepted and ignored: it is never published. The form has no such field today. A new form field must go **before** "In your own words", or it is read as part of the player's line.
+A `Pipit report` section between the answer and the line is accepted and ignored: it is never published, the lights ignore it, and older entries do not have it. A new form field must go **before** "In your own words", or it is read as part of the player's line.
 
 **Changing a heading or a wording stops older entries from being read.** Treat them as fixed once the first entry is sent. `npm test` checks that the form and the table agree.
 

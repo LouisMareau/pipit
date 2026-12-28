@@ -30,6 +30,7 @@ pub mod wifi;
 pub use link::Link;
 pub use memory::Keys;
 pub use pipit_common::snapshot::StateError;
+pub use pipit_common::unanswered::{self, Unanswered};
 pub use slot2::Slot2;
 pub use video::{SCREEN_HEIGHT, SCREEN_WIDTH};
 
@@ -384,8 +385,20 @@ impl Nds {
     pub fn load_state(&mut self, data: &[u8]) -> Result<(), StateError> {
         let mut restored: Nds = snapshot::read(&STATE_FORMAT, &self.bus.cart.game_code, data)?;
         restored.bus.take_images_from(&mut self.bus);
+        // The requests belong to this run of the game, not to the state.
+        std::mem::swap(&mut restored.bus.unanswered, &mut self.bus.unanswered);
         *self = restored;
         self.compose();
         Ok(())
+    }
+
+    /// What the game asked for since it started that Pipit could not answer.
+    pub fn unanswered(&self) -> &Unanswered {
+        &self.bus.unanswered
+    }
+
+    /// Runs frames again without counting their requests twice (after a rollback).
+    pub fn set_unanswered_quiet(&mut self, quiet: bool) {
+        self.bus.unanswered.set_quiet(quiet);
     }
 }

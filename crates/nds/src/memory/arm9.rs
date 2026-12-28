@@ -480,6 +480,9 @@ impl pipit_arm::Bus for View9<'_> {
             false
         }
     }
+    fn undefined(&mut self, thumb: bool) {
+        self.0.note_undefined(ARM9, thumb);
+    }
     fn cp15_read(&mut self, cn: u32, cm: u32, op2: u32) -> u32 {
         self.0.cp15.read(cn, cm, op2)
     }

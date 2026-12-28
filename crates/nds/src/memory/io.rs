@@ -4,6 +4,7 @@
 
 use super::{Bus, ARM7, ARM9};
 use crate::irq::Interrupt;
+use crate::unanswered::kind;
 
 impl Bus {
     /// A 2D engine's registers: `e` is 0 for A (000h), 1 for B (1000h).
@@ -159,20 +160,12 @@ impl Bus {
             0x1A2 => {
                 if mask & 0x00FF != 0 {
                     self.cart.write_auxspi_data(value as u8);
+                    let command = self.cart.backup.take_unknown_command();
+                    self.note_request(cpu, command.map(|c| (kind::SAVE_COMMAND, c)));
                 }
             }
-            0x1A4 => {
-                self.cart.write_romctrl(u32::from(value), u32::from(mask), &mut self.scheduler);
-                self.card_check();
-            }
-            0x1A6 => {
-                self.cart.write_romctrl(
-                    u32::from(value) << 16,
-                    u32::from(mask) << 16,
-                    &mut self.scheduler,
-                );
-                self.card_check();
-            }
+            0x1A4 => self.write_romctrl(cpu, u32::from(value), u32::from(mask)),
+            0x1A6 => self.write_romctrl(cpu, u32::from(value) << 16, u32::from(mask) << 16),
             0x1A8..=0x1AE => {
                 let i = (reg - 0x1A8) as usize;
                 if mask & 0x00FF != 0 {
@@ -184,8 +177,12 @@ impl Bus {
             }
             0x1C0 if cpu == ARM7 => self.spi.write_cnt(value, mask),
             0x1C2 if cpu == ARM7 => {
-                if mask & 0x00FF != 0 && self.spi.write_data(value as u8) {
-                    self.raise(ARM7, Interrupt::Spi);
+                if mask & 0x00FF != 0 {
+                    if self.spi.write_data(value as u8) {
+                        self.raise(ARM7, Interrupt::Spi);
+                    }
+                    let request = self.spi.take_unanswered();
+                    self.note_request(ARM7, request);
                 }
             }
             0x204 => {
@@ -241,7 +238,7 @@ impl Bus {
     pub fn io_write32(&mut self, cpu: usize, reg: u32, value: u32) {
         match reg {
             0x068 if cpu == ARM9 => self.video.push_fifo(value),
-            0x400..=0x5FF if cpu == ARM9 => self.gpu3d.write_io32(reg, value),
+            0x400..=0x5FF if cpu == ARM9 => self.write_3d_command(reg, value),
             0x600 if cpu == ARM9 => {
                 if self.gpu3d.write_gxstat(value, 0xFFFF_FFFF) {
                     self.raise(ARM9, Interrupt::GxFifo);
@@ -254,10 +251,7 @@ impl Bus {
             0x0E0..=0x0EC if cpu == ARM9 => {
                 self.dma[ARM9].fill[((reg - 0xE0) / 4) as usize] = value
             }
-            0x1A4 => {
-                self.cart.write_romctrl(value, 0xFFFF_FFFF, &mut self.scheduler);
-                self.card_check();
-            }
+            0x1A4 => self.write_romctrl(cpu, value, 0xFFFF_FFFF),
             _ => {
                 self.io_write16(cpu, reg, value as u16, 0xFFFF);
                 self.io_write16(cpu, reg + 2, (value >> 16) as u16, 0xFFFF);

@@ -115,6 +115,9 @@ pub struct Backup {
     pending: Vec<u8>,
     /// The infrared controller's command for this transaction.
     ir_command: u8,
+    /// A command that no chip here has an answer to.
+    #[serde(skip)]
+    unknown: Option<u8>,
 }
 
 impl Backup {
@@ -132,6 +135,7 @@ impl Backup {
             status: 0,
             pending: Vec::new(),
             ir_command: 0,
+            unknown: None,
         }
     }
 
@@ -164,6 +168,10 @@ impl Backup {
     /// The chip's contents, once it is known what chip there is.
     pub fn data(&self) -> Option<&[u8]> {
         (self.kind != Kind::Unknown).then_some(&self.data[..])
+    }
+
+    pub(crate) fn take_unknown_command(&mut self) -> Option<u8> {
+        self.unknown.take()
     }
 
     pub fn take_dirty(&mut self) -> bool {
@@ -210,7 +218,9 @@ impl Backup {
                 0x04 => self.write_enabled = false,
                 // Only Flash answers an identification request; asking is a tell.
                 0x9F if self.kind == Kind::Unknown => self.set_kind(Kind::Flash),
-                _ => {}
+                // Answered below, or once the chip is released.
+                0x01..=0x03 | 0x05 | 0x0A | 0x0B | 0x9F | 0xD8 | 0xDB => {}
+                _ => self.unknown = Some(byte),
             }
             return 0;
         }

@@ -245,6 +245,39 @@ The lists are static files beside the app, rebuilt from all issues at every publ
 
 `entry.ts`, `rules.ts`, `list.ts` and the files' fields can stay, so pages that read the lists need no change while the address and fields are kept.
 
+## Problem reports: what Pipit could not answer
+
+After **No** or **Crashed**, a player may add a report on the run to their answer. It has two parts: the requests the game made that Pipit could not answer, and how the run stopped. What each line means is in [reading-a-report.md](reading-a-report.md), the reasons in [research/game-problem-report.md](research/game-problem-report.md).
+
+### The record
+
+`crates/common/src/unanswered.rs` holds `Unanswered`: up to 32 different requests (kind, processor, number, count) and a count of those that did not fit. It knows nothing about any console.
+
+- Each core notes a request only on a path that already did nothing with it, and only for a listed set of requests. Harmless ones and ordinary unused registers are left out, so a normal program records none.
+- **No piece of the game goes in.** No instruction, address, memory or save data; an unknown instruction is noted with number 0.
+- It is not machine state. It is a `#[serde(skip)]` field on each console's bus, so it is in no save state or state hash, and a loaded state keeps the running game's list. A new game starts with an empty one. Frames run again after a rollback do not raise counts.
+- It lives in one block of memory that never moves. `crates/wasm` gives its place (`unanswered_ptr`, `unanswered_len`), and the worker reads it straight from WebAssembly memory, which still works after the core has crashed. `pipit run` prints a list that is not empty.
+
+### When the game stops
+
+- **A crash.** `platform/worker.ts` catches it in play, fast-forward, rollback and loading. A panic hook in `crates/wasm` hands over the place only, never the message, and `features/gamelist/run.ts` keeps it only when it is a file under `crates/`. The worker reads the record, posts it once and does nothing more.
+- **A freeze.** `platform/watchdog.ts` calls it after five seconds without a frame that was asked for. A paused game, a hidden page and waiting for a partner do not count. A game that never finishes loading is not noticed.
+- **After either,** `platform/emulator-client.ts` replaces the worker and the app returns to the library. Nothing is asked of the lost emulator, so the save stays as the page last received it; a save made in the last second before a crash can be lost.
+
+The page stores two rows per game in the `settings` store, `run:<id>` (the last run) and `stopped-run:<id>` (the last crash or freeze). Both go when the game is removed. `features/gamelist/report.ts` turns one of them into text of at most 1,500 characters, and the [sender](game-list.md#the-sender) shortens it further if the GitHub address needs it.
+
+### Adding a console's requests
+
+A new console, such as the PlayStation, reuses the record, the text and the window:
+
+1. Give its new kinds codes from 32 up in `crates/common/src/unanswered.rs`. Codes in sent reports never change.
+2. Keep an `Unanswered` in the console as `#[serde(skip)]`, carry it over when a state is loaded, and set it quiet while frames run again.
+3. Call `note` only where a request would otherwise be dropped. Run every test program you have and explain each request it lists, or leave that request out.
+4. Name the kinds (and processors, if several) in `KINDS` and `UNITS` of `web/src/features/gamelist/report.ts`, and in `describe_unanswered` in `crates/cli/src/machine.rs`. `npm test` fails when a kind has no name in `report.ts`.
+5. Pass the pointer and length through `crates/wasm`.
+6. Add the console to the entry, which refuses consoles it does not know: `web/src/features/gamelist/entry.ts`, `form.ts` and the form in `.github/ISSUE_TEMPLATE/game-report.yml`.
+7. Add homemade programs to `scripts/make-report-roms.mjs`.
+
 ## The Other tab and the desktop launch bridge
 
 The **Other** tab on the startup page lists programs that are not consoles. It

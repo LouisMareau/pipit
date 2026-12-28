@@ -52,6 +52,9 @@ pub struct Cart {
     pub finished: bool,
     /// What the current command returns.
     source: Source,
+    /// The first byte of a command `start` had no answer to.
+    #[serde(skip)]
+    unknown: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +115,7 @@ impl Cart {
             busy: false,
             finished: false,
             source: Source::Nothing,
+            unknown: None,
         }
     }
 
@@ -179,7 +183,12 @@ impl Cart {
                 (Source::Rom, addr)
             }
             0xB8 | 0x90 => (Source::ChipId, 0),
-            _ => (Source::Nothing, 0),
+            // Dummy: a real card answers with FFh too.
+            0x9F => (Source::Nothing, 0),
+            unknown => {
+                self.unknown = Some(unknown);
+                (Source::Nothing, 0)
+            }
         };
         self.source = source;
         self.cursor = cursor;
@@ -193,6 +202,10 @@ impl Cart {
             scheduler.cancel(Event::CardWord);
             scheduler.schedule(Event::CardWord, self.word_cycles());
         }
+    }
+
+    pub(crate) fn take_unknown_command(&mut self) -> Option<u8> {
+        self.unknown.take()
     }
 
     fn word_cycles(&self) -> u64 {

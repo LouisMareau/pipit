@@ -27,10 +27,15 @@ export interface Entry {
   answer: Answer;
   /** The player's own words; may be empty. */
   line: string;
+  /**
+   * What Pipit noted about the run (report.ts), when the player chose to add it
+   * to a "no" or "crashed"; never empty. It has no say in the lights.
+   */
+  report?: string;
 }
 
 /** The longest each text may be, in characters (code points, so an emoji counts once). */
-export const CAPS = { name: 16, number: 8, version: 48, line: 200 } as const;
+export const CAPS = { name: 16, number: 8, version: 48, line: 200, report: 1500 } as const;
 
 const FINGERPRINT = new RegExp(`^(?:[0-9a-f]{${FINGERPRINT_LENGTH}})?$`);
 
@@ -50,7 +55,16 @@ export function parseEntry(value: unknown): Entry | null {
   if (typeof fingerprint !== "string" || !FINGERPRINT.test(fingerprint)) return null;
   // Without a name and a number, nothing tells a reader which game this is.
   if (!name && !number) return null;
-  return { schema, console, name, number, fingerprint, version, answer, line: cleanLine(line) };
+  const entry: Entry = { schema, console, name, number, fingerprint, version, answer, line: cleanLine(line) };
+  const report = answer === "yes" ? "" : cleanReport(fields.report);
+  return report ? { ...entry, report } : entry;
+}
+
+/** Printable ASCII and line breaks. A report that is no text or too long is dropped: the answer still counts without it. */
+function cleanReport(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const text = value.replace(/\r\n?/g, "\n").replace(/[^\x20-\x7e\n]/g, "").trim();
+  return text.length <= CAPS.report ? text : "";
 }
 
 /** The player's line as it is kept: one line, no invisible controls, cut at the cap. */

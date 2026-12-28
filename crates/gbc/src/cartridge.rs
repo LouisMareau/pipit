@@ -150,6 +150,13 @@ impl Cartridge {
         self.mbc
     }
 
+    /// The header's cartridge type, if it is one `new` has no mapper for. The three
+    /// types without a mapper are plain ROM, with or without RAM.
+    pub(crate) fn unknown_type(&self) -> Option<u8> {
+        let kind = self.rom.get(0x147).copied().unwrap_or(0);
+        (self.mbc == Mbc::None && !matches!(kind, 0x00 | 0x08 | 0x09)).then_some(kind)
+    }
+
     pub fn take_rom_from(&mut self, other: &mut Cartridge) {
         self.rom = std::mem::take(&mut other.rom);
     }

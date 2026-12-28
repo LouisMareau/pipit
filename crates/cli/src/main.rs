@@ -241,6 +241,11 @@ fn main() -> Result<()> {
                 }
             }
             run_to(&mut machine, &mut frame, frames);
+            let unanswered = machine.unanswered();
+            if !unanswered.is_empty() {
+                println!("requests Pipit could not answer:");
+                unanswered.iter().for_each(|line| println!("  {line}"));
+            }
             if regs {
                 println!("{}", machine.registers());
             }

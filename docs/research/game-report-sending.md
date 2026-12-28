@@ -63,6 +63,8 @@ Pipit opens `https://github.com/LouisMareau/pipit/issues/new` with a form (`game
 
 ### 1. One table of fields
 
+*Changed since (F-362):* there is an eighth field, `report` ("Pipit report", `textarea`, `render: text`, not required), between `answer` and `line`; see [game-problem-report.md](game-problem-report.md), contracts 6 and 7. The table and the form below are as first designed.
+
 `web/src/features/gamelist/form.ts`: pure like its neighbours (no DOM, no Vite, no network, erasable TypeScript). The order is the order in the window and in the form.
 
 | Entry field | Form id | Heading (`label`) | Type | Shown and sent as |
@@ -92,7 +94,7 @@ Exports: `formFields(entry): { id, heading, value }[]` (all seven, empty values 
 - It runs the entry through `parseEntry` first and throws on `null`. That guarantees that only the known fields, cleaned and capped, can come out.
 - Base `https://github.com/LouisMareau/pipit/issues/new`, one constant. A fork's players would send to this repository until the fork changes it.
 - `URLSearchParams` with `template=game-report.yml`, `title`, then the fields that are not empty. Nothing else, and never `labels`.
-- The address is at most 4,000 characters, and at most 6,000 once wrapped as `https://github.com/login?return_to=` plus `encodeURIComponent(url)`. No capped entry reaches either; a test proves it, so there is no shortening code.
+- The address is at most 4,000 characters, and at most 6,000 once wrapped as `https://github.com/login?return_to=` plus `encodeURIComponent(url)`. No capped entry reaches either; a test proves it, so there is no shortening code. *Changed since (F-362):* a problem report can reach them, so its last lines are cut to fit; the other fields are never cut.
 
 ### 3. The form
 
@@ -164,6 +166,7 @@ body:
 - `account` = the issue's `user.id`, `at` = `created_at`, `seq` = `number`, all from GitHub's issue object. The form has no field for a name or account, on purpose. A missing user makes the report malformed. F-363 confirms these against GitHub's API docs.
 - Turn CRLF into LF. The headings must appear as whole lines `### <heading>` in the table's order. Take the **first** match of each after the previous one. Each value is the text up to the next heading, trimmed.
 - The value of `line` is **everything after its heading**. Because it is last, a player's line that imitates a heading stays text and cannot replace an earlier field.
+- *Added (F-362):* `Pipit report` is looked for only between `Does it work?` and `In your own words`; an entry without it is read as before.
 - `_No response_` means empty. For `line`, take off one surrounding code fence (first line starting with three or more backticks, matching last line) when there is one, and accept plain text too.
 - Map `console` and `answer` back through the table, ignoring case and outer spaces; anything else is malformed. Build `{ schema: 1, … }` and give it to `parseEntry`, which has the last word.
 - The sender can edit every field, before and after sending. An entry says what its account claims, nothing more.
@@ -250,7 +253,7 @@ When the result has a `link`: in a browser, also show a plain link "Open the ent
 `check(url) -> Result<Url, BridgeError>` parses with `tauri::Url` and accepts only when all hold:
 - at most 4,000 bytes; scheme `https`; host exactly `github.com`; no user, password, port or fragment;
 - path exactly `/LouisMareau/pipit/issues/new`;
-- every parameter is one of `template`, `title` and the seven form ids, each at most once, and `template` is `game-report.yml`.
+- every parameter is one of `template`, `title` and the form ids (eight, with `report` since F-362), each at most once, and `template` is `game-report.yml`.
 
 Then open the **parsed** address (`url.as_str()`, always plain ASCII), never the text received: `ShellExecuteW` with the `open` verb on Windows (more than 32 is success), `open` on macOS and `xdg-open` on Linux through `Command` with one argument. No shell, no `cmd /c start`. Run it off the main thread; Microsoft's page asks for `CoInitializeEx` with `COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE` first.
 

@@ -203,6 +203,9 @@ export async function checkPs1(page, folder) {
   const stopped = await evaluate(`({ line: ${LINE}.innerText, square: ${SQUARE_X} })`);
   check("a program that stops says why and keeps its picture", /needs something Pipit does not do yet \(BIOS function FFh at A0h\)/.test(stopped.line) && stopped.square >= 0, stopped);
   await shot("smoke-ps1-stopped.png");
+  // Frames that never come mean a frozen emulator after five seconds, but not here.
+  await sleep(7000);
+  check("and is not taken for a frozen one", await evaluate(`!document.querySelector('.player').classList.contains('hidden') && !${LINE}.classList.contains('hidden')`));
   await toLibrary();
   await run("pipit-demo-60");
   await sleep(300);

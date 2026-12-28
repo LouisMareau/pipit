@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::memory::Bus;
+use crate::unanswered::kind;
 
 const Z: u8 = 0x80;
 const N: u8 = 0x40;
@@ -519,11 +520,13 @@ impl Cpu {
                     self.ei_delay = 0;
                 }
                 7 => self.ei_delay = 2,
-                _ => {}
+                _ => illegal(bus),
             },
             4 => {
                 let addr = self.fetch16(bus);
-                if y < 4 && self.condition(y) {
+                if y >= 4 {
+                    illegal(bus);
+                } else if self.condition(y) {
                     self.call(addr, bus);
                 }
             }
@@ -534,6 +537,10 @@ impl Cpu {
             }
             5 => {
                 let addr = self.fetch16(bus);
+                // Only CD is CALL; DD, ED and FD do not exist.
+                if p != 0 {
+                    illegal(bus);
+                }
                 self.call(addr, bus);
             }
             6 => {
@@ -558,4 +565,10 @@ impl Cpu {
             _ => self.set_r8(z, v | (1 << y), bus),
         }
     }
+}
+
+/// Notes one of the eleven opcodes that do not exist (a real console locks up on
+/// them). Which one is not kept: it is a piece of the game.
+fn illegal(bus: &mut Bus) {
+    bus.unanswered.note(kind::ILLEGAL_INSTRUCTION, 0, 0);
 }

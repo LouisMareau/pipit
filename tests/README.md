@@ -32,6 +32,26 @@ Run everything with:
 cargo test --workspace
 ```
 
+## Problem report programs
+
+Tiny programs made by this project try out the [problem report](../docs/reading-a-report.md). One command writes them into `build/report-roms/` (ignored by git, no toolchain needed):
+
+```bash
+node scripts/make-report-roms.mjs
+```
+
+| File | What it does | Its report lists |
+|------|--------------|------------------|
+| `ask.gba` | An unknown BIOS call and a write to green swap | `bios-call 0x2A x1`, `register 0x02 x1` |
+| `ask.gbc` | An opcode that does not exist and a write to the infrared port | `illegal-instruction x1`, `register 0x56 x1` |
+| `ask.nds` | An unknown BIOS call on the ARM9 | `bios-call 0x1D (ARM9) x1` |
+| `normal.*` | Waits for the next frame, over and over | nothing |
+| `crash.*` | The same as `ask`, then Pipit crashes on purpose after 120 frames | the same, and the crash |
+
+To try it by hand, add one of these files to the library, play it, and answer **No** or **Crashed** to "Does this game work?". The crash happens only in the web app, for a game whose header title is exactly `PIPIT CRASH`. Nothing is sent until you press **Open on GitHub**, and a test entry should not be submitted there.
+
+The Rust tests (`tests/unanswered.rs` in `crates/gba`, `crates/gbc` and `crates/nds`) build their own programs. Two browser checks use the files above, so run the command first: `scripts/game-report-web.mjs` (the report and the window; CI runs it) and `scripts/game-stopped-web.mjs` (crashes and freezes; CI does not run it). Both need a built web app.
+
 ## PlayStation
 
 Free test programs check the processor, memory transfers, timers and drawing. The core plays no sound, reads no discs and runs no games. To add a program in the web app, see [getting-started.md](../docs/getting-started.md#playstation-add-a-program-and-watch-it-draw).

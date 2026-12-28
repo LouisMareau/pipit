@@ -3,6 +3,7 @@
 //! controller. A transfer completes at once; the chip stays selected across
 //! bytes while SPICNT's hold bit is set, which is how commands span bytes.
 
+use crate::unanswered::kind;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -33,6 +34,9 @@ pub struct Spi {
     tsc_pos: u32,
     /// The pen's ADC coordinates while it is down.
     pub touch: Option<(u16, u16)>,
+    /// What the last byte asked for that no device here answers: kind and number.
+    #[serde(skip)]
+    unanswered: Option<(u8, u8)>,
 }
 
 impl Spi {
@@ -52,6 +56,7 @@ impl Spi {
             tsc_result: 0,
             tsc_pos: 0,
             touch: None,
+            unanswered: None,
         }
     }
 
@@ -67,6 +72,10 @@ impl Spi {
 
     pub fn read_data(&self) -> u8 {
         self.data
+    }
+
+    pub(crate) fn take_unanswered(&mut self) -> Option<(u8, u8)> {
+        self.unanswered.take()
     }
 
     /// Sends a byte to the selected device; returns whether to raise the SPI
@@ -125,7 +134,11 @@ impl Spi {
             match byte {
                 0x06 => self.fw_write_enabled = true,
                 0x04 => self.fw_write_enabled = false,
-                _ => {}
+                // Answered below.
+                0x02 | 0x03 | 0x05 | 0x0A | 0x0B | 0x9F | 0xD8 | 0xDB => {}
+                // Power up and down: this chip is always ready.
+                0xAB | 0xB9 => {}
+                _ => self.unanswered = Some((kind::FIRMWARE_COMMAND, byte)),
             }
             return 0;
         }
@@ -211,7 +224,11 @@ impl Spi {
                 0 => 0x300,
                 7 => 0x3A0,
                 2 => 0x400,
-                _ => 0,
+                // 6, the microphone: silence.
+                channel => {
+                    self.unanswered = Some((kind::MICROPHONE, channel));
+                    0
+                }
             };
             if byte & (1 << 3) != 0 {
                 // 8-bit conversions: the top eight bits, in the same position.

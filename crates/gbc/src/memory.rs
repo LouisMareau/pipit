@@ -11,6 +11,7 @@ use crate::cartridge::Cartridge;
 use crate::joypad::Joypad;
 use crate::serial::Serial;
 use crate::timer::Timer;
+use crate::unanswered::{kind, Unanswered};
 use crate::video::Video;
 use crate::CLOCK_HZ;
 
@@ -45,10 +46,18 @@ pub struct Bus {
     pub cycles: u64,
     unix_base: i64,
     unix_base_cycles: u64,
+    /// Requests of the game that Pipit could not answer. Not machine state: a
+    /// restored state keeps the list of the running game.
+    #[serde(skip)]
+    pub(crate) unanswered: Unanswered,
 }
 
 impl Bus {
     pub fn new(cart: Cartridge, cgb: bool) -> Self {
+        let mut unanswered = Unanswered::default();
+        if let Some(number) = cart.unknown_type() {
+            unanswered.note(kind::CARTRIDGE, 0, number.into());
+        }
         Self {
             cart,
             video: Video::new(cgb),
@@ -72,6 +81,7 @@ impl Bus {
             cycles: 0,
             unix_base: 0,
             unix_base_cycles: 0,
+            unanswered,
         }
     }
 
@@ -211,6 +221,11 @@ impl Bus {
                 self.hdma_dst = (self.hdma_dst & 0xFF00) | u16::from(value & 0xF0)
             }
             0xFF55 if self.cgb => self.start_hdma(value),
+            // RP, the infrared port: not emulated. The light (bit 0) or the receiver
+            // (bits 6-7) is being switched on; switching both off asks for nothing.
+            0xFF56 if self.cgb && value & 0xC1 != 0 => {
+                self.unanswered.note(kind::REGISTER, 0, 0x56);
+            }
             0xFF70 if self.cgb => self.wram_bank = (value & 7).max(1),
             _ => {}
         }

@@ -18,6 +18,7 @@ use crate::keypad::Keypad;
 use crate::scheduler::{Event, Scheduler};
 use crate::sio::Sio;
 use crate::timers::Timers;
+use crate::unanswered::{kind, Unanswered};
 use crate::video::Video;
 use serde::{Deserialize, Serialize};
 
@@ -82,6 +83,10 @@ pub struct Bus {
     pub(crate) bios_latch: u32,
     /// Address of the instruction currently executing (for BIOS read protection).
     pub pc: u32,
+    /// Requests of the game that Pipit could not answer. Not machine state: a
+    /// restored state keeps the list of the running game.
+    #[serde(skip)]
+    pub(crate) unanswered: Unanswered,
 }
 
 impl Bus {
@@ -108,6 +113,7 @@ impl Bus {
             open_bus: 0,
             bios_latch: 0xE129_F000,
             pc: 0,
+            unanswered: Unanswered::default(),
         };
         bus.update_wait_states();
         bus.video.schedule_first(&mut bus.scheduler);
@@ -389,8 +395,8 @@ impl Bus {
                 }
             }
             region::OAM => {}
-            region::ROM0..=region::ROM2_HI => self.cart.write_rom8(addr, value),
-            region::SRAM | region::SRAM_MIRROR => self.cart.write_backup(addr, value),
+            region::ROM0..=region::ROM2_HI => self.write_rom(addr, value.into(), 1),
+            region::SRAM | region::SRAM_MIRROR => self.write_backup(addr, value),
             _ => {}
         }
     }
@@ -407,13 +413,10 @@ impl Bus {
             region::PALETTE => wr16(&mut self.video.palette[..], (addr & 0x3FF) as usize, value),
             region::VRAM => wr16(&mut self.video.vram[..], vram_offset(addr), value),
             region::OAM => wr16(&mut self.video.oam[..], (addr & 0x3FF) as usize, value),
-            region::ROM0..=region::ROM2_HI => {
-                self.cart.set_now(self.scheduler.now());
-                self.cart.write_rom16(addr, value)
-            }
+            region::ROM0..=region::ROM2_HI => self.write_rom(addr, value.into(), 2),
             // SRAM has an 8-bit bus: the byte on the lane selected by the address is stored.
             region::SRAM | region::SRAM_MIRROR => {
-                self.cart.write_backup(raw, (value >> ((raw & 1) * 8)) as u8)
+                self.write_backup(raw, (value >> ((raw & 1) * 8)) as u8)
             }
             _ => {}
         }
@@ -433,11 +436,33 @@ impl Bus {
             region::PALETTE => wr32(&mut self.video.palette[..], (addr & 0x3FF) as usize, value),
             region::VRAM => wr32(&mut self.video.vram[..], vram_offset(addr), value),
             region::OAM => wr32(&mut self.video.oam[..], (addr & 0x3FF) as usize, value),
-            region::ROM0..=region::ROM2_HI => self.cart.write_rom32(addr, value),
+            region::ROM0..=region::ROM2_HI => self.write_rom(addr, value, 4),
             region::SRAM | region::SRAM_MIRROR => {
-                self.cart.write_backup(raw, (value >> ((raw & 3) * 8)) as u8)
+                self.write_backup(raw, (value >> ((raw & 3) * 8)) as u8)
             }
             _ => {}
+        }
+    }
+
+    /// A write of `size` bytes to the Game Pak: its GPIO port or an EEPROM.
+    fn write_rom(&mut self, addr: u32, value: u32, size: u32) {
+        match size {
+            1 => self.cart.write_rom8(addr, value as u8),
+            2 => {
+                self.cart.set_now(self.scheduler.now());
+                self.cart.write_rom16(addr, value as u16);
+            }
+            _ => self.cart.write_rom32(addr, value),
+        }
+        if self.cart.is_unknown_gpio_enable(addr, value) {
+            self.unanswered.note(kind::REGISTER, 0, addr & 0xFF);
+        }
+    }
+
+    fn write_backup(&mut self, addr: u32, value: u8) {
+        self.cart.write_backup(addr, value);
+        if let Some(command) = self.cart.take_unknown_command() {
+            self.unanswered.note(kind::SAVE_COMMAND, 0, command.into());
         }
     }
 
@@ -593,5 +618,9 @@ impl pipit_arm::Bus for Bus {
         } else {
             false
         }
+    }
+    fn undefined(&mut self, thumb: bool) {
+        let kind = if thumb { kind::UNDEFINED_THUMB } else { kind::UNDEFINED_ARM };
+        self.unanswered.note(kind, 0, 0);
     }
 }

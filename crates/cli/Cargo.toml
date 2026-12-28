@@ -12,6 +12,7 @@ name = "pipit"
 path = "src/main.rs"
 
 [dependencies]
+pipit-common = { workspace = true }
 pipit-gba = { workspace = true }
 pipit-gbc = { workspace = true }
 pipit-nds = { workspace = true }

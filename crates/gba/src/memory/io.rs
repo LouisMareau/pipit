@@ -5,9 +5,11 @@
 //! 32-bit accesses are two halfword accesses.
 
 use super::Bus;
+use crate::unanswered::kind;
 
 // Video
 pub const DISPCNT: u32 = 0x000;
+pub const GREEN_SWAP: u32 = 0x002;
 pub const DISPSTAT: u32 = 0x004;
 pub const VCOUNT: u32 = 0x006;
 pub const BLDY: u32 = 0x054;
@@ -82,7 +84,13 @@ impl Bus {
             return;
         }
         match reg {
-            DISPCNT..=BLDY => self.video.write_io(reg, value, mask),
+            DISPCNT..=BLDY => {
+                // Not emulated. Clearing a range of registers writes 0 here.
+                if reg == GREEN_SWAP && value & mask != 0 {
+                    self.unanswered.note(kind::REGISTER, 0, GREEN_SWAP);
+                }
+                self.video.write_io(reg, value, mask);
+            }
             SOUND1CNT_L..=FIFO_B_H => self.audio.write_io(reg, value, mask),
             DMA0SAD..=DMA3CNT_H => {
                 self.dma.write_io(reg, value, mask);

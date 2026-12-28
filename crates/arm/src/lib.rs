@@ -39,6 +39,11 @@ pub trait Bus {
     /// A software interrupt: true when handled here (a BIOS replacement), false
     /// to take the exception.
     fn swi(&mut self, cpu: &mut Cpu, number: u8) -> bool;
+    /// An undefined instruction is about to take its exception, for a console that
+    /// keeps a record. The instruction is not passed on: it is a piece of the game.
+    fn undefined(&mut self, thumb: bool) {
+        let _ = thumb;
+    }
     /// MRC from the system control coprocessor (ARM9 only): register `cn`,
     /// `cm`, opcode 2 `op2`.
     fn cp15_read(&mut self, cn: u32, cm: u32, op2: u32) -> u32 {

@@ -1,12 +1,16 @@
 // "Does this game work?": the player answers, reads exactly what would be sent,
 // and sends it if they choose. Where it goes is the sender's business (see
 // `features/sender.ts`). Opening the window and reading it make no request,
-// and an answer is not kept. The wording and its reasons are in
-// docs/research/game-report-sending.md.
+// and an answer is not kept. After "No" or "Crashed" they can add Pipit's report
+// on the game (`features/gamelist/report.ts`), read and sent the same way. The
+// wording and its reasons are in docs/research/game-report-sending.md and
+// game-problem-report.md.
 
 import { CAPS, cleanLine, lineLength, type Answer, type Entry } from "../features/gamelist/entry";
 import { fileFingerprint } from "../features/gamelist/identity";
 import { ANSWER_WORDS, CONSOLE_WORDS } from "../features/gamelist/form";
+import { problemReport } from "../features/gamelist/report";
+import type { Run } from "../features/gamelist/run";
 import { PIPIT_VERSION } from "../features/pipit-version";
 import { sender, type Delivery } from "../features/sender";
 import { isDesktop } from "../platform/desktop";
@@ -27,6 +31,8 @@ export class ReportDialog {
   private game: Pick<Entry, "console" | "name" | "number" | "fingerprint"> | null = null;
   /** What the review step shows, and so what is sent. */
   private entry: Entry | null = null;
+  /** The run of the game asked about that a report after `answer` is on; null when none was kept. */
+  private runFor: (answer: Answer) => Promise<Run | null> = async () => null;
   private sending = false;
   /** Raised when the step changes, so a late result is not told in the wrong place. */
   private shown = 0;
@@ -52,10 +58,12 @@ export class ReportDialog {
           <p class="report-hint muted small"><span id="report-hint">One line, up to ${CAPS.line} characters. Other players can read it.</span> <span class="report-count"></span></p>
           <p class="report-long small" role="status"></p>
           <footer class="modal-footer">
+            <button type="button" class="btn" data-action="report">Send a report</button>
             <button type="submit" class="btn btn-primary">Next</button>
           </footer>
         </form>
         <div data-step="review">
+          <p class="report-about"></p>
           <dl class="report-fields"></dl>
           <p class="muted small">The file fingerprint is a short code worked out from the game's file. It tells a ROM hack from the original, and the game cannot be rebuilt from it.</p>
           <p class="muted small">Nothing else is sent: no game, no save, no file name.</p>
@@ -93,6 +101,9 @@ export class ReportDialog {
         case "back":
           this.show("ask");
           break;
+        case "report":
+          void this.reviewWithReport();
+          break;
         case "send":
           this.send();
           break;
@@ -111,7 +122,8 @@ export class ReportDialog {
   }
 
   /** Asks about `rom`. Its header and its file's fingerprint say which game it is: never the file's name, nor the older `title`. */
-  open(rom: RomEntry) {
+  open(rom: RomEntry, runFor: (answer: Answer) => Promise<Run | null>) {
+    this.runFor = runFor;
     const { name = "", number = "" } = rom.header ?? {};
     const system = rom.system ?? "gba";
     this.game = system !== "ps1" && (name || number) ? { console: system, name, number, fingerprint: fileFingerprint(rom.id) } : null;
@@ -123,7 +135,7 @@ export class ReportDialog {
     this.show(this.game ? "ask" : "unknown");
   }
 
-  private close() {
+  close() {
     this.shown++;
     this.element.classList.add("hidden");
     this.onClose();
@@ -146,13 +158,19 @@ export class ReportDialog {
     else heading.focus();
   }
 
+  private get answer(): Answer | undefined {
+    return this.answerInput()?.value as Answer | undefined;
+  }
+
   private answerInput() {
     return this.element.querySelector<HTMLInputElement>("input[type=radio]:checked");
   }
 
-  /** The first step's button and the count of its line. */
+  /** The first step's buttons and the count of its line. */
   private update() {
-    this.find<HTMLButtonElement>("[type=submit]").disabled = !this.answerInput();
+    const answer = this.answer;
+    this.find<HTMLButtonElement>("[type=submit]").disabled = !answer;
+    this.find('[data-action="report"]').classList.toggle("hidden", !answer || answer === "yes");
     const length = lineLength(this.find<HTMLInputElement>("input[type=text]").value);
     this.find(".report-count").textContent = `${length} / ${CAPS.line}`;
     this.find(".report-long").textContent = length > CAPS.line ? `Only the first ${CAPS.line} characters are sent.` : "";
@@ -165,11 +183,22 @@ export class ReportDialog {
       : "You seem to be offline. Sending needs an internet connection; everything else in Pipit works without one.";
   }
 
-  private review() {
-    const answer = this.answerInput()?.value as Answer | undefined;
+  private async reviewWithReport() {
+    const { answer, shown } = this;
+    if (!answer || answer === "yes") return;
+    const run = await this.runFor(answer);
+    // The window was closed or the answer changed meanwhile.
+    if (shown === this.shown && answer === this.answer) this.review({ run });
+  }
+
+  /** Shows what would be sent: the answer, and Pipit's report on a run when `about` is given. */
+  private review(about?: { run: Run | null }) {
+    const answer = this.answer;
     if (!this.game || !answer) return;
     const line = cleanLine(this.find<HTMLInputElement>("input[type=text]").value);
-    this.entry = { schema: 1, ...this.game, version: PIPIT_VERSION, answer, line };
+    this.entry = { schema: 1, ...this.game, version: about?.run?.version ?? PIPIT_VERSION, answer, line };
+    if (about) this.entry.report = problemReport(this.game.console, about.run);
+    this.find(".report-about").textContent = about ? `${aboutReport(about.run)} The report holds no part of the game or your save.` : "";
     const { title, fields } = sender.preview(this.entry);
     const rows = title === null ? fields : [{ heading: "Title", value: title }, ...fields];
     this.find(".report-fields").replaceChildren(
@@ -249,6 +278,13 @@ export class ReportDialog {
   private find<T extends HTMLElement = HTMLElement>(selector: string): T {
     return this.element.querySelector<T>(selector)!;
   }
+}
+
+/** What the report comes down to, for someone who does not read its codes. */
+function aboutReport(run: Run | null): string {
+  if (!run) return "Pipit has kept no record of this game yet, and the report says so.";
+  if (!run.stop && run.requests.length === 0) return "Pipit noted nothing that it could not do, and the report says so.";
+  return "The Pipit report says what Pipit could not do.";
 }
 
 function resultText(delivery: Delivery): string {

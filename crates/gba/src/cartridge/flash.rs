@@ -32,6 +32,9 @@ pub struct Flash {
     id_mode: bool,
     manufacturer: u8,
     device: u8,
+    /// A command after the unlock sequence that `write` had no answer to.
+    #[serde(skip)]
+    unknown: Option<u8>,
 }
 
 impl Flash {
@@ -46,6 +49,7 @@ impl Flash {
             id_mode: false,
             manufacturer,
             device,
+            unknown: None,
         }
     }
 
@@ -67,6 +71,10 @@ impl Flash {
             };
         }
         self.data[self.bank * 0x10000 + (addr & 0xFFFF) as usize]
+    }
+
+    pub fn take_unknown_command(&mut self) -> Option<u8> {
+        self.unknown.take()
     }
 
     /// Returns true when the stored data changed.
@@ -110,7 +118,7 @@ impl Flash {
                     0x80 => self.state = State::EraseCommand,
                     0xA0 => self.state = State::Write,
                     0xB0 if self.data.len() > 0x10000 => self.state = State::Bank,
-                    _ => {}
+                    _ => self.unknown = Some(value),
                 }
             }
             State::EraseUnlock2 => {
@@ -123,6 +131,10 @@ impl Flash {
                     let base = self.bank * 0x10000 + (addr as usize & !(SECTOR_SIZE - 1) & 0xFFFF);
                     self.data[base..base + SECTOR_SIZE].fill(0xFF);
                     return true;
+                }
+                // Anywhere else the byte need not be a command, so it is not kept.
+                if addr == 0x5555 {
+                    self.unknown = Some(value);
                 }
             }
             State::Write => {
@@ -173,6 +185,31 @@ mod tests {
         f.write(0x2AAA, 0x55);
         assert!(f.write(0x1000, 0x30));
         assert_eq!(f.read(0x1234), 0xFF);
+    }
+
+    #[test]
+    fn unknown_commands_are_reported_once() {
+        let mut f = Flash::new(false);
+        command(&mut f, 0x90);
+        command(&mut f, 0xF0);
+        assert_eq!(f.take_unknown_command(), None);
+        command(&mut f, 0xB0); // this chip has no banks
+        assert_eq!(f.take_unknown_command(), Some(0xB0));
+        assert_eq!(f.take_unknown_command(), None);
+        command(&mut f, 0x80);
+        command(&mut f, 0x77);
+        assert_eq!(f.take_unknown_command(), Some(0x77));
+    }
+
+    #[test]
+    fn a_programmed_byte_is_never_a_command() {
+        let mut f = Flash::new(false);
+        command(&mut f, 0xA0);
+        f.write(0x5555, 0x77);
+        f.write(0x5555, 0xAA);
+        f.write(0x2AAA, 0x55);
+        f.write(0x1234, 0x77);
+        assert_eq!(f.take_unknown_command(), None);
     }
 
     #[test]
