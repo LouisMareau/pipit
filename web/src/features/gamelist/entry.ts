@@ -8,7 +8,7 @@ import { FINGERPRINT_LENGTH } from "./identity";
 
 // Not the PlayStation yet: its programs have no name or number to tell them apart.
 export type ListedSystem = Exclude<System, "ps1">;
-const CONSOLES: readonly ListedSystem[] = ["gbc", "gba", "nds"];
+export const CONSOLES: readonly ListedSystem[] = ["gbc", "gba", "nds"];
 
 export type Answer = "yes" | "no" | "crashed";
 const ANSWERS: readonly Answer[] = ["yes", "no", "crashed"];

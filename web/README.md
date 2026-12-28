@@ -32,6 +32,16 @@ crate in `Cargo.lock`:
 cargo install wasm-bindgen-cli --version <version>
 ```
 
+## The game lists
+
+The published site also holds one list per console of players' answers about games ([how they are built](../docs/game-list.md#the-published-lists)). To make them from a file of made-up issues, with Node 22.18 or later and no `npm install`:
+
+```bash
+npm run list -- tests/fixtures/issues.json ../build/list
+```
+
+It writes `gbc.json`, `gba.json` and `nds.json` into `build/list` and prints how many issues it read and which it left out. The sample shows all four lights. `npm run site-list -- tests/fixtures/issues.json ../build/web` puts the lists into a built app instead, as the job does; it replaces `build/web/list`. Neither command contacts GitHub when given a file. A plain `npm run build` makes no lists.
+
 ## The library's tabs
 
 The startup page (`ui/library.ts`) has one tab per console, then an **Other** tab pinned to the right end of the strip. Each console tab comes from the `SYSTEMS` list and holds an Add ROM row and its list of games; `refresh()` only walks that list. **Other** is not a console, so it is written by hand after the console tabs and is not in `SYSTEMS`. It has its own panel (`data-panel="other"`, built by `otherPanel()`) that holds the user's saved programs and emulators. Every tab, Other included, goes through `showTab()`. The library opens on GBA every time; no tab, Other included, is remembered. The **PS1** tab's button reads **Add a program (.exe)**; a file is taken only if it starts with `PS-X EXE`, and in the player the controls that would do nothing are hidden (`data-not="ps1"`). See [adding a PlayStation program](../docs/getting-started.md#playstation-add-a-program-and-watch-it-draw).

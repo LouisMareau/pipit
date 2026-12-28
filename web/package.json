@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "lint": "npm run wasm && tsc --noEmit",
     "lights": "node --import ./tests/resolve-ts.mjs scripts/game-lights.mjs",
+    "list": "node --import ./tests/resolve-ts.mjs scripts/game-list.mjs",
+    "site-list": "node --import ./tests/resolve-ts.mjs scripts/site-list.mjs",
     "test": "node --import ./tests/resolve-ts.mjs --test \"tests/*.test.mjs\""
   },
   "devDependencies": {

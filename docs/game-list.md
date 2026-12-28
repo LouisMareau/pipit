@@ -1,8 +1,10 @@
 # Game names, versions and lights
 
-This is the groundwork for "Works in Pipit": telling players whether a game works, from other players' answers. Pipit can say which game is which and which build of itself is running, it lets a player send an answer to GitHub, and it has the rules that turn answers into a light. Nothing reads the sent answers back yet, and the app shows no lights.
+This is "Works in Pipit": telling players whether a game works, from other players' answers. A player sends an answer to GitHub, and a job there turns the answers into one public list per console, published beside the app. The app itself shows no lights yet, and has no list pages.
 
-The reasons behind these choices are in [research/game-entries.md](research/game-entries.md) and [research/game-report-sending.md](research/game-report-sending.md). This page says what the code does.
+The reasons behind these choices are in [research/game-entries.md](research/game-entries.md), [research/game-report-sending.md](research/game-report-sending.md) and [research/game-list-job.md](research/game-list-job.md). This page says what the code does. Setting the job up and running it is in [deploying.md](deploying.md#the-game-lists).
+
+**To take an entry off the lists**, see [Removing an entry](#removing-an-entry).
 
 ## Name and number
 
@@ -104,11 +106,96 @@ The form is `.github/ISSUE_TEMPLATE/game-report.yml`. The ids, headings and word
 - **Label:** the form asks for `game report`. It has to be created once in the repository, or entries arrive without it.
 - **Schema:** there is no field for `schema`. This form means schema 1.
 
-### For the list job (not built)
+### How a sent entry is read back
 
-A sent form is an issue whose text holds `### <heading>` sections; the ids are not in it. Read them in the table's order. Everything after the last heading is the player's line, so a line that imitates a heading cannot replace another field. `account`, `at` and `seq` come from GitHub's issue, never from the text. The full rules are in [the design](research/game-report-sending.md#4-reading-an-entry-back-for-f-363). The exact shape of a sent issue has not been seen yet.
+A sent form is an issue whose text holds `### <heading>` sections; the ids are not in it. `readIssue` (`web/src/features/gamelist/issue.ts`) finds the headings in the table's order. Everything after the last one is the player's line, so a line that imitates a heading cannot replace another field. The code block GitHub puts around the line is taken off, and `_No response_` means empty. `account`, `at` and `seq` come from GitHub's issue (the account's numeric id, the creation time, the issue number), never from the text. The title, whether the issue is open and the `game report` label do not matter.
+
+A `Pipit report` section between the answer and the line is also accepted and ignored: it is never published. The form has no such field today. A new form field must go **before** "In your own words", or it is read as part of the player's line.
 
 **Changing a heading or a wording stops older entries from being read.** Treat them as fixed once the first entry is sent. `npm test` checks that the form and the table agree.
+
+The exact shape of a sent issue has not been seen yet: the reader is tested on made-up ones. The first real entry settles it.
+
+## The published lists
+
+### Which issues are left out
+
+Each issue is checked in this order and counted under the first reason that fits.
+
+| Reason in the job's log | When |
+|---|---|
+| `not-entry` | a pull request, an issue with no text, or one whose first line is not `### Console` |
+| `removed` | it has the label `not listed` |
+| `no-account` | GitHub gives no account, or the account was deleted (those would all count as one player) |
+| `broken` | a heading is missing, a wording is unknown, or the entry is malformed (see [above](#one-players-answer-an-entry)) |
+| `link` | the name, number or player's line holds a link |
+
+- **One bad issue never stops the others.**
+- **A left-out entry counts as never sent.** The same account's earlier, readable entry for that game counts again. So removing someone's newer "No" brings back their older "Yes".
+- **Links** (`web/src/features/gamelist/links.ts`) are looked for in the text as it was sent, before the line is cut at 200. Caught: web and mail addresses, `www.`, bare domains with common endings, numeric addresses with a path or port, and dots disguised as `[.]` or ` dot `. Not caught: a domain spaced out as `example . com`, rarer endings without a path, look-alike letters. Now and then ordinary words are caught, such as "Pipit.app" or "the dot top left".
+- **Asking for games** cannot be detected. Remove such an entry by hand.
+
+### Removing an entry
+
+For the repository's owner. Removing takes an entry off the lists. The issue stays on GitHub, where anyone can still read it.
+
+1. Find the issue: search the repository's issues for the game's name or words from the line. The lists hold no issue number.
+2. Add the label `not listed`. Create it once, under **Issues → Labels**, spelt exactly so (capitals do not matter).
+3. Adding the label starts the **Deploy web app** workflow. When its `publish` job ends, the lists are published without the entry. A browser or GitHub's cache may show the old file for a few minutes.
+
+- **To undo**, take the label off.
+- **The sender cannot take the label off**, and editing, closing or reopening their issue does not bring the entry back. But they can send a new entry, which counts until you label it too. Blocking the account on GitHub stops that.
+- **Do not rename or delete the label:** every removed entry would be listed again.
+- **Deleting the issue** also removes the entry, for good.
+- **If nothing happens**, open the repository's **Actions** tab. A failed run leaves the site as it was; start the workflow again with **Run workflow**.
+
+### Files and fields
+
+Three files, always all three, empty ones included:
+
+| Console | Address, from the app's |
+|---|---|
+| Game Boy / Color | `list/gbc.json` |
+| Game Boy Advance | `list/gba.json` |
+| DS | `list/nds.json` |
+
+On GitHub Pages that is `https://<user>.github.io/<repo>/list/gba.json`. Code takes the address from `listAddress(import.meta.env.BASE_URL, console)` in `web/src/features/gamelist/address.ts`.
+
+```json
+{
+  "schema": 1,
+  "console": "gba",
+  "games": [
+    {
+      "name": "TOBU",
+      "number": "ABCD",
+      "fingerprint": "a9993e364706",
+      "light": "second",
+      "counts": { "yes": 1, "no": 0, "crashed": 0 },
+      "answers": [{ "answer": "yes", "at": "2026-12-28T10:00:00Z", "version": "0.1.0+20261226075436.49136f3", "line": "" }]
+    }
+  ]
+}
+```
+
+| Field | Holds |
+|---|---|
+| `schema` | `1` |
+| `console` | `gbc`, `gba` or `nds` |
+| `games` | by name, then number and fingerprint; empty when nobody has answered |
+| `name`, `number`, `fingerprint` | which game, as in [an entry](#one-players-answer-an-entry); each may be empty, but not both `name` and `number` |
+| `light` | `works`, `second`, `mixed` or `problems`; names and colours stay in `LIGHTS` |
+| `counts` | `yes`, `no`, `crashed`: one per account, its latest answer |
+| `answers` | the counted answers, newest first, at most 50 (`counts` cover all of them) |
+| `answers[].answer` | `yes`, `no` or `crashed` |
+| `answers[].at` | when the issue was created |
+| `answers[].version` | the Pipit version, or `null` when what was sent is not one |
+| `answers[].line` | the player's words, cut at 200; may be empty |
+
+- **All text is plain text.** It comes from strangers: show it as text, never as HTML or Markdown. The job only writes it into these JSON files; its log holds counts and issue numbers.
+- **No account name, account id or issue number** is in the files. Nobody needs them to read the list, and each leads to a person.
+- **No build time**, so the same issues give the same bytes.
+- Match a game in the library with `console`, `name`, `number` and `fingerprint` (`groupKey` in `rules.ts`). Ignore fields you do not know.
 
 ## Rules for the lights
 
@@ -132,7 +219,7 @@ The names and colours are all in one table, `LIGHTS`, in `rules.ts`. Only "Works
 
 ## Try the rules
 
-From `web/`, with Node 22.18 or later:
+From `web/`, with Node 22.18 or later. To build the three list files from made-up issues, see [web/README.md](../web/README.md#the-game-lists). To try the rules alone:
 
 ```bash
 npm run lights -- tests/fixtures/reports.json
@@ -142,5 +229,5 @@ It prints each game's console, name, number, fingerprint, yes, no and crashed co
 
 ## Not solved yet
 
-- **One game, several lines.** Every different file of a game collects its answers apart (see the rules above), so a green light takes two players with the very same file. Whether a page should show such lines together is for the list to settle; their answers must not be added up, or hacks count for the original again.
+- **One game, several lines.** Every different file of a game collects its answers apart (see the rules above), so a green light takes two players with the very same file. The lists keep them apart. Whether a page should show such lines together is for that page to settle; their answers must not be added up, or hacks count for the original again.
 - **Homebrew with the same header.** Many DS homebrew games are all named `HOMEBREW` and have no number. Their fingerprints keep their answers apart, but a list shows them all under one name, and they still match each other when sent between devices.

@@ -31,10 +31,18 @@ export type Counts = Record<Answer, number>;
 /** The fields that say which game an entry is about. */
 export type GameId = Pick<Entry, "console" | "name" | "number" | "fingerprint">;
 
+/** One counted answer, without the account that sent it. */
+export interface CountedAnswer extends Pick<Entry, "answer" | "version" | "line"> {
+  /** When it was sent (ISO 8601). */
+  at: string;
+}
+
 export interface GameSummary extends GameId {
   key: string;
   counts: Counts;
   light: Light;
+  /** The answers in `counts`, newest first. */
+  answers: CountedAnswer[];
 }
 
 export interface Summary {
@@ -63,8 +71,8 @@ export function lightFor({ yes, no, crashed }: Counts): Light | null {
 
 /**
  * Every game in `reports` (each a `Report`, but checked, as they come from
- * outside), with its counts and light. An account counts once per game, with
- * its latest answer.
+ * outside), with its counts, light and answers. An account counts once per
+ * game, with its latest answer.
  */
 export function summarise(reports: readonly unknown[]): Summary {
   // For each game, each account's latest report.
@@ -91,7 +99,10 @@ export function summarise(reports: readonly unknown[]): Summary {
     const [first] = latest.values();
     if (!light || !first) continue;
     const { console, name, number, fingerprint } = first.entry;
-    games.push({ key, console, name, number, fingerprint, counts, light });
+    const answers = [...latest.values()]
+      .sort((a, b) => (isLater(a, b) ? -1 : 1))
+      .map(({ at, entry: { answer, version, line } }) => ({ answer, at, version, line }));
+    games.push({ key, console, name, number, fingerprint, counts, light, answers });
   }
   games.sort(
     (a, b) =>
@@ -100,15 +111,15 @@ export function summarise(reports: readonly unknown[]): Summary {
   return { games, skipped };
 }
 
-interface ValidReport {
-  account: number;
+/** A report that was checked, its entry cleaned. */
+export interface ValidReport extends Report {
   /** Milliseconds since 1970. */
   time: number;
-  seq: number;
   entry: Entry;
 }
 
-function parseReport(value: unknown): ValidReport | null {
+/** The report in `value`; null when it is malformed and so counts for nothing. */
+export function parseReport(value: unknown): ValidReport | null {
   if (typeof value !== "object" || value === null) return null;
   const { account, at, seq, entry: sent } = value as Record<string, unknown>;
   if (!isInteger(account) || account <= 0 || !isInteger(seq)) return null;
@@ -117,7 +128,7 @@ function parseReport(value: unknown): ValidReport | null {
   const time = Date.parse(at);
   const entry = parseEntry(sent);
   if (Number.isNaN(time) || !entry) return null;
-  return { account, time, seq, entry };
+  return { account, at, time, seq, entry };
 }
 
 function isInteger(value: unknown): value is number {

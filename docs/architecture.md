@@ -222,7 +222,28 @@ The design and the reasons for each rule are in [research/ps1-core-design.md](re
 
 ## Game names, versions and lights
 
-The library reads each game's name and number from its header, and every web build is stamped with a version. The rules that turn players' answers into a light are in `web/src/features/gamelist/`, with no screen or network, so Node can run them as well as the app. "Does this game work?" (`ui/report-dialog.ts`) builds an entry and hands it to the sender (`features/sender.ts`), the one part to replace when entries go somewhere else than GitHub. Nothing goes out until the player presses its button. See [game-list.md](game-list.md).
+The library reads each game's name and number from its header, and every web build is stamped with a version. The rules that turn players' answers into a light are in `web/src/features/gamelist/`, with no screen or network, so Node can run them as well as the app. "Does this game work?" (`ui/report-dialog.ts`) builds an entry and hands it to the sender (`features/sender.ts`). Nothing goes out until the player presses its button. See [game-list.md](game-list.md).
+
+**From entry to list.**
+
+```
+ui/report-dialog.ts → features/sender.ts → a GitHub issue (the player submits it)
+    → .github/workflows/deploy.yml → scripts/site-list.mjs
+        → gamelist/issue.ts (issue → report, or a reason to leave it out)
+        → gamelist/list.ts and rules.ts (reports → one list per console)
+    → <site>/list/gbc.json, gba.json, nds.json
+```
+
+The lists are static files beside the app, rebuilt from all issues at every publish ([how](deploying.md#the-game-lists)). Their fields are in [game-list.md](game-list.md#files-and-fields). The service worker neither precaches them nor answers their address with the app (`LIST_PATH` in `gamelist/address.ts`).
+
+**If a database replaces GitHub entries**, these change:
+
+- the sender: another `Sender` in `features/sender.ts`;
+- the reading: `gamelist/issue.ts` and `scripts/lib/github.mjs` give way to something that makes the same reports (`account`, `at`, `seq`, `entry`) from the database;
+- the job: when and where `deploy.yml` publishes, and how an entry is removed (today a GitHub label);
+- the link filter is called from `issue.ts`, so the new reader must call `hasLink` itself.
+
+`entry.ts`, `rules.ts`, `list.ts` and the files' fields can stay, so pages that read the lists need no change while the address and fields are kept.
 
 ## The Other tab and the desktop launch bridge
 

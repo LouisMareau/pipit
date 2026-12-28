@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { LIST_PATH } from "./src/features/gamelist/address";
 import { buildVersion, type Commit } from "./src/features/version";
 
 // The WebAssembly bindings are generated into build/wasm by scripts/build-wasm.mjs;
@@ -75,6 +76,9 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,wasm,png,svg,woff2}"],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        // The game lists are published beside the app and change without it, so
+        // they are not stored, nor answered with the app when opened as a page.
+        navigateFallbackDenylist: [LIST_PATH],
       },
     }),
   ],
