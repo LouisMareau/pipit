@@ -19,12 +19,38 @@ export interface KeyHelpRow {
   keys: string[];
   /** Shown before the keys, e.g. "hold". */
   note?: string;
+  /** A key of the game's console, not one of Pipit's own actions. */
+  game?: boolean;
 }
 
-const SYSTEMS: { id: System; name: string; accept: string; files: string }[] = [
+interface Section {
+  id: System;
+  name: string;
+  accept: string;
+  /** The files it takes, as the panel names them. */
+  files: string;
+  /** The button's words around `files`, when these are not ROMs. */
+  add?: string;
+  /** Plain lines under the button. */
+  notes?: string[];
+}
+
+const SYSTEMS: Section[] = [
   { id: "gba", name: "GBA", accept: ".gba,application/octet-stream", files: ".gba" },
   { id: "gbc", name: "GBC", accept: ".gb,.gbc,application/octet-stream", files: ".gb or .gbc" },
   { id: "nds", name: "DS", accept: ".nds,application/octet-stream", files: ".nds" },
+  {
+    id: "ps1",
+    name: "PS1",
+    // Phones know no type for these names, and would grey the files out without the last two.
+    accept: ".exe,.ps-exe,.psexe,.psx,application/x-msdownload,application/octet-stream",
+    files: ".exe",
+    add: "Add a program (<code>.exe</code>)",
+    notes: [
+      "Your own games and programs. Pipit is not connected to, affiliated with or endorsed by Sony.",
+      "Programs can draw. There are no discs, sound or controller yet.",
+    ],
+  },
 ];
 
 /**
@@ -88,7 +114,7 @@ export class Library {
         <div class="add-row">
           <label class="add-rom">
             <input type="file" accept="${s.accept}" multiple hidden />
-            <span class="btn btn-primary">Add a <code>${s.files}</code> ROM</span>
+            <span class="btn btn-primary">${s.add ?? `Add a <code>${s.files}</code> ROM`}</span>
           </label>
           <span class="info">
             <button type="button" class="info-btn" aria-label="Which files can I add?" aria-expanded="false">
@@ -97,6 +123,8 @@ export class Library {
             <span class="info-pop" role="tooltip"><code>${s.files}</code> files you own, including your own builds and hacks.</span>
           </span>
         </div>
+        ${(s.notes ?? []).map((note) => `<p class="muted small section-note">${note}</p>`).join("")}
+        <p class="program-error" role="alert" data-error="add-rom"></p>
         <ul class="rom-list" data-system="${s.id}"></ul>
       </section>`,
     );
@@ -104,7 +132,7 @@ export class Library {
       <header class="library-header">
         <h1><img src="${import.meta.env.BASE_URL}icons/icon.svg" alt="" width="36" height="36" /> Pipit</h1>
         <p class="muted">Your games and saves stay on this device unless you share them.</p>
-        <p class="library-transfer"><button class="btn" data-action="receive">Receive from another device…</button><span class="muted small">Hold a game to send it to another device.</span></p>
+        <p class="library-transfer"><button class="btn" data-action="receive">Receive from another device…</button><span class="muted small hold-hint">Hold a game to send it to another device.</span></p>
       </header>
       <nav class="tabs" role="tablist" aria-label="Library">
         ${SYSTEMS.map((s) => tabButton(s.id, s.name, s.id === "gba")).join("")}
@@ -117,7 +145,7 @@ export class Library {
         <div class="alert-body">
           <strong>Keyboard controls</strong>
           <div class="keys"></div>
-          <p class="muted small">Change them in the player&#8217;s ⋯ menu. Controllers work too: press a button on one.</p>
+          <p class="muted small game-key">Change them in the player&#8217;s ⋯ menu. Controllers work too: press a button on one.</p>
         </div>
       </aside>
       <p class="library-version muted small">Pipit ${PIPIT_VERSION}</p>`;
@@ -141,9 +169,22 @@ export class Library {
     }
     for (const input of this.element.querySelectorAll<HTMLInputElement>("input[type=file]")) {
       input.addEventListener("change", async () => {
-        for (const file of input.files ?? []) await storage.addRom(file);
+        const error = input.closest(".tab-panel")!.querySelector<HTMLElement>('[data-error="add-rom"]')!;
+        error.textContent = "";
+        const refused: string[] = [];
+        let added: RomEntry | undefined;
+        for (const file of input.files ?? []) {
+          try {
+            added = await storage.addRom(file);
+          } catch (e) {
+            refused.push(e instanceof Error ? e.message : String(e));
+          }
+        }
+        error.textContent = refused.join(" ");
         input.value = "";
         await this.refresh();
+        // A PlayStation program is known by its bytes, so it may belong under another tab.
+        if (added?.system === "ps1" && !refused.length) this.showTab("ps1");
       });
     }
 
@@ -209,6 +250,8 @@ export class Library {
   }
 
   showTab(id: string) {
+    // The keyboard summary leaves out the game's keys where nothing reads them (see the CSS).
+    this.element.dataset["tab"] = id;
     for (const tab of this.element.querySelectorAll<HTMLButtonElement>(".tab")) {
       const on = tab.dataset["tab"] === id;
       tab.classList.toggle("active", on);
@@ -218,6 +261,8 @@ export class Library {
     for (const panel of this.element.querySelectorAll<HTMLElement>(".tab-panel")) {
       panel.classList.toggle("hidden", panel.dataset["panel"] !== id);
     }
+    // PlayStation programs cannot be sent (see `item`).
+    this.element.querySelector(".hold-hint")!.classList.toggle("hidden", id === "ps1");
     // A folder may have moved since the list was drawn.
     if (id === "other") void this.programList?.check();
   }
@@ -228,7 +273,7 @@ export class Library {
     keys.replaceChildren();
     for (const row of rows) {
       const item = document.createElement("div");
-      item.className = "key-row";
+      item.className = row.game ? "key-row game-key" : "key-row";
       const action = document.createElement("span");
       action.className = "key-action";
       action.textContent = row.action;
@@ -259,7 +304,7 @@ export class Library {
       if (mine.length === 0) {
         const empty = document.createElement("li");
         empty.className = "muted empty";
-        empty.textContent = `No games yet. Add a ${system.files} file to get started.`;
+        empty.textContent = `${system.id === "ps1" ? "No programs yet. Add an" : "No games yet. Add a"} ${system.files} file to get started.`;
         list.append(empty);
         continue;
       }
@@ -364,11 +409,22 @@ export class Library {
       <button class="btn small rom-ask" data-action="ask-works">Does this game work?</button>
       <button class="btn btn-icon rom-delete" title="Remove from library" aria-label="Remove">&#10005;</button>`;
     item.querySelector(".rom-name")!.textContent = entry.name;
+    const main = item.querySelector<HTMLButtonElement>(".rom-main")!;
+    if (entry.system === "ps1") {
+      // Its file names nothing, no memory card is there to keep a save on, and
+      // the Pipit of another device may be too old to know PlayStation programs.
+      // The game list has no PlayStation yet (see `CONSOLES` in gamelist/entry.ts).
+      item.querySelector(".rom-ask")!.remove();
+      item.querySelector(".rom-meta")!.textContent = sizeText(entry.size);
+      main.title = "Run";
+      main.addEventListener("click", () => this.onPlay(entry));
+      this.wireDelete(item, entry, "its save states");
+      return item;
+    }
     const { name, number } = entry.header ?? { name: entry.title, number: entry.gameCode };
     item.querySelector(".rom-meta")!.textContent = [name || "Untitled", number, `${(entry.size / 1048576).toFixed(1)} MB`]
       .filter(Boolean)
       .join(" · ");
-    const main = item.querySelector<HTMLButtonElement>(".rom-main")!;
     main.title = "Play; hold to send to another device";
     // A long press (or a right click) sends the game, with a ring around the
     // entry filling as the controller toggle's does; the click that follows a
@@ -420,20 +476,24 @@ export class Library {
       mark.innerHTML = icon("sync", 16);
       item.querySelector(".rom-name")!.append(mark);
     }
-    item.querySelector(".rom-delete")!.addEventListener("click", async () => {
-      if (confirm(`Remove "${entry.name}" and all its saves from this device?`)) {
-        await storage.deleteRom(entry.id);
-        await this.refresh();
-      }
-    });
     const ask = item.querySelector<HTMLButtonElement>(".rom-ask")!;
     ask.setAttribute("aria-label", `Does this game work? ${entry.name}`);
     ask.addEventListener("click", () => this.onAsk(entry));
+    this.wireDelete(item, entry, "all its saves");
     const saves = this.saveList(entry);
     item.querySelector(".rom-delete")!.before(saves.toggle);
     item.append(saves.panel);
     item.classList.add("has-saves");
     return item;
+  }
+
+  private wireDelete(item: HTMLElement, entry: RomEntry, what: string) {
+    item.querySelector(".rom-delete")!.addEventListener("click", async () => {
+      if (confirm(`Remove "${entry.name}" and ${what} from this device?`)) {
+        await storage.deleteRom(entry.id);
+        await this.refresh();
+      }
+    });
   }
 
   /** The game's save files, unfolding under its entry. */
@@ -484,13 +544,18 @@ export class Library {
   }
 }
 
+function sizeText(size: number): string {
+  return (
+    size >= 1048576 ? `${(size / 1048576).toFixed(1)} MB`
+    : size >= 1024 ? `${Math.round(size / 1024)} KB`
+    : `${size} bytes`
+  );
+}
+
 /** "Saved 07/12/2026, 14:02 · 128 KB", or "Empty". */
 function saveDetail(save: SaveInfo): string {
   if (save.size === 0) return "Empty";
-  const size =
-    save.size >= 1048576 ? `${(save.size / 1048576).toFixed(1)} MB`
-    : save.size >= 1024 ? `${Math.round(save.size / 1024)} KB`
-    : `${save.size} bytes`;
+  const size = sizeText(save.size);
   const when = save.updatedAt ? `Saved ${new Date(save.updatedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}` : "Saved before dates were kept";
   return `${when} · ${size}`;
 }

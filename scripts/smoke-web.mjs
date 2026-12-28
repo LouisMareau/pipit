@@ -2,6 +2,7 @@
 // End-to-end smoke test for the web app, with no dependencies: drives a headless
 // Chrome/Edge over the DevTools protocol, adds a ROM through the real file input,
 // starts it, and checks that frames are being drawn and no errors were logged.
+// PlayStation is checked with a program made on the spot (lib/ps1-demo.mjs).
 //
 //   node scripts/smoke-web.mjs <rom.gba> [url] [screenshot.png]
 //
@@ -11,6 +12,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, sleep } from "./lib/cdp.mjs";
+import { checkPs1 } from "./lib/ps1-web-check.mjs";
 
 const [romArg, url = "http://localhost:4173", shotArg, gbRomArg, ndsRomArg] = process.argv.slice(2);
 if (!romArg) {
@@ -23,7 +25,8 @@ const screenshot = resolve(shotArg ?? join(root, "build", "smoke.png"));
 // The library names a game after its file, minus the extension.
 const romTitle = basename(rom).replace(/\.gba$/i, "");
 
-const { send, evaluate, pressKey, logs, close, newWindow } = await launch(url, { mute: true });
+const page = await launch(url, { mute: true });
+const { send, evaluate, pressKey, logs, close, newWindow } = page;
 await sleep(1500);
 
 const dumpLogs = () => {
@@ -731,6 +734,9 @@ if (ndsRomArg) {
   await sleep(500);
 }
 
+// PlayStation: its own part, once (lag between players changes nothing there).
+const ps1Wrong = laggy ? [] : await checkPs1(page, join(dirname(screenshot), "smoke-ps1"));
+
 const problems = logs.filter((l) => /^(error|exception)/.test(l));
 const landingOk = (l) =>
   l.activeTab === "GBA" &&
@@ -748,6 +754,7 @@ close();
 // source, so a red CI log names the cause; one that throws has failed too.
 const checks = [
   () => problems.length,
+  () => ps1Wrong.length,
   () => litPixels === 0,
   () => !/\d+ fps/.test(fps),
   () => savedToast !== "State 1 saved",

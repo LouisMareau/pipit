@@ -8,7 +8,7 @@ import type { System } from "../../types";
 export interface GameHeader {
   /** What the game calls itself; empty when its header has no name. */
   name: string;
-  /** The game code, or `H-XX` for a Game Boy game without one; empty when an Advance or DS game has none. */
+  /** The game code, or `H-XX` for a Game Boy game without one; empty when an Advance or DS game has none, and for a PlayStation program. */
   number: string;
 }
 
@@ -30,6 +30,8 @@ export interface KnownGame {
 /** The name and number in a ROM's header. Bytes past the end of the file read as 00. */
 export function headerIdentity(system: System, rom: Uint8Array): GameHeader {
   if (system === "gbc") return gameBoyIdentity(rom);
+  // A PlayStation program's header holds addresses and sizes, not a name.
+  if (system === "ps1") return { name: "", number: "" };
   // GBATEK: the DS header starts with the title and game code; the Advance's are at A0h.
   const at = system === "nds" ? 0 : 0xa0;
   return { name: cleanText(field(rom, at, 12)), number: gameCode(rom, at + 12) };

@@ -12,7 +12,7 @@ import type { Pending, Role, SessionStart } from "../platform/netplay";
 import { connect, generateCode, hashRom, LinkSession, listen } from "../platform/netplay";
 import { FramePacer } from "../platform/pacer";
 import * as storage from "../platform/storage";
-import type { ControllerMapping, DsUser, ProgramEntry, ResolvedTouchLayout, RomEntry, SaveFile, SaveInfo, Settings, Slot2Load, TouchLayout } from "../types";
+import type { ControllerMapping, DsUser, ProgramEntry, ResolvedTouchLayout, RomEntry, SaveFile, SaveInfo, Settings, Slot2Load, System, TouchLayout } from "../types";
 import { DEFAULT_CONNECTION, DEFAULT_KEYBOARD, DEFAULT_MAPPING, Key, PEN_DOWN, PEN_INCLUDED, SAVE_TYPES, STATE_SLOTS } from "../types";
 import { DsSettings } from "./ds-settings";
 import { TransferDialog } from "./transfer-dialog";
@@ -70,6 +70,14 @@ interface TestHooks {
 interface SaveTarget {
   romId: string;
   saveId: string | null;
+}
+
+/** A television's shape, which a PlayStation picture of any size fills. */
+const TELEVISION = 4 / 3;
+
+/** What the player reads once a PlayStation program runs no more (see `Emulator.stopped`). */
+function stoppedText(missing: string): string {
+  return missing ? `This program stopped: it needs something Pipit does not do yet (${missing}).` : "This program has ended.";
 }
 
 /** The name of a received save whose sender (an older Pipit) gave none. */
@@ -226,11 +234,11 @@ export class App {
           <button class="btn btn-icon" data-action="back" title="Library" aria-label="Library">${icon("back")}</button>
           <span class="toolbar-spacer"></span>
           <button class="link-pill" data-action="link-stats" aria-pressed="false" aria-label="Session details" title="Round trip / delay — click for the session's details"><span class="link-pill-ping">–</span><span class="link-pill-sep">/</span><span class="link-pill-delay">–</span></button>
-          <span class="toolbar-controller"></span>
+          <span class="toolbar-controller" data-not="ps1"></span>
           <button class="btn btn-icon" data-action="pause" title="Pause" aria-label="Pause">${icon("pause")}</button>
           <button class="btn btn-icon" data-action="fast" title="Fast-forward" aria-label="Fast-forward">${icon("fastForward")}</button>
           <button class="btn btn-icon" data-action="shot" title="Screenshot" aria-label="Screenshot">${icon("camera")}</button>
-          <button class="btn btn-icon" data-action="settings" title="Game settings" aria-label="Game settings" aria-expanded="false">${icon("gear")}</button>
+          <button class="btn btn-icon" data-action="settings" title="Game settings" aria-label="Game settings" aria-expanded="false" data-not="ps1">${icon("gear")}</button>
           <button class="btn btn-icon" data-action="menu" title="More" aria-label="More">${icon("more")}</button>
         </div>
       </div>
@@ -238,6 +246,7 @@ export class App {
         <div class="screen-box"></div>
         <button class="menu-fab" data-action="menu" title="Menu" aria-label="Menu">${icon("menu", 22)}</button>
         <div class="link-wait">Waiting for your partner…</div>
+        <p class="stopped-line hidden" role="status"></p>
         <div class="link-stats hidden" role="dialog" aria-label="Session details">
           <dl>
             <dt>Players</dt><dd data-stat="players">—</dd>
@@ -265,9 +274,9 @@ export class App {
           <div class="slots"><span class="small">Load</span>${slotButtons("load-state")}</div>
           <p class="muted small">Shift+F1–F3 saves, F1–F3 loads.</p>
         </div>
-        <button class="btn" data-action="ask-works">Does this game work?</button>
-        <h4>Link cable</h4>
-        <button class="btn" data-action="link">Play together…</button>
+        <button class="btn" data-action="ask-works" data-not="ps1">Does this game work?</button>
+        <h4 data-not="ps1">Link cable</h4>
+        <button class="btn" data-action="link" data-not="ps1">Play together…</button>
         <button class="btn hidden" data-action="leave-link">Leave the session</button>
         <button class="btn hidden" data-action="copy-link-log" title="What the session did, for bug reports; the browser console (F12) shows it too">Copy session log</button>
         <label class="row link-view hidden"><span>Watch</span><select data-view></select></label>
@@ -276,22 +285,22 @@ export class App {
         <label class="row ds-only"><span>GBA slot</span><select data-slot2></select></label>
         <label class="row ds-only" title="Pipit tells the card's save chip from the game's first write; name it when a game loses its save"><span>Save chip</span><select data-save-type>${SAVE_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
         <button class="btn ds-only" data-action="ds-settings">Console settings…</button>
-        <h4>Keyboard</h4>
-        <button class="btn" data-action="keyboard">Change key bindings…</button>
-        <h4>Battery save</h4>
-        <button class="btn" data-action="export">Export save (.sav)</button>
-        <button class="btn" data-action="import">Import save (.sav)</button>
+        <h4 data-not="ps1">Keyboard</h4>
+        <button class="btn" data-action="keyboard" data-not="ps1">Change key bindings…</button>
+        <h4 data-not="ps1">Battery save</h4>
+        <button class="btn" data-action="export" data-not="ps1">Export save (.sav)</button>
+        <button class="btn" data-action="import" data-not="ps1">Import save (.sav)</button>
         <h4>Settings</h4>
-        <label class="row"><span>Touch layout</span>
+        <label class="row" data-not="ps1"><span>Touch layout</span>
           <select data-setting="touchLayout">
             <option value="auto">Auto (GBA in landscape, GBA SP in portrait)</option>
             <option value="gba">GBA — controls beside the screen</option>
             <option value="gbasp">GBA SP — controls below the screen</option>
           </select>
         </label>
-        <button class="btn" data-action="edit-layout">Edit touch layout…</button>
+        <button class="btn" data-action="edit-layout" data-not="ps1">Edit touch layout…</button>
         <label class="row"><input type="checkbox" data-setting="integerScale" /><span>Integer pixel scaling</span></label>
-        <label class="row"><input type="checkbox" data-setting="alwaysShowTouch" /><span>Always show touch controls</span></label>
+        <label class="row" data-not="ps1"><input type="checkbox" data-setting="alwaysShowTouch" /><span>Always show touch controls</span></label>
         <button class="btn" data-action="fullscreen">Fullscreen</button>
       </div>
       <div class="game-settings hidden" role="dialog" aria-label="Game settings">
@@ -554,7 +563,7 @@ export class App {
     let targetId = view.identical?.id ?? null;
     try {
       if (received.rom && choice.rom !== "skip") {
-        const extension = { gba: ".gba", gbc: ".gbc", nds: ".nds" }[offer.rom.system];
+        const extension = { gba: ".gba", gbc: ".gbc", nds: ".nds", ps1: ".exe" }[offer.rom.system];
         const entry = await storage.addRom(new File([received.rom], `${offer.rom.name}${extension}`));
         if (entry.id !== offer.rom.id) {
           await storage.deleteRom(entry.id);
@@ -727,6 +736,7 @@ export class App {
     this.current = entry;
     this.paused = false;
     this.player.querySelector(".menu-title")!.textContent = entry.name;
+    this.showStopped(undefined);
     this.setMenuOpen(false);
     this.library.element.classList.add("hidden");
     this.player.classList.remove("hidden");
@@ -794,17 +804,19 @@ export class App {
         this.nextSaveTarget = null;
         this.latestSave = null;
       }
-      this.screen.setSize(width, height);
-      this.layoutEditor.setScreenAspect(width / height);
+      this.setPictureSize(width, height);
       this.setRunning(true);
     });
     this.emulator.on("hash", (frame, hash) => this.session?.reportHash(frame, hash));
     const fpsLabel = this.player.querySelector<HTMLElement>(".toolbar-fps")!;
     let lastFpsText = "";
-    this.emulator.on("frame", (pixels, audio, fps, maxGapMs, sides, activity, rumble) => {
+    this.emulator.on("frame", ({ pixels, width, height, rate, stopped, audio, fps, maxGapMs, sides, activity, rumble }) => {
       this.logLinkStatus(fps, maxGapMs, activity);
       this.input.setRumble(rumble === true);
+      this.pacer.setRate(rate);
+      this.setPictureSize(width, height);
       this.screen.draw(pixels);
+      this.showStopped(stopped);
       this.emulator.returnFrame(pixels);
       for (const side of sides ?? []) {
         this.sideScreens.draw(side.player, side.pixels);
@@ -848,6 +860,26 @@ export class App {
     });
     this.emulator.on("error", (message) => this.toast(message));
   }
+
+  /** Fits the screen to the console's picture, which a PlayStation program can change while it runs. */
+  private setPictureSize(width: number, height: number) {
+    const { screen } = this;
+    if (screen.width === width && screen.height === height && this.pictureOf === this.current?.system) return;
+    this.pictureOf = this.current?.system;
+    screen.setSize(width, height, this.pictureOf === "ps1" ? TELEVISION : null);
+    this.layoutEditor.setScreenAspect(screen.aspect);
+  }
+  private pictureOf: System | undefined;
+
+  /** The line under the picture of a program that runs no more; gone while it runs. */
+  private showStopped(missing: string | undefined) {
+    if (missing === this.stopped) return;
+    this.stopped = missing;
+    const line = this.player.querySelector<HTMLElement>(".stopped-line")!;
+    line.textContent = missing === undefined ? "" : stoppedText(missing);
+    line.classList.toggle("hidden", missing === undefined);
+  }
+  private stopped: string | undefined;
 
   // Controller toggle: detection drives the button; the button drives the input.
   /** Whether a controller was present at the last detection, for the connect/disconnect notices. */
@@ -911,12 +943,12 @@ export class App {
     this.input.setKeyboardMapping(m);
     const k = (code: string) => keyLabel(code);
     this.library.setKeys([
-      { action: "D-pad", keys: [k(m.Up), k(m.Down), k(m.Left), k(m.Right)] },
-      { action: "A", keys: [k(m.A)] },
-      { action: "B", keys: [k(m.B)] },
-      { action: "Start", keys: [k(m.Start)] },
-      { action: "Select", keys: [k(m.Select)] },
-      { action: "L / R", keys: [k(m.L), k(m.R)] },
+      { action: "D-pad", keys: [k(m.Up), k(m.Down), k(m.Left), k(m.Right)], game: true },
+      { action: "A", keys: [k(m.A)], game: true },
+      { action: "B", keys: [k(m.B)], game: true },
+      { action: "Start", keys: [k(m.Start)], game: true },
+      { action: "Select", keys: [k(m.Select)], game: true },
+      { action: "L / R", keys: [k(m.L), k(m.R)], game: true },
       { action: "Fast-forward", keys: [k(m.FastForward)], note: "hold" },
       { action: "Pause", keys: [k(m.Pause)] },
     ]);
@@ -1628,10 +1660,12 @@ export class App {
     const coarse = matchMedia("(pointer: coarse)").matches;
     const chosen: TouchLayout = this.settings.touchLayout;
     const layout = chosen === "auto" ? (landscape ? "gba" : "gbasp") : chosen;
-    const touchOn = coarse || this.settings.alwaysShowTouch;
+    const touchWanted = coarse || this.settings.alwaysShowTouch;
+    // The PlayStation has no controller yet: no touch controls, and the toolbar stays.
+    const touchOn = touchWanted && this.current?.system !== "ps1";
     this.player.dataset["layout"] = layout;
     this.player.classList.toggle("touch-on", touchOn);
-    this.hosted.applyLayout(layout, touchOn);
+    this.hosted.applyLayout(layout, touchWanted);
 
     // Rotating the device while editing ends the edit: the layouts are per orientation.
     if (this.layoutEditor.isOpen && layout !== this.resolvedLayout) {

@@ -1,6 +1,6 @@
 [package]
 name = "pipit-wasm"
-description = "WebAssembly bindings exposing pipit-gba to the web app"
+description = "WebAssembly bindings exposing the emulation cores to the web app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,5 +14,6 @@ crate-type = ["cdylib", "rlib"]
 pipit-gba = { workspace = true }
 pipit-gbc = { workspace = true }
 pipit-nds = { workspace = true }
+pipit-ps1 = { workspace = true }
 wasm-bindgen = { workspace = true }
 js-sys = { workspace = true }

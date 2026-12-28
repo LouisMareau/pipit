@@ -1,9 +1,13 @@
 //! The memory map and what each access costs.
 
-use crate::dma::{ClearList, Dma, LIST_END};
+use crate::dma::Dma;
+use crate::events::{self, Due};
+use crate::gpu::{Gpu, Vram};
 use crate::irq::Irq;
 use crate::placeholders::{self, Cop2};
-use crate::standin::{self, Stop};
+use crate::standin::{self, Interrupts, Stop};
+use crate::timers::Timers;
+use crate::video::Video;
 use pipit_common::snapshot;
 use pipit_mips::{BusError, Cpu};
 use serde::{Deserialize, Serialize};
@@ -13,8 +17,10 @@ pub const SCRATCHPAD_SIZE: usize = 1 << 10;
 pub const ROM_SIZE: usize = 512 << 10;
 
 /// RAM repeats up to here with the setting the console starts with (nugget
-/// `bus-boundary`). Changing that setting has no effect yet.
-const RAM_WINDOW: u32 = 8 << 20;
+/// `bus-boundary`). Of the others only a second bank has an effect.
+pub(crate) const RAM_WINDOW: u32 = 8 << 20;
+/// The end of the second bank, where consoles have no memory.
+const SECOND_BANK_END: u32 = 16 << 20;
 
 /// Cycles beyond the instruction's own. The card for exact timing replaces this
 /// table. Stores cost nothing, because the queue they wait in is not modelled.
@@ -27,8 +33,6 @@ mod cost {
     pub const FETCH: u64 = 6;
     /// **Placeholder:** each further word of a cache fill.
     pub const FETCH_NEXT: u64 = 1;
-    /// DMA channel 6, for each word (psx-spx).
-    pub const DMA_WORD: u64 = 1;
 }
 
 /// The memory control registers at 1F801000h as start-up code leaves them (the
@@ -48,6 +52,8 @@ const MEMORY_CONTROL: [u32; 9] = [
 ];
 /// The RAM setting at 1F801060h: 2 MB, repeated to 8 MB (psx-spx).
 const RAM_CONTROL: u32 = 0x0000_0B88;
+/// With these set there are two banks of 8 MB (nugget `list-end-window`).
+const SECOND_BANK: u32 = 0xF << 8;
 
 /// Everything the processor reaches. The arrays never move: see [`crate::Ps1`].
 #[derive(Serialize, Deserialize)]
@@ -60,10 +66,16 @@ pub struct Bus {
     #[serde(skip, default = "placeholders::rom")]
     pub rom: Box<[u8; ROM_SIZE]>,
     pub irq: Irq,
-    pub dma: Dma,
+    pub dma: Dma<7>,
+    pub timers: Timers<3>,
+    pub video: Video,
+    pub gpu: Gpu,
+    pub vram: Vram,
+    pub(crate) due: Due,
     pub(crate) memory_control: [u32; 9],
     pub(crate) ram_control: u32,
     pub(crate) cop2: Cop2,
+    pub(crate) interrupts: Interrupts,
     /// Why the program stopped, if it did.
     pub(crate) stop: Option<Stop>,
     /// Printed and not yet taken. What was printed cannot be taken back, so it
@@ -150,15 +162,23 @@ fn store(memory: &mut [u8], at: usize, width: u32, value: u32) {
 
 impl Bus {
     pub(crate) fn new() -> Self {
+        let video = Video::default();
+        let due = Due { video: video.next_event(), timers: u64::MAX, dma: u64::MAX };
         Self {
             ram: zeroed(),
             scratchpad: zeroed(),
             rom: placeholders::rom(),
             irq: Irq::default(),
-            dma: Dma::default(),
+            dma: events::new_dma(),
+            timers: Timers::default(),
+            video,
+            gpu: Gpu::default(),
+            vram: Vram::default(),
+            due,
             memory_control: MEMORY_CONTROL,
             ram_control: RAM_CONTROL,
             cop2: Cop2::default(),
+            interrupts: Interrupts::default(),
             stop: None,
             text: Vec::new(),
         }
@@ -173,9 +193,15 @@ impl Bus {
             rom: _,
             irq,
             dma,
+            timers,
+            video,
+            gpu,
+            vram,
+            due,
             memory_control,
             ram_control,
             cop2,
+            interrupts,
             stop,
             text: _,
         } = from;
@@ -183,9 +209,15 @@ impl Bus {
         self.scratchpad.copy_from_slice(&scratchpad[..]);
         self.irq = irq;
         self.dma = dma;
+        self.timers = timers;
+        self.video = video;
+        self.gpu = gpu;
+        self.vram.restore(&vram);
+        self.due = due;
         self.memory_control = memory_control;
         self.ram_control = ram_control;
         self.cop2 = cop2;
+        self.interrupts = interrupts;
         self.stop = stop;
     }
 
@@ -214,13 +246,37 @@ impl Bus {
         Some(u32::from_le_bytes(bytes))
     }
 
+    /// The word at `at`, below `RAM_SIZE`.
+    pub(crate) fn ram_word(&self, at: usize) -> u32 {
+        load(&self.ram[..], at, 4)
+    }
+
+    pub(crate) fn has_second_bank(&self) -> bool {
+        self.ram_control & SECOND_BANK == SECOND_BANK
+    }
+
+    /// An address nothing else answers: the second bank, if it is switched on, or
+    /// nothing. What is read there is left over on the bus, all ones here.
+    #[cold]
+    fn beyond(&self, addr: u32) -> Result<(), BusError> {
+        let bank = matches!(addr >> 29, 0 | 4 | 5) && addr & 0x1FFF_FFFF < SECOND_BANK_END;
+        if bank && self.has_second_bank() {
+            Ok(())
+        } else {
+            Err(BusError)
+        }
+    }
+
     /// Reads the word of a device at `offset`, a multiple of 4.
-    fn read_io(&self, offset: u32) -> u32 {
+    fn read_io(&mut self, clock: u64, offset: u32) -> u32 {
+        self.catch_up(clock);
         match offset {
             0x000..=0x023 => self.memory_control[offset as usize / 4],
             0x060 => self.ram_control,
             0x070 | 0x074 => self.irq.read(offset == 0x074),
             0x080..=0x0FF => self.dma.read(offset - 0x080),
+            0x100..=0x12F => self.read_timers(clock, offset - 0x100),
+            0x810 | 0x814 => self.read_gpu(clock, offset == 0x814),
             _ => placeholders::read(offset),
         }
     }
@@ -229,6 +285,7 @@ impl Bus {
     /// up by the byte it starts at (psx-spx, "I/O Write Datasize"). The DMA counts
     /// are the exception.
     fn write_io(&mut self, clock: &mut u64, offset: u32, width: u32, value: u32) {
+        self.catch_up(*clock);
         let lane = 8 * (offset & 3);
         let offset = offset & !3;
         let word = value << lane;
@@ -244,39 +301,33 @@ impl Bus {
                 } else {
                     word
                 };
-                if let Some(list) = self.dma.write(offset, word) {
-                    self.clear_list(clock, &list);
-                }
+                self.write_dma(*clock, offset, word);
             }
+            0x100..=0x12F => self.write_timers(*clock, offset - 0x100, word),
+            0x810 | 0x814 => self.write_gpu(clock, offset == 0x814, word),
             _ => {}
         }
-    }
-
-    /// DMA channel 6: each word holds the address of the one below it, and the
-    /// last one ends the list.
-    fn clear_list(&mut self, clock: &mut u64, list: &ClearList) {
-        let mut address = list.address;
-        for left in (0..list.words).rev() {
-            let below = address.wrapping_sub(4) & 0x00FF_FFFC;
-            // Beyond the RAM area nothing is written (psx-spx).
-            if address < RAM_WINDOW {
-                let value = if left == 0 { LIST_END } else { below };
-                self.write_ram(address as usize % RAM_SIZE, 4, value);
-            }
-            address = below;
-        }
-        *clock += u64::from(list.words) * cost::DMA_WORD;
     }
 }
 
 impl pipit_mips::Bus for Bus {
     #[inline]
     fn read(&mut self, clock: &mut u64, addr: u32, width: u32) -> Result<u32, BusError> {
-        let (value, cycles) = match Area::of(addr)? {
+        let area = match Area::of(addr) {
+            Ok(area) => area,
+            Err(_) => {
+                self.beyond(addr)?;
+                *clock += cost::RAM;
+                return Ok(u32::MAX);
+            }
+        };
+        let (value, cycles) = match area {
             Area::Ram(at) => (load(&self.ram[..], at, width), cost::RAM),
             Area::Scratchpad(at) => (load(&self.scratchpad[..], at, width), 0),
             Area::Rom(at) => (load(&self.rom[..], at, width), cost::DEVICE),
-            Area::Io(offset) => (self.read_io(offset & !3) >> (8 * (offset & 3)), cost::DEVICE),
+            Area::Io(offset) => {
+                (self.read_io(*clock, offset & !3) >> (8 * (offset & 3)), cost::DEVICE)
+            }
             Area::Expansion => (u32::MAX, cost::DEVICE),
         };
         *clock += cycles;
@@ -291,7 +342,10 @@ impl pipit_mips::Bus for Bus {
         width: u32,
         value: u32,
     ) -> Result<(), BusError> {
-        match Area::of(addr)? {
+        let Ok(area) = Area::of(addr) else {
+            return self.beyond(addr);
+        };
+        match area {
             Area::Ram(at) => self.write_ram(at, width, value),
             Area::Scratchpad(at) => store(&mut self.scratchpad[..], at, width, value),
             Area::Io(offset) => self.write_io(clock, offset, width, value),
@@ -333,6 +387,17 @@ impl pipit_mips::Bus for Bus {
     #[inline]
     fn irq_line(&self) -> bool {
         self.irq.line()
+    }
+
+    #[inline]
+    fn deadline(&self) -> u64 {
+        // What was sent to be drawn is drawn before anything else happens.
+        // A program that has stopped goes no further.
+        if self.gpu.has_work() || self.stop.is_some() {
+            0
+        } else {
+            self.first_event()
+        }
     }
 
     fn breakpoint(&mut self, cpu: &mut Cpu, opcode: u32) -> bool {
@@ -407,7 +472,7 @@ mod tests {
         for addr in [0x1F00_0000, 0x1F07_FFFC, 0x1F80_2000, 0x1FA0_0000] {
             assert_eq!(read(&mut bus, addr, 4), Ok(u32::MAX), "{addr:08X}");
         }
-        assert_eq!(read(&mut bus, 0x1F80_1814, 4), Ok(0x1C00_0000), "graphics ready");
+        assert_eq!(read(&mut bus, 0x1F80_1814, 4), Ok(0x1480_2000), "graphics idle");
     }
 
     #[test]
@@ -443,6 +508,8 @@ mod tests {
         ] {
             bus.write(&mut clock, addr, 4, value).unwrap();
         }
+        assert_eq!(clock, 0, "it waits for the end of the instruction");
+        bus.run_events(&mut clock, &mut crate::Software);
         let words = [0x0FFC, 0x1000, 0x1004, 0x1008, 0x100C].map(|a| bus.peek_word(a).unwrap());
         assert_eq!(words, [0, 0x00FF_FFFF, 0x1000, 0x1004, 0]);
         assert_eq!(clock, 3);

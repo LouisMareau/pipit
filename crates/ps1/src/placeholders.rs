@@ -6,18 +6,10 @@ use serde::{Deserialize, Serialize};
 
 /// Reads a word of a device that is not built. Writes to them are ignored.
 ///
-/// - Graphics, 1F801810h-1F801817h (the card for pictures, timers and memory
-///   transfers): the status at 1F801814h always says "ready", for commands (bit
-///   26), for reading (27) and for DMA (28); programs wait for these.
-/// - Timers, 1F801100h (the same card); controller and serial ports, 1F801040h;
-///   CD-ROM, 1F801800h; video decoder, 1F801820h; sound, 1F801C00h (their own
-///   cards): 0.
-pub(crate) fn read(offset: u32) -> u32 {
-    if offset == 0x814 {
-        1 << 26 | 1 << 27 | 1 << 28
-    } else {
-        0
-    }
+/// Controller and serial ports, 1F801040h; CD-ROM, 1F801800h; video decoder,
+/// 1F801820h; sound, 1F801C00h (their own cards): all read 0.
+pub(crate) fn read(_offset: u32) -> u32 {
+    0
 }
 
 /// The start-up ROM: zeros, except the instructions "return" and "no operation"

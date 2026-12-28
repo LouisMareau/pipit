@@ -34,7 +34,7 @@ cargo install wasm-bindgen-cli --version <version>
 
 ## The library's tabs
 
-The startup page (`ui/library.ts`) has one tab per console, then an **Other** tab pinned to the right end of the strip. Each console tab comes from the `SYSTEMS` list and holds an Add ROM row and its list of games; `refresh()` only walks that list. **Other** is not a console, so it is written by hand after the console tabs and is not in `SYSTEMS`. It has its own panel (`data-panel="other"`, built by `otherPanel()`) that holds the user's saved programs and emulators. Every tab, Other included, goes through `showTab()`. The library opens on GBA every time; no tab, Other included, is remembered.
+The startup page (`ui/library.ts`) has one tab per console, then an **Other** tab pinned to the right end of the strip. Each console tab comes from the `SYSTEMS` list and holds an Add ROM row and its list of games; `refresh()` only walks that list. **Other** is not a console, so it is written by hand after the console tabs and is not in `SYSTEMS`. It has its own panel (`data-panel="other"`, built by `otherPanel()`) that holds the user's saved programs and emulators. Every tab, Other included, goes through `showTab()`. The library opens on GBA every time; no tab, Other included, is remembered. The **PS1** tab's button reads **Add a program (.exe)**; a file is taken only if it starts with `PS-X EXE`, and in the player the controls that would do nothing are hidden (`data-not="ps1"`). See [adding a PlayStation program](../docs/getting-started.md#playstation-add-a-program-and-watch-it-draw).
 
 Launching a program needs the desktop app. In a browser or on a phone the Other panel only says so: no button, no list, and the programs store is never opened. The panel tells the two apart with `isDesktop()` from `platform/desktop.ts`, which checks for Tauri's `__TAURI_INTERNALS__` marker on `window`. `main.ts` uses the same helper to skip the service worker inside the desktop app.
 
@@ -75,7 +75,8 @@ While a game runs, the top bar has a gear button, **Game settings**, just before
 
 - The emulator core runs in a Web Worker (`platform/worker.ts`). It paces itself to
   59.73 Hz, posts each frame's pixels and audio to the UI thread, and reports save
-  data whenever the game writes its backup memory.
+  data whenever the game writes its backup memory. A PlayStation program sets its
+  own rate, about 60 or 50 Hz, and picture size; each frame carries both.
 - Audio goes to an `AudioWorklet` with a small ring buffer that resamples 32768 Hz
   to the device rate.
 - ROMs, saves and settings live in IndexedDB. Games and saves leave the device only when the player sends a game or plays together. A player may also choose to send an answer about a game to GitHub, which holds [only a few fields](../docs/legal.md#what-an-entry-holds); how that is built is in [docs/game-list.md](../docs/game-list.md#asking-and-sending).

@@ -7,10 +7,9 @@
 // Sent entries hold the headings and wordings, so changing one breaks reading
 // the older ones.
 
-import type { System } from "../../types";
-import type { Answer, Entry } from "./entry";
+import type { Answer, Entry, ListedSystem } from "./entry";
 
-export const CONSOLE_WORDS: Record<System, string> = {
+export const CONSOLE_WORDS: Record<ListedSystem, string> = {
   gbc: "Game Boy / Color",
   gba: "Game Boy Advance",
   nds: "DS",

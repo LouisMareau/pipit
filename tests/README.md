@@ -34,28 +34,30 @@ cargo test --workspace
 
 ## PlayStation
 
-This first stage runs free test programs that check the processor and print what they found. It shows no pictures, plays no sound, reads no discs and runs no games.
+Free test programs check the processor, memory transfers, timers and drawing. The core plays no sound, reads no discs and runs no games. To add a program in the web app, see [getting-started.md](../docs/getting-started.md#playstation-add-a-program-and-watch-it-draw).
 
 ### Get the test files
 
 Run these from the repository root. Nothing they fetch is committed.
 
-**The test programs** (`cpu`, `load-delay` and `icache`, from nugget) have to be built, on Linux or in WSL, with `git`, `make` and Ubuntu's `g++-mipsel-linux-gnu`. From a Windows terminal with WSL Ubuntu:
+**The nugget programs** (processor, transfer, timer and drawing tests) have to be built, on Linux or in WSL, with `git`, `make` and Ubuntu's `g++-mipsel-linux-gnu`. From a Windows terminal with WSL Ubuntu:
 
 ```bash
 wsl sudo apt-get install g++-mipsel-linux-gnu make git   # once
 wsl sh scripts/build-ps1-tests.sh
 ```
 
-On Linux, or inside WSL, leave out the `wsl`. The programs land in `tests/roms/ps1/nugget/`. CI also keeps the ones it built: the `ps1-tests` download on a run's page, to be unpacked into that folder. In a git worktree made by Windows, the script builds the programs under WSL but its last check stops with a git error.
+On Linux, or inside WSL, leave out the `wsl`. The programs land in `tests/roms/ps1/nugget/`: the processor ones there, the others in `dma/`, `timers/` and `raster/` under it. CI also keeps the ones it built: the `ps1-tests` download on a run's page, to be unpacked into that folder. In a git worktree made by Windows, the script builds the programs under WSL but its last check stops with a git error.
 
 nugget's repository also holds the source of a BIOS, which must never reach this folder. The script therefore checks out only the files it needs, outside the project, and copies in only the finished programs. Never clone nugget inside the project. `sh scripts/check-no-bios-source.sh` checks the folder, and both scripts run it at the end.
 
-**The processor test data** (SingleStepTests r3000) is a download:
+**The processor test data and the picture programs** are fetched ready-made: SingleStepTests r3000, and eleven drawing programs of ps1-tests, each with a `vram.png` showing what video memory should hold afterwards. The script needs `curl`, `tar`, `unzip` and `sha256sum`.
 
 ```bash
 sh scripts/fetch-ps1-tests.sh
 ```
+
+They land in `tests/roms/ps1/r3000/` and `tests/roms/ps1/ps1-tests/`. A folder that is already there is not fetched again. The picture programs are only run, never committed or shipped ([why](../docs/sources.md#ps1-tests-drawing-programs)), and their pictures are not used as screenshots.
 
 ### Run one program
 
@@ -63,17 +65,30 @@ sh scripts/fetch-ps1-tests.sh
 cargo run --release -p pipit-cli -- exe tests/roms/ps1/nugget/cpu.ps-exe
 ```
 
-It prints the program's own text, then one line with the result. Replace `cpu` with `load-delay` or `icache` for the others. As recorded today:
+It prints the program's own text, then one line with the result: exit code 0 for a pass, 1 for a fail. Other programs are in the folders named above, such as `nugget/dma/edges.ps-exe` or `nugget/raster/lines.ps-exe`. As recorded today (cases passed, without the `finishes` lines):
 
-| Program | Last lines | Exit code |
-|---------|------------|-----------|
-| `cpu` | `Result: PASS, 23 of 23` | 0 |
-| `load-delay` | `Result: PASS, 8 of 8` | 0 |
-| `icache` | `Result: FAIL, 19 of 24`, then the five failed cases | 1 |
+| Programs | Passed | What fails |
+|----------|--------|------------|
+| `cpu`, `load-delay` | 23 of 23, 8 of 8 | |
+| `icache` | 20 of 24 | needs the video decoder, the disc drive, sound, and a cartridge ROM with its timer |
+| `dma/dma`, `dma/list-end-window` | 26 of 26, 4 of 4 | |
+| `dma/edges` | 29 of 36 | the disc drive, the processor running from its cache during a transfer, and stray memory writes when a transfer is stopped (some of these also need the video decoder or sound) |
+| `dma/ram-edge` | 15 of 41 | sound, video decoder |
+| `dma/rewrite2` | 6 of 14 | sound, and `c_cancel`, whose cause is not known |
+| `timers/timers`, `timers/irq-modes` | 33 of 33, 22 of 22 | |
+| `raster/*` (28 programs) | all cases | |
 
-The five `icache` failures are expected: they need graphics, the video decoder, the disc drive, sound and a cartridge ROM with its timer, none of which is built. `Result: no test result: …` (exit code 2) means the program printed no usable summary; the line says how it stopped.
+Every failing case has its reason in `expectations/ps1.txt`.
 
-Options: `--max-instructions N` (default 300,000,000), `--raw` (keep the colour codes in the text), `--regs` (registers at the end), `--trace N` with `--trace-skip M` (print instructions as they run).
+A picture program prints no summary and never ends, so give it a number of frames and ask for the picture:
+
+```bash
+cargo run --release -p pipit-cli -- exe tests/roms/ps1/ps1-tests/triangle/triangle.ps-exe --frames 120 --vram-png build/triangle.png
+```
+
+`Result: no test result: …` (exit code 2) is expected then: it means the program printed no usable summary, and the line says how it stopped.
+
+Options: `--frames N` (stop after N frames), `--vram-png PATH` (all of video memory, 1024 x 512, at the end), `--screenshot PATH` (the picture on the screen at the end), `--max-instructions N` (default 300,000,000), `--raw` (keep the colour codes in the text), `--regs` (registers at the end), `--trace N` with `--trace-skip M` (print instructions as they run).
 
 ### Run the tests
 
@@ -87,13 +102,17 @@ A test whose files are missing is skipped. With `PIPIT_REQUIRE_PS1_TESTS=1`, as 
 |------|----------------|
 | `crates/mips/tests/r3000.rs` | SingleStepTests r3000: 1,000 cases for each of 55 instructions |
 | `crates/mips/tests/processor.rs` | Delays, exceptions, interrupts, the cache and coprocessors, in cases written from the documents |
-| `crates/ps1/tests/nugget.rs` | Every case the three programs report |
+| `crates/ps1/tests/nugget.rs` | Every case the nugget programs report, and that each program finishes |
+| `crates/ps1/tests/pictures.rs` | The eleven ps1-tests pictures, by the number of pixels that differ. What came out is left in `build/ps1/pictures/` |
 | `crates/ps1/tests/console.rs` | The console around the processor, including that a restored save state continues identically |
 | `crates/ps1/tests/compare.rs` | That two runs can be compared step by step and the first difference is named |
+| unit tests in `crates/ps1/src/` | Parts of the core on their own |
+
+The web app's side is checked by `scripts/smoke-web.mjs` (see [CONTRIBUTING.md](../CONTRIBUTING.md#before-you-push)) with a small drawing program of Pipit's own, written on the spot by `scripts/lib/ps1-demo.mjs` at 60 and 50 frames a second. It needs none of the files above. Its screenshots land in `smoke-ps1/` beside the smoke test's screenshot.
 
 ### The recorded results
 
-`tests/expectations/ps1.txt` holds what every r3000 instruction and every program case does today. A run fails when a result gets worse, when it gets better and the file does not say so, and when a recorded test does not run or a new one is not recorded. To write down better and new results (PowerShell):
+`tests/expectations/ps1.txt` holds what every r3000 instruction, every program case and every picture does today. A result is `pass`, `fail`, a count out of 1,000, or for a picture `d` and the number of pixels that differ (`d0` is a match, lower is better). Each nugget program also has a `finishes` line, so that one that hangs or stops early can be recorded. A run fails when a result gets worse, when it gets better and the file does not say so, and when a recorded test does not run or a new one is not recorded. To write down better and new results (PowerShell):
 
 ```powershell
 $env:PIPIT_RECORD = 1
@@ -109,6 +128,8 @@ Recording refuses anything worse: only an edit by hand lowers a result. Every re
 
 - **SingleStepTests r3000 comes from another emulator** (ares), not from a console. Passing it means Pipit agrees with that emulator. It has no coprocessor, interrupt, bus error or cache cases.
 - **Nothing was run on a console by this project.** The nugget programs expect what their authors measured on consoles, and only for the cases they contain.
-- **Timing is not proven.** Some memory costs in `crates/ps1/src/memory.rs` are placeholders.
-- **The devices are stand-ins.** Apart from the interrupt controller and one DMA channel, unbuilt hardware answers with fixed values, and the few BIOS calls the programs make are answered by test scaffolding (`crates/ps1/src/standin.rs`), not by a BIOS.
+- **Timing is not proven.** Some memory costs in `crates/ps1/src/memory.rs` are placeholders, and the drawing times in `gpu/cost.rs` are estimates: no source states them.
+- **Some hardware is missing.** Sound, the video decoder, the disc drive, controllers, memory cards and the geometry processor are not built; where a program touches them it gets a fixed stand-in. The few BIOS calls the programs make are answered by test scaffolding (`crates/ps1/src/standin.rs`), not by a BIOS.
+- **The pictures are not all console-checked.** ps1-tests does not say where its pictures came from. Three differ: `clut-cache`, `lines` and `transparency`, with the reasons in the results file.
+- **Some drawing rules are assumed or not modelled:** overlapping copies wider than 16 pixels, mirrored rectangles with an odd texture start, and drawing to the displayed field in interlaced mode.
 - **The comparison of two runs has no second backend yet.** It is tested with the interpreter against itself and against a deliberately faulty copy.

@@ -57,7 +57,7 @@ impl<B: Bus> Backend<B> for Interpreter {
             let step = step(config, cpu, bus, length == 0);
             length += 1;
             if grain == Grain::Instruction || ends_block(&step, cpu, length) {
-                if cpu.clock >= until {
+                if cpu.clock >= until.min(bus.deadline()) {
                     return;
                 }
                 length = 0;

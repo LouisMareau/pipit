@@ -113,7 +113,8 @@ export class ReportDialog {
   /** Asks about `rom`. Its header and its file's fingerprint say which game it is: never the file's name, nor the older `title`. */
   open(rom: RomEntry) {
     const { name = "", number = "" } = rom.header ?? {};
-    this.game = name || number ? { console: rom.system ?? "gba", name, number, fingerprint: fileFingerprint(rom.id) } : null;
+    const system = rom.system ?? "gba";
+    this.game = system !== "ps1" && (name || number) ? { console: system, name, number, fingerprint: fileFingerprint(rom.id) } : null;
     this.find<HTMLFormElement>("form").reset();
     this.element.classList.remove("hidden");
     if (this.game) {

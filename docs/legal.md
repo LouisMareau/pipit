@@ -34,9 +34,14 @@ This is what the code does, from reading it. No legal conclusion is drawn, and n
 
 ## PlayStation (in progress)
 
-Only the first stage exists: the processor and enough around it to run free test programs. It contains no BIOS. The few BIOS calls those programs make are answered by test scaffolding, which the writer of the BIOS is not to read. The rest of this section is the plan.
+The processor, memory transfers, timers and drawing exist, enough to run small programs from the web app or the command line. Games do not run.
 
-- **Documentation:** the main source will be psx-spx. It says itself that part of it comes from Sony's confidential material. Pipit takes facts from it, never its text.
+- **No BIOS.** The few BIOS calls the test programs make are answered by test scaffolding, which the web app uses too. It is not a BIOS, and the writer of the BIOS is not to read it.
+- **No programs included.** You add your own. A free demo that the [build page](getting-started.md#playstation-add-a-program-and-watch-it-draw) names states no licence that was seen, so it is not part of Pipit.
+- **Documentation:** the main source is psx-spx. It says itself that part of it comes from Sony's confidential material. Pipit takes facts from it, never its text.
+
+The rest of this section is the plan for the BIOS.
+
 - **The BIOS** will be independently written, by three separate roles, each filled by an AI model:
   - A **describer** writes down numbered facts in its own words, each with its source. No code.
   - A **writer**, starting fresh, works from those facts, the processor's manual and Pipit's own code. It is not given Sony's BIOS, a disassembly of it or the source of another BIOS.

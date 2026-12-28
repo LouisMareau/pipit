@@ -7,7 +7,8 @@ Thanks for looking! A few conventions keep the project easy to navigate.
 | You are changing… | Put it in |
 |-------------------|-----------|
 | How the GBA is emulated (CPU, memory, video, audio, saves, BIOS) | `crates/gba/src/<subsystem>/` |
-| How the PlayStation is emulated | the processor in `crates/mips/src/`, the console around it in `crates/ps1/src/` |
+| How the PlayStation is emulated | the processor in `crates/mips/src/`, the console around it in `crates/ps1/src/` (transfers in `dma.rs`, counters in `timers.rs`, the screen clock in `video.rs`, drawing in `gpu/`, the shown picture in `screen.rs`) |
+| The homemade PlayStation program the web check plays | `scripts/lib/ps1-demo.mjs`, checked by `scripts/lib/ps1-web-check.mjs` |
 | The recorded PlayStation test results | `tests/expectations/ps1.txt` (rules in [tests/README.md](tests/README.md#the-recorded-results)) |
 | What JavaScript can call | `crates/wasm/` |
 | Command-line tooling, test harness glue | `crates/cli/` |
@@ -33,6 +34,7 @@ Never commit ROMs, saves or BIOS files. `.gitignore` blocks the common extension
 - Comments explain *why*, and point at the hardware behaviour being modelled
   (cite [GBATEK](https://problemkaputt.de/gbatek.htm) sections where useful).
 - Keep modules focused: one hardware block per module.
+- PlayStation: take facts from psx-spx's `stable` branch, never its text, and no code from GPL emulators or DuckStation.
 
 ## Tests
 
@@ -43,6 +45,12 @@ cargo test --workspace
 
 New emulation behaviour should come with a test — either a unit test next to the code
 or an expectation in `tests/expectations/` for a test ROM.
+
+For the PlayStation alone, after fetching and building its test files ([tests/README.md](tests/README.md#playstation)):
+
+```bash
+cargo test --release -p pipit-mips -p pipit-ps1
+```
 
 ## Rust version
 
@@ -66,7 +74,7 @@ cargo build --release -p pipit-ps1 --target wasm32-unknown-unknown
 (cd web && npm ci && npm run lint && npm test && npm run build)
 ```
 
-Then serve the build in a second terminal with `cd web && npx vite preview --port 4173 --strictPort`, and run the smoke test twice, the second time with a simulated slow connection. Each run must end with `SMOKE TEST PASSED`; a failure names the checks that failed. Leave any connected controller untouched meanwhile.
+Then serve the build in a second terminal with `cd web && npx vite preview --port 4173 --strictPort`, and run the smoke test twice, the second time with a simulated slow connection. Each run must end with `SMOKE TEST PASSED`; a failure names the checks that failed. Leave any connected controller untouched meanwhile. The first run also plays the homemade PlayStation program and leaves its screenshots in `build/smoke-ps1/`.
 
 ```bash
 node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:4173/?link=local" build/smoke.png tests/roms/acid2/cgb-acid2.gbc tests/roms/nds/WordleDS.nds

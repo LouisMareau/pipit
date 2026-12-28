@@ -1,4 +1,4 @@
-//! The interrupt controller. No device requests an interrupt at this stage.
+//! The interrupt controller.
 
 use serde::{Deserialize, Serialize};
 

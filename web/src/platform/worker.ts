@@ -12,7 +12,7 @@ import type { DsUser, FromWorker, LinkLoad, Slot2Load, System, ToWorker } from "
 
 const SAVE_CHECK_FRAMES = 60;
 /** `system` as the WASM side numbers it. */
-const SYSTEM_CODES: Record<System, number> = { gba: 0, gbc: 1, nds: 2 };
+const SYSTEM_CODES: Record<System, number> = { gba: 0, gbc: 1, nds: 2, ps1: 3 };
 /** On a link, how often the state digest is reported for comparison with the partner's. */
 const HASH_FRAMES = 60;
 
@@ -138,6 +138,8 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
         emulator?.load_state(new Uint8Array(msg.data));
         emulator?.refresh_frame();
         postFrame();
+        // Fast-forward halts at a program that has stopped; this state may run.
+        if (fastForward && running) startFastForward();
       } catch (error) {
         post({ type: "error", message: String(error) });
       }
@@ -164,6 +166,8 @@ async function load(
   try {
     await ensureWasm();
     emulator?.free();
+    // Nothing may use the freed one when the new game is refused below.
+    emulator = null;
     lastSave = save;
     // Frame buffers are sized for the console; the pool may hold the other size.
     spareBuffers.length = 0;
@@ -226,7 +230,7 @@ function startFastForward() {
   if (fastForwardTimer !== null) return;
   const burst = () => {
     fastForwardTimer = null;
-    if (!running || !fastForward || !emulator) return;
+    if (!running || !fastForward || !emulator || emulator.stopped() !== undefined) return;
     const deadline = performance.now() + 12;
     let n = 0;
     while (performance.now() < deadline && n < 8) {
@@ -244,7 +248,8 @@ function stopFastForward() {
 }
 
 function step() {
-  if (!emulator) return;
+  // A program that has stopped keeps its last picture.
+  if (!emulator || emulator.stopped() !== undefined) return;
   emulator.run_frame();
   frameCounter++;
 
@@ -306,7 +311,12 @@ function postFrame() {
   if (!emulator || !memory) return;
   const len = emulator.frame_len();
   const copy = (ptr: number) => {
-    const buffer = spareBuffers.pop() ?? new ArrayBuffer(len);
+    let buffer = spareBuffers.pop();
+    if (!buffer || buffer.byteLength !== len) {
+      // The picture changed size: the other spares have the old one too.
+      spareBuffers.length = 0;
+      buffer = new ArrayBuffer(len);
+    }
     new Uint8Array(buffer).set(new Uint8Array(memory!.buffer, ptr, len));
     return buffer;
   };
@@ -326,7 +336,23 @@ function postFrame() {
   }
   const activity = linked ? emulator.link_activity() : undefined;
   const rumble = emulator.take_rumble();
-  post({ type: "frame", pixels, audio, fps, maxGapMs, sides, activity, rumble }, transfer);
+  post(
+    {
+      type: "frame",
+      pixels,
+      width: emulator.width(),
+      height: emulator.height(),
+      rate: emulator.frame_rate(),
+      stopped: emulator.stopped(),
+      audio,
+      fps,
+      maxGapMs,
+      sides,
+      activity,
+      rumble,
+    },
+    transfer,
+  );
 }
 
 function sendSlot2Save() {

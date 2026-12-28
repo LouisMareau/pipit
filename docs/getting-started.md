@@ -51,7 +51,7 @@ crates/   Rust workspace — the emulator
   gbc/    pipit-gbc   the Game Boy / Game Boy Color core
   nds/    pipit-nds   the Nintendo DS core: both CPUs, the 2D and 3D engines, sound, touch, clock, saves, wireless
   mips/   pipit-mips  the MIPS R3000A interpreter, the PlayStation's processor
-  ps1/    pipit-ps1   the PlayStation core, first stage: runs test programs only
+  ps1/    pipit-ps1   the PlayStation core, still early: small programs that draw, no discs or sound
   common/ pipit-common  what the cores share: the save state file format, recorded test results
   wasm/   pipit-wasm  WebAssembly bindings for the web app
   cli/    pipit-cli   headless runner: tests, screenshots, benchmarks
@@ -66,7 +66,26 @@ build/    All build outputs (gitignored)
 Each piece has one home: emulation logic only ever lives in the core crates, anything a
 user sees lives in `web/`, and nothing is written outside `build/` when building.
 
-The PlayStation core has no pictures, sound, discs or games yet. To run one of its test programs, see [tests/README.md](../tests/README.md#playstation).
+## PlayStation: add a program and watch it draw
+
+Pipit can run a small PlayStation program and show what it draws, in the web app. Pipit is not connected to, affiliated with or endorsed by Sony. It comes with no programs, games or BIOS.
+
+A free demo to try is `RenderPolygon16BPP.exe`, from Peter Lemon's public `PSX` repository on GitHub, in the folder `GPU/16BPP/RenderPolygon`. No licence was seen there, so Pipit does not include it: you get the one file yourself. **Nobody on this project has run it in Pipit yet.** It was picked because it asks the least of the emulator: it draws shapes and needs no controller, sound, disc or BIOS.
+
+1. Get `RenderPolygon16BPP.exe` from that folder.
+2. Open Pipit in the browser (from a copy of the source: `cd web && npm install && npm run dev`, see [web/README.md](../web/README.md#running)).
+3. Choose the **PS1** tab.
+4. Press **Add a program (.exe)** and pick the file.
+5. Click the program in the list. It should draw on the screen and go on until you leave.
+
+While it runs you can pause, fast-forward, use three save states, take a screenshot and go full screen.
+
+If something goes wrong:
+
+- **The file is refused.** Only PlayStation program files are taken: they start with `PS-X EXE` and are about 2 MB at most. A Windows program or a disc image is not one.
+- **"This program stopped: it needs something Pipit does not do yet".** The program asked for a part that is not built. The words in brackets name it.
+
+What Pipit does not do yet: 3D (the console's geometry processor), controllers, memory cards, discs, sound and videos. There is no BIOS either: Pipit answers only the few BIOS calls its test programs make. PlayStation programs have no save files, link play, sending to another device or "Does this game work?" answer. How long drawing takes is an estimate of ours, not a measurement. What the tests show and do not show is in [tests/README.md](../tests/README.md#playstation).
 
 ## Status
 

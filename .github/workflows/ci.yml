@@ -87,4 +87,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: web-smoke-screenshot
-          path: build/smoke.png
+          path: |
+            build/smoke.png
+            build/smoke-ps1/*.png

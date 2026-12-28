@@ -1749,6 +1749,35 @@ body[data-chrome="drawer"] .toast {
   display: none;
 }
 
+/* What would do nothing for a PlayStation program: it has no link, sound,
+   controller or memory card yet, and its colours are as on a television. */
+.player[data-system="ps1"] [data-not="ps1"],
+.library[data-tab="ps1"] .game-key {
+  display: none;
+}
+
+.section-note {
+  margin: 0 0 6px;
+}
+
+.program-error[data-error="add-rom"] {
+  margin-bottom: 10px;
+}
+
+/* Why a PlayStation program runs no more, over the bottom of its last picture. */
+.stopped-line {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+
 /* DS console settings: the fields fill the row. */
 .ds-settings .row > input[type="text"],
 .ds-settings .row > select {

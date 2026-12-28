@@ -91,7 +91,7 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Link:** <https://github.com/psx-spx/psx-spx.github.io/blob/stable/docs/README.md> (site: <https://psx-spx.consoledev.net>), read at commit `6d7d1bc106a7e0b616b0330fe58401ab1ba57f0f` of 2026-10-08
 - **Maker:** the psx-spx group; its text is an edition of Martin "nocash" Korth's PlayStation specifications
 - **Licence:** none. Its README says the rights to republish the original were never properly obtained. No licence file was seen, though the file list read was cut short.
-- **Learned:** delays, exception codes and vectors, system registers, multiply and divide times, and the instruction cache with its control register, from the pages on the CPU, the memory map and memory control. For the console around it: which registers exist and how wide a store to them is, the interrupt controller, DMA channel 6, and the header of a program file, from the pages on the I/O map, interrupts, DMA channels, unpredictable things and CD-ROM file formats. Facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console.
+- **Learned:** delays, exception codes and vectors, system registers, multiply and divide times, and the instruction cache with its control register, from the pages on the CPU, the memory map and memory control. For the console around it: which registers exist and how wide a store to them is, the interrupt controller, and the header of a program file, from the pages on the I/O map, interrupts, unpredictable things and CD-ROM file formats. For transfers, counters and the screen clock: the DMA registers, transfer modes and cycles per word (`dmachannels.md`), the counters' modes, clocks and gates (`timers.md`), and the video clocks, lines per field, dot widths, display settings, status bits and the length of each command (`graphicsprocessingunitgpu.md`). For drawing, from the same page: what each command draws, texture pages, windows and colour tables, blending, the dither table, the mask bit, and copies to, from and inside video memory. For the timing and the shown picture, from the same page: the queue of 16 words, when each ready bit is on, the size and place of the picture in each mode, 24-bit pixels and the field rates. It states no drawing times: those in `crates/ps1/src/gpu/cost.rs` are Pipit's own estimates. From `kernelbios.md`: the two calls with which a program takes interrupts (`B0h:19h`, `B0h:17h`). Facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console.
 - **Also used for:** the [BIOS facts on start-up and ordinary calls](ps1-bios/facts-calls.md), from `kernelbios.md` and `cdromfileformats.md`, and the [BIOS facts on interrupts, events, threads and timers](ps1-bios/facts-events.md), from `kernelbios.md`, `interrupts.md` and `timers.md`, and the [BIOS facts on the controller port and memory cards](ps1-bios/facts-pad-card.md), from `controllersandmemorycards.md`, `serialinterfacessio.md` and `kernelbios.md`, read on 2026-12-27 through a page-fetching tool.
 - **Will also be used for:** the rest of the console, under the same rule
 - **Public:** openly published. Its README also says that much of it was taken or reworded from material Sony kept confidential, and warns that work built on it cannot claim to be free of that origin.
@@ -105,6 +105,61 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Learned from what the tests expect:** nested delay slots (`cpu`), coprocessor branches (`cop-branch`), cache fills and shared lines (`icache`), the gaps between devices (`io-map`), and how a test prints, reports and ends, with the few BIOS calls it makes (`crates/ps1/src/standin.rs` and `report.rs`)
 - **Used for:** `pipit exe` runs its programs `cpu`, `load-delay` and `icache`. `scripts/build-ps1-tests.sh` builds them outside the project, with the test framework [libcester](https://github.com/pcsx-redux/libcester) (MIT) that nugget pins at `1875a92cb29822999642dfb7bfd881eb1247999a`. `crates/ps1/tests/nugget.rs` checks every case. None of it is in the repository.
 - **Not taken:** any code. The repository's `openbios/` folder was not opened.
+- **Public:** an open repository
+
+### nugget, transfer and timer tests
+
+- **Link:** <https://github.com/pcsx-redux/nugget/tree/8c5f24f27c648ca947f102cf0ec603de82d72a15/tests/dma> and [`tests/timers`](https://github.com/pcsx-redux/nugget/tree/8c5f24f27c648ca947f102cf0ec603de82d72a15/tests/timers)
+- **Maker:** PCSX-Redux authors
+- **Licence:** MIT
+- **Read:** 2026-12-27
+- **Learned, measured on consoles:** when the DMA interrupt flags are set, what forcing, pausing and stopping a transfer does, and lengths of 0 (`edges`); what happens at the end of memory (`ram-edge`); the end of a list with a larger memory window (`list-end-window`); which channel goes first among equals (`arbitration`); the time of a long burst (`priority`); when a counter interrupts, what writes to it do and how blanking gates it (`irq-modes`); the reset at the target and the length of a screen line, 3412.5 video cycles in NTSC mode where psx-spx says 3413 (`timers`)
+- **Used for:** `scripts/build-ps1-tests.sh` builds `dma`, `list-end-window`, `rewrite2`, `ram-edge`, `edges`, `timers` and `irq-modes`, and `crates/ps1/tests/nugget.rs` checks every case against `tests/expectations/ps1.txt`, with the reason for each that fails. `arbitration` and `priority` were only read. None of it is in the repository.
+- **Not taken:** any code
+- **Public:** an open repository
+
+### nugget, drawing tests
+
+- **Link:** <https://github.com/pcsx-redux/nugget/tree/8c5f24f27c648ca947f102cf0ec603de82d72a15/tests/gpu/raster>
+- **Maker:** PCSX-Redux authors
+- **Licence:** MIT
+- **Read:** 2026-12-27
+- **Learned, measured on consoles, mostly model SCPH-5501:** which pixels a triangle, a line and a rectangle cover; how colours and texture coordinates change across them and how they are rounded; which edges are too long; how coordinates repeat and meet the drawing area (`cull-disambiguation`); that dithering comes before blending (`dither-semi`)
+- **Used for:** `scripts/build-ps1-tests.sh` builds all 28 programs, and `crates/ps1/tests/nugget.rs` checks every case. None of it is in the repository.
+- **Not taken:** any code
+- **Public:** an open repository
+
+### ps1-tests, drawing programs
+
+- **Link:** <https://github.com/JaCzekanski/ps1-tests/releases/tag/build-158>. SHA-256 of the archive: `5de0e82854c1a511697a7ade381c2d778ec4b2fff4a7d7ac79e8098c35eb859b`
+- **Maker:** Jakub Czekański
+- **Licence:** MIT, for the tests themselves. The programs are linked with PSn00bSDK, whose README says that the code of its geometry library was taken from Sony's libraries. So they are only fetched and run, never committed, bundled or shipped.
+- **Read:** 2026-12-27
+- **Used for:** `scripts/fetch-ps1-tests.sh` downloads eleven programs from `gpu/`, each with a picture of all of video memory, and `crates/ps1/tests/pictures.rs` counts the pixels that differ. The photo in `rectangles` is not Pipit's to show: no picture is committed or used as a screenshot.
+- **Learned from the pictures:** a copy inside video memory reads a row before it writes it (`vram-to-vram-overlap`), a rectangle turned left to right starts at the right texel of a pair (`texture-flip`), and colours along a line are rounded to the nearest (`lines`)
+- **Results from real hardware:** not stated. Where a picture and nugget disagree, nugget counts.
+- **Public:** an open repository
+
+### PSn00bSDK
+
+- **Link:** <https://github.com/Lameguy64/PSn00bSDK>, at commit `b0659ad`
+- **Maker:** Lameguy64 and contributors
+- **Licence:** MPL-2.0. Its README says that the code of its geometry library was taken from Sony's libraries; that part was not read.
+- **Read:** 2026-12-27
+- **Learned:** which BIOS calls the start of a program makes, for the stand-in in `crates/ps1/src/standin.rs`
+- **Not taken:** any code
+- **Public:** an open repository
+
+### PeterLemon/PSX, one demo
+
+- **Link:** <https://github.com/PeterLemon/PSX/tree/6d20c132aba02cf387ed2224993ce9ee9a48e620/GPU/16BPP/RenderPolygon>
+- **Maker:** Peter Lemon
+- **Licence:** none seen (the file listing that was read was cut short)
+- **Read:** 2026-12-27
+- **Used for:** [getting-started.md](getting-started.md#playstation-add-a-program-and-watch-it-draw) names `RenderPolygon16BPP.exe` as a demo a user can get and add by hand. It is never committed, bundled or fetched by a script, and Pipit has not run it.
+- **Learned:** the demo draws through the graphics ports only, and writes commands without waiting
+- **Not taken:** any code
+- **Results from real hardware:** its author writes that they test on a real console only
 - **Public:** an open repository
 
 ### SingleStepTests r3000
@@ -206,14 +261,14 @@ Retail games are also run to compare behaviour. Use your own games. No game is p
 
 ## Planned for PlayStation 1
 
-Only the processor, its memory, a program loader and the BIOS fact lists exist so far, and [their sources](#used-by-the-playstation-core) are listed apart. Everything in this section is **planned use**. All pages were read on 2026-12-26.
+Only the processor, its memory, a program loader, memory transfers, counters, the screen clock, drawing, the shown picture and the BIOS fact lists exist so far, and [their sources](#used-by-the-playstation-core) are listed apart. Everything in this section is **planned use**. All pages were read on 2026-12-26.
 
 ### Test programs and references
 
 | Source | Maker | Licence | Planned use | Results from real hardware |
 |--------|-------|---------|-------------|----------------------------|
 | [nugget `tests/`](https://github.com/pcsx-redux/nugget/tree/main/tests) | PCSX-Redux authors | MIT | proof for most hardware and BIOS stages, and test descriptions for the describer | partly: single tests say they were checked on consoles. Some check OpenBIOS, not the retail BIOS; retail results are the ones to use. |
-| [ps1-tests](https://github.com/JaCzekanski/ps1-tests) | Jakub Czekański | MIT | proof for graphics, geometry, video decoding and disc stages | not stated |
+| [ps1-tests](https://github.com/JaCzekanski/ps1-tests) | Jakub Czekański | MIT | proof for the geometry, video decoding and disc stages | not stated |
 
 Each is public as an open repository under the MIT licence.
 
@@ -238,7 +293,7 @@ Each is public as an open repository under the MIT licence.
 | What | Why |
 |------|-----|
 | psx-spx `master` branch | its README says most recent changes were written by an AI and not all reviewed |
-| PeterLemon/PSX | licence not confirmed |
+| PeterLemon/PSX, as a source of code | licence not confirmed; [one demo](#peterlemonpsx-one-demo) is only named for users |
 | Other emulators (ares, PCSX-Redux, Mednafen/Beetle PSX, DuckStation, PCSX2) | only the checker may compare behaviour and look for similar text; Pipit's writers do not read their source |
 | Disassemblies of Sony's BIOS, leaked development kits, OpenBIOS source | never opened by whoever describes or writes |
 

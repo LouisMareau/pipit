@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
-# Builds nugget's processor test programs (MIT) into tests/roms/ps1/nugget
-# (gitignored). Needs Linux or WSL with git, make and Ubuntu's package
+# Builds nugget's processor, transfer, timer and drawing test programs (MIT) into
+# tests/roms/ps1/nugget (gitignored). Needs Linux or WSL with git, make and Ubuntu's package
 # g++-mipsel-linux-gnu. Run from anywhere: `sh scripts/build-ps1-tests.sh`
 #
 # nugget also holds the source of a BIOS, which must never reach this project's
@@ -12,6 +12,18 @@ project=$(pwd -P)
 
 COMMIT=8c5f24f27c648ca947f102cf0ec603de82d72a15
 PREFIX=mipsel-linux-gnu
+TESTS="cpu/cpu cpu/load-delay cpu/icache
+  dma/dma dma/list-end-window dma/rewrite2 dma/ram-edge dma/edges
+  timers/timers timers/irq-modes"
+RASTER="abr-matrix affine cross-primitive-mask cull-disambiguation cull-thresholds
+  dither dither-classes dither-semi edge-walker-precision edge-walker-stress
+  edges-clipping gouraud-color line-endpoints-mask-bit lines narrow-area quad-flat
+  row-walk-drift semi-gate slanted-gouraud stride-sign-cross stride-sweep
+  tex-depth-3 tex-rect tex-window-exhaustive texture-basic texture-window-8-15
+  uv-boundary uv-overflow"
+for test in $RASTER; do
+  TESTS="$TESTS gpu/raster/$test"
+done
 command -v "$PREFIX-g++" >/dev/null || {
   echo "$PREFIX-g++ not found: install g++-mipsel-linux-gnu" >&2
   exit 1
@@ -45,6 +57,10 @@ esac
 /tests/cpu/icache/
 /tests/cpu/cop0/cester-cop0.c
 /tests/cpu/cop0/exceptions.cpp
+/tests/dma/
+/tests/timers/
+/tests/gpu/common/
+/tests/gpu/raster/
 /third_party/libcester
 /common/crt0/args.c
 /common/crt0/crt0.inc
@@ -52,12 +68,7 @@ esac
 /common/crt0/init-array.h
 /common/crt0/memory-c.c
 /common/crt0/memory-s.s
-/common/hardware/counters.h
-/common/hardware/dma.h
-/common/hardware/hwregs.h
-/common/hardware/hwregs.inc
-/common/hardware/pcsxcmd.h
-/common/hardware/pcsxhw.h
+/common/hardware/
 /common/kernel/pcdrv-probe.h
 /common/kernel/pcdrv.h
 /common/kernel/threads.h
@@ -84,15 +95,22 @@ FILES
     exit 1
   }
   # One after another: they share object files.
-  for name in cpu load-delay icache; do
-    make -C "tests/cpu/$name" PREFIX="$PREFIX" FORMAT=elf32-tradlittlemips all
+  for test in $TESTS; do
+    make -j "$(nproc)" -C "tests/$test" PREFIX="$PREFIX" FORMAT=elf32-tradlittlemips all
   done
 )
 
 out=tests/roms/ps1/nugget
 mkdir -p "$out"
-for name in cpu load-delay icache; do
-  cp "$work/tests/cpu/$name/$name.ps-exe" "$out/"
+for test in $TESTS; do
+  # The processor tests lie in the folder itself, the others in one per group,
+  # because names repeat between groups.
+  group=${test%/*}
+  group=${group#gpu/}
+  [ "$group" = cpu ] && to=$out || to=$out/$group
+  mkdir -p "$to"
+  # Some programs are named after their group as well.
+  cp "$work/tests/$test/"*.ps-exe "$to/${test##*/}.ps-exe"
 done
 cp "$work/LICENSE" "$out/LICENSE-nugget"
 cp "$work/third_party/libcester/LICENSE" "$out/LICENSE-libcester"

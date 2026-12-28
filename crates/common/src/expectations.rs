@@ -17,6 +17,8 @@ pub enum Score {
     Pass,
     /// How many of a test's 1,000 cases passed.
     Count(u32),
+    /// How many pixels of a picture are wrong, written `d12`. Fewer is better.
+    Differ(u32),
 }
 
 impl Score {
@@ -24,20 +26,26 @@ impl Score {
         match text {
             "fail" => Some(Self::Fail),
             "pass" => Some(Self::Pass),
-            _ => text.parse().ok().filter(|&n| n <= ALL).map(Self::Count),
+            _ => match text.strip_prefix('d') {
+                Some(count) => count.parse().ok().map(Self::Differ),
+                None => text.parse().ok().filter(|&n| n <= ALL).map(Self::Count),
+            },
         }
     }
 
     fn perfect(self) -> bool {
-        matches!(self, Self::Pass | Self::Count(ALL))
+        matches!(self, Self::Pass | Self::Count(ALL) | Self::Differ(0))
     }
 
-    /// `None` for a count against a pass or fail.
+    /// Better is greater. `None` for two that measure different things.
     fn against(self, recorded: Self) -> Option<Ordering> {
         match (self, recorded) {
             (Self::Count(a), Self::Count(b)) => Some(a.cmp(&b)),
-            (Self::Count(_), _) | (_, Self::Count(_)) => None,
-            (a, b) => Some((a == Self::Pass).cmp(&(b == Self::Pass))),
+            (Self::Differ(a), Self::Differ(b)) => Some(b.cmp(&a)),
+            (Self::Pass | Self::Fail, Self::Pass | Self::Fail) => {
+                Some((self == Self::Pass).cmp(&(recorded == Self::Pass)))
+            }
+            _ => None,
         }
     }
 }
@@ -48,6 +56,7 @@ impl fmt::Display for Score {
             Self::Fail => f.pad("fail"),
             Self::Pass => f.pad("pass"),
             Self::Count(n) => f.pad(&n.to_string()),
+            Self::Differ(n) => f.pad(&format!("d{n}")),
         }
     }
 }
@@ -178,7 +187,7 @@ pub fn update(record: &str, suite: &str, measured: &[(String, Score)]) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Score::{Count, Fail, Pass};
+    use Score::{Count, Differ, Fail, Pass};
 
     const RECORD: &str = "\
 # suite test result reason
@@ -219,6 +228,29 @@ b two fail no graphics yet
         assert_eq!(text, "a two: better, 991 was 990; record it");
         let text = problem(RECORD, "b", &[("one", Pass), ("two", Pass)]);
         assert_eq!(text, "b two: better, pass was fail; record it");
+    }
+
+    #[test]
+    fn a_picture_is_better_with_fewer_wrong_pixels() {
+        let record = "p one d12 rounding\np two d0";
+        assert_eq!(
+            check(record, "p", &measured(&[("one", Differ(12)), ("two", Differ(0))])),
+            Ok(())
+        );
+        let text = problem(record, "p", &[("one", Differ(13)), ("two", Differ(1))]);
+        assert_eq!(text, "p one: worse, d13 was d12\np two: worse, d1 was d0");
+        let text = problem(record, "p", &[("one", Differ(2)), ("two", Pass)]);
+        assert_eq!(
+            text,
+            "p one: better, d2 was d12; record it\np two: pass cannot be compared with d0"
+        );
+        assert_eq!(
+            problem("p one d1", "p", &[("one", Differ(1))]),
+            "p one: recorded as d1 without a reason"
+        );
+        let updated = update(record, "p", &measured(&[("one", Differ(0)), ("two", Differ(0))]));
+        let line = |test| format!("{:<10} {test:<40} d0\n", "p");
+        assert_eq!(updated.unwrap(), line("one") + "p two d0\n");
     }
 
     #[test]

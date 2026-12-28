@@ -6,7 +6,9 @@
 import type { System } from "../../types";
 import { FINGERPRINT_LENGTH } from "./identity";
 
-const CONSOLES: readonly System[] = ["gbc", "gba", "nds"];
+// Not the PlayStation yet: its programs have no name or number to tell them apart.
+export type ListedSystem = Exclude<System, "ps1">;
+const CONSOLES: readonly ListedSystem[] = ["gbc", "gba", "nds"];
 
 export type Answer = "yes" | "no" | "crashed";
 const ANSWERS: readonly Answer[] = ["yes", "no", "crashed"];
@@ -14,7 +16,7 @@ const ANSWERS: readonly Answer[] = ["yes", "no", "crashed"];
 /** What the player reads and sends. All of it is plain text: show it as text, never as HTML or Markdown. */
 export interface Entry {
   schema: 1;
-  console: System;
+  console: ListedSystem;
   /** From the game's header (identity.ts), like the number; one of the two may be empty. */
   name: string;
   number: string;

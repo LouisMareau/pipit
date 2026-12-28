@@ -6,14 +6,14 @@
 // one emulated frame per refresh on a 60 Hz display (every second refresh on
 // 120 Hz, and so on), which runs the game 0.46 % fast — a difference the audio
 // output absorbs by resampling (see `public/audio-worklet.js`). Displays whose
-// rate is not a multiple of ~60 Hz fall back to time-based pacing.
+// rate is not a multiple of ~60 Hz fall back to time-based pacing, and so does a
+// PlayStation program that draws 50 frames per second on a 60 Hz display.
 //
 // The refresh rate is judged from the last dozen refreshes only. Phones and
 // laptops with adaptive refresh switch between 60 and 120 Hz as the user
 // touches or types, and a judgement that lagged behind would run the game at
 // half or double speed until it caught up.
 
-const FRAME_MS = 1000 / (16_777_216 / 280_896); // 59.7275 Hz
 /** Refresh intervals remembered: enough to ride out dropped frames, few enough to follow a rate change in 0.2 s. */
 const WINDOW = 12;
 
@@ -23,6 +23,8 @@ export class FramePacer {
   private intervals: number[] = [];
   private refreshes = 0;
   private accumulated = 0;
+  /** How long one emulated frame lasts; the GBA's until the console says (see `setRate`). */
+  private frameMs = 1000 / (16_777_216 / 280_896);
   /** Called once per emulated frame that is due. */
   onFrame: () => void = () => {};
   /** How the pacing stands: locked to every nth refresh, or 0 when timing frames by the clock. */
@@ -30,6 +32,11 @@ export class FramePacer {
   /** The refresh rate as judged now, in Hz. */
   get refreshHz(): number {
     return 1000 / this.medianInterval();
+  }
+
+  /** Frames the console draws in a second. */
+  setRate(hz: number) {
+    this.frameMs = 1000 / hz;
   }
 
   start() {
@@ -61,7 +68,7 @@ export class FramePacer {
     }
 
     const refresh = this.medianInterval();
-    const ratio = FRAME_MS / refresh; // 1.005 on 60 Hz, 2.009 on 120 Hz
+    const ratio = this.frameMs / refresh; // 1.005 on 60 Hz, 2.009 on 120 Hz
     const n = Math.round(ratio);
     if (this.intervals.length >= WINDOW * 2 / 3 && n >= 1 && Math.abs(ratio - n) < 0.02 * n) {
       // Display-locked: one emulated frame every n refreshes. The refreshes
@@ -84,9 +91,9 @@ export class FramePacer {
     }
     // Free-running display: emulate by elapsed time, never sprinting after a stall.
     this.locked = 0;
-    this.accumulated = Math.min(this.accumulated + dt, FRAME_MS * 2);
-    while (this.accumulated >= FRAME_MS) {
-      this.accumulated -= FRAME_MS;
+    this.accumulated = Math.min(this.accumulated + dt, this.frameMs * 2);
+    while (this.accumulated >= this.frameMs) {
+      this.accumulated -= this.frameMs;
       this.onFrame();
     }
   };

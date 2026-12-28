@@ -9,6 +9,9 @@
 //! So the first sighting is not trusted: both go back to the last point where
 //! everything was equal, and run again with everything compared at every step.
 
+use crate::dma::{Channel, Dma};
+use crate::gpu::Gpu;
+use crate::video::Video;
 use crate::{exe::ExeError, Backend, Bus, Config, Grain, Interpreter, Machine, Ps1};
 use crate::{StateError, Stop};
 use pipit_mips::Cpu;
@@ -19,7 +22,7 @@ pub struct Options {
     /// What one step is. With `Block` a difference is only known to be somewhere
     /// in a block; it is for backends that cannot stop inside one.
     pub grain: Grain,
-    /// RAM and scratchpad are compared every this many steps, and at the end.
+    /// RAM, scratchpad and video memory are compared every this many steps, and at the end.
     pub full_every: u64,
     /// The comparison ends here if the program has not stopped before.
     pub max_steps: u64,
@@ -210,9 +213,10 @@ impl<A: Backend<Bus>, B: Backend<Bus>> Pair<A, B> {
                 add(name, reference, candidate);
             }
         }
-        let memories: [(&str, &[u8], &[u8]); 2] = [
+        let memories: [(&str, &[u8], &[u8]); 3] = [
             ("ram", &a.bus.ram[..], &b.bus.ram[..]),
             ("scratchpad", &a.bus.scratchpad[..], &b.bus.scratchpad[..]),
+            ("vram", a.bus.vram.bytes(), b.bus.vram.bytes()),
         ];
         for (name, a, b) in memories {
             let words = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
@@ -278,21 +282,48 @@ impl<A: Backend<Bus>, B: Backend<Bus>> Pair<A, B> {
 /// One step of `grain`; none for a program that has stopped. What was printed in
 /// the step before is dropped, so that the text compared is the step's own.
 fn step<B: Backend<Bus>>(console: &mut Ps1<B>, grain: Grain) {
-    let Machine { cpu, bus } = &mut *console.machine;
-    bus.text.clear();
-    if bus.stop.is_none() {
-        let until = cpu.clock + 1;
-        console.backend.run(&Config::PLAYSTATION, cpu, bus, until, grain);
-    }
+    console.machine.bus.text.clear();
+    let until = console.machine.cpu.clock + 1;
+    console.machine.step(&mut console.backend, &mut console.renderer, until, grain);
 }
 
 /// What to compare of a bus: the devices, which is quick, and the memories. The
 /// ROM is left out, because no store reaches it. All fields are named, here and
 /// in [`values`], so that a new one cannot be forgotten.
 fn parts(bus: &Bus) -> (impl PartialEq + '_, impl PartialEq + '_) {
-    let Bus { ram, scratchpad, rom: _, irq, dma, memory_control, ram_control, cop2, stop, text } =
-        bus;
-    ((irq, dma, memory_control, ram_control, cop2, stop, text), (ram, scratchpad))
+    let Bus {
+        ram,
+        scratchpad,
+        rom: _,
+        irq,
+        dma,
+        timers,
+        video,
+        gpu,
+        vram,
+        due,
+        memory_control,
+        ram_control,
+        cop2,
+        interrupts,
+        stop,
+        text,
+    } = bus;
+    let devices = (
+        irq,
+        dma,
+        timers,
+        video,
+        gpu,
+        due,
+        memory_control,
+        ram_control,
+        cop2,
+        interrupts,
+        stop,
+        text,
+    );
+    (devices, (ram, scratchpad, vram))
 }
 
 fn word(bytes: [u8; 4]) -> String {
@@ -334,12 +365,56 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
         rom: _,
         irq,
         dma,
+        timers,
+        video,
+        gpu,
+        vram: _,
+        due,
         memory_control,
         ram_control,
         cop2,
+        interrupts,
         stop,
         text,
     } = &machine.bus;
+    let Dma { channels, enable, interrupt, free_at } = dma;
+    let Video {
+        clock: video_clock,
+        phase,
+        cursor,
+        line,
+        odd_field,
+        hblank,
+        vblank,
+        lines,
+        line_at,
+        dots,
+        dot_phase,
+        start,
+        columns,
+        rows,
+        mode,
+        off,
+        frames,
+        frame_done,
+    } = video;
+    let Gpu {
+        done_at,
+        queue,
+        packet,
+        received,
+        needs,
+        points,
+        upload,
+        download,
+        row,
+        settings,
+        irq: gpu_irq,
+        direction,
+        latch,
+        commands,
+        reads: _,
+    } = gpu;
 
     let mut out = Vec::new();
     let hex = |value: u32| format!("{value:08X}");
@@ -354,9 +429,13 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
     array("memory_control[", "]", memory_control);
     array("cop2.data[", "]", &cop2.data);
     array("cop2.control[", "]", &cop2.control);
-    array("dma.address[", "]", &dma.channels.map(|c| c.address));
-    array("dma.count[", "]", &dma.channels.map(|c| c.count));
-    array("dma.control[", "]", &dma.channels.map(|c| c.control));
+    array("dma.address[", "]", &channels.map(|c| c.address));
+    array("dma.count[", "]", &channels.map(|c| c.count));
+    array("dma.control[", "]", &channels.map(|c| c.control));
+    array("video.columns[", "]", columns);
+    array("video.rows[", "]", rows);
+    array("gpu.packet[", "]", packet);
+    array("gpu.settings[", "]", settings);
     for (name, value) in [
         ("hi", hi),
         ("lo", lo),
@@ -381,16 +460,66 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
         ("ram_control", ram_control),
         ("irq.stat", &irq.stat),
         ("irq.mask", &irq.mask),
-        ("dma.enable", &dma.enable),
-        ("dma.interrupt", &dma.interrupt),
+        ("dma.enable", enable),
+        ("dma.interrupt", interrupt),
+        ("video.start", start),
+        ("video.mode", mode),
+        ("video.off", off),
+        ("gpu.latch", latch),
     ] {
         out.push((name.into(), hex(*value)));
     }
-    for (name, value) in
-        [("clock", clock), ("muldiv_ready", muldiv_ready), ("instructions", instructions)]
-    {
+    for (name, value) in [
+        ("clock", clock),
+        ("muldiv_ready", muldiv_ready),
+        ("instructions", instructions),
+        ("dma.free_at", free_at),
+        ("video.clock", video_clock),
+        ("video.phase", phase),
+        ("video.lines", lines),
+        ("video.frames", frames),
+        ("video.line_at", line_at),
+        ("video.dots", dots),
+        ("video.dot_phase", dot_phase),
+        ("due.video", &due.video),
+        ("due.timers", &due.timers),
+        ("due.dma", &due.dma),
+    ] {
         out.push((name.into(), value.to_string()));
     }
+    for (name, value) in [
+        ("video.cursor", cursor),
+        ("video.line", line),
+        ("gpu.received", received),
+        ("gpu.needs", needs),
+        ("gpu.direction", direction),
+    ] {
+        out.push((name.into(), value.to_string()));
+    }
+    for (name, value) in [
+        ("video.odd_field", odd_field),
+        ("video.hblank", hblank),
+        ("video.vblank", vblank),
+        ("video.frame_done", frame_done),
+        ("gpu.irq", gpu_irq),
+    ] {
+        out.push((name.into(), value.to_string()));
+    }
+    for (n, Channel { begun, waits_until, served, .. }) in channels.iter().enumerate() {
+        let progress = format!("begun {begun}, waits until {waits_until}, served {served}");
+        out.push((format!("dma.progress[{n}]"), progress));
+    }
+    for (n, counter) in timers.counters.iter().enumerate() {
+        out.push((format!("timer[{n}]"), format!("{counter:X?}")));
+    }
+    out.push(("gpu.done_at".into(), format!("{done_at:?}")));
+    out.push(("gpu.queue".into(), format!("{queue:X?}")));
+    out.push(("gpu.points".into(), format!("{points:?}")));
+    out.push(("gpu.upload".into(), format!("{upload:?}")));
+    out.push(("gpu.download".into(), format!("{download:?}")));
+    out.push(("gpu.row".into(), format!("{row:X?}")));
+    out.push(("gpu.commands".into(), format!("{commands:?}")));
+    out.push(("interrupts".into(), format!("{interrupts:X?}")));
     out.push(("stop".into(), format!("{stop:?}")));
     out.push(("text".into(), format!("{:?}", String::from_utf8_lossy(text))));
     out

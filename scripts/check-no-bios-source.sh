@@ -10,10 +10,11 @@ cd "$(dirname "$0")/.."
 
 problems=$(
   if [ -d tests/roms/ps1 ]; then
-    find tests/roms/ps1 ! -type d ! -name '*.ps-exe' ! -name '*.json.bin' ! -name 'LICENSE*' -print
+    find tests/roms/ps1 ! -type d ! -name '*.ps-exe' ! -name '*.json.bin' ! -name 'LICENSE*' \
+      ! -path 'tests/roms/ps1/ps1-tests/*/vram.png' -print
   fi
   find . \( -name node_modules -o -path ./.git \) -prune -o -iname '*openbios*' -print
-  git ls-files -- '*.ps-exe' '*.json.bin'
+  git ls-files -- '*.ps-exe' '*.json.bin' '*vram.png'
 )
 if [ -n "$problems" ]; then
   echo "These must not be in the project folder:" >&2

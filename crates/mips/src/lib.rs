@@ -71,6 +71,11 @@ pub trait Bus {
     ) -> Result<u32, BusError>;
     /// The interrupt controller's output.
     fn irq_line(&self) -> bool;
+    /// The cycle at which something next happens beside the processor. A run ends
+    /// there at the latest, and an access can bring it nearer.
+    fn deadline(&self) -> u64 {
+        u64::MAX
+    }
     /// A `break` instruction: true when the machine handled it, false to raise
     /// the exception. Any load has reached its register, and `cpu.pc` is already
     /// the following instruction; the machine sets `pc` and `next_pc` to go
@@ -107,8 +112,8 @@ pub enum Grain {
 /// Something that runs the processor: the interpreter, or later a translator.
 /// All must leave the same registers, cache, memory and clock at every boundary.
 pub trait Backend<B: Bus> {
-    /// Runs at least one step, and on until `cpu.clock >= until`, checked at
-    /// each boundary of `grain`.
+    /// Runs at least one step, and on until `cpu.clock` has reached `until` or the
+    /// bus's deadline, checked at each boundary of `grain`.
     fn run(&mut self, config: &Config, cpu: &mut Cpu, bus: &mut B, until: u64, grain: Grain);
     /// Memory was replaced from outside (a state or a program was loaded):
     /// forget everything derived from it.

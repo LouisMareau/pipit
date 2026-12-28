@@ -58,7 +58,7 @@ test("parseEntry refuses anything malformed, without throwing", () => {
   for (const bad of [undefined, null, 0, "yes", true, [], {}, [entry()]]) assert.equal(parseEntry(bad), null);
   const wrong = {
     schema: [0, 2, "1", null, undefined],
-    console: ["GBC", "snes", "constructor", "", 1, null, undefined, ["gbc"]],
+    console: ["GBC", "snes", "ps1", "constructor", "", 1, null, undefined, ["gbc"]],
     name: [1, null, undefined, {}, "CAFÉ", "A\nB", "A\u0000", "A\u202eB"],
     number: [1, null, undefined, [], "№1", "A\tB"],
     version: ["", " ", 1, null, undefined, "0.1.0\n", "0.1.0é"],

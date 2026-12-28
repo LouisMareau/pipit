@@ -1,7 +1,9 @@
 //! A whole console: loading programs, printing, stopping and save states. The
 //! programs are written here, opcode by opcode.
 
-use pipit_ps1::{ExeError, Ps1, StateError, Stop};
+use pipit_mips::Bus as _;
+use pipit_ps1::gpu::{Area, Blend, Command, Corner, Depth, Mask, Paint, Texture};
+use pipit_ps1::{ExeError, Interpreter, Ps1, Renderer, StateError, Stop, Vram};
 
 const LOAD: u32 = 0x8001_0000;
 
@@ -58,6 +60,25 @@ fn jal(index: u32) -> u32 {
 }
 fn jr(rs: u32) -> u32 {
     rs << 21 | 0x08
+}
+
+fn beq(rs: u32, rt: u32, offset: i16) -> u32 {
+    0x04 << 26 | rs << 21 | rt << 16 | u32::from(offset as u16)
+}
+fn andi(rt: u32, rs: u32, imm: u32) -> u32 {
+    0x0C << 26 | rs << 21 | rt << 16 | imm
+}
+fn ori(rt: u32, rs: u32, imm: u32) -> u32 {
+    0x0D << 26 | rs << 21 | rt << 16 | imm
+}
+fn or(rd: u32, rs: u32, rt: u32) -> u32 {
+    rs << 21 | rt << 16 | rd << 11 | 0x25
+}
+
+/// Writes `value` to the device register at 1F800000h + `offset`, with 1F80h in
+/// the upper half of r8.
+fn set_register(offset: u32, value: u32) -> [u32; 3] {
+    [lui(9, value >> 16), ori(9, 9, value & 0xFFFF), sw(9, 8, offset)]
 }
 
 /// Counts to 20 in memory and prints a letter each time, then exits with the sum
@@ -255,4 +276,562 @@ fn a_state_that_does_not_fit_changes_nothing() {
     assert_eq!(console.load_state(&state[..state.len() / 2]), Err(StateError::Corrupt));
     assert_eq!(console.load_state(b"PIPD"), Err(StateError::NotAState));
     assert_eq!(console.state_hash(), hash);
+}
+
+const DEVICES: u32 = 0x1F80;
+const I_STAT: u32 = 0x1070;
+const GPU_STATUS: u32 = 0x1814;
+
+#[test]
+fn a_program_that_waits_for_the_screen_gets_there() {
+    // Vertical blanking, asked of the interrupt controller.
+    let blank = [
+        lui(8, DEVICES),
+        lw(9, 8, I_STAT), // loop
+        NOP,
+        andi(9, 9, 1),
+        beq(9, 0, -4),
+        NOP,
+        JR_RA,
+        NOP,
+    ];
+    let mut console = Ps1::new(&program(&blank)).unwrap();
+    assert_eq!(console.run(1_000_000), Stop::Returned);
+    // Within the first field, of 566,121 cycles.
+    assert!((100_000..566_121).contains(&console.machine.cpu.clock));
+
+    // An odd line, which is the sign of the graphics status, and then an even one.
+    let lines = [
+        lui(8, DEVICES),
+        lw(9, 8, GPU_STATUS), // loop
+        lui(10, 0x8000),
+        0x24 | 9 << 21 | 10 << 16 | 9 << 11, // and
+        beq(9, 0, -4),
+        NOP,
+        lw(9, 8, GPU_STATUS), // loop
+        NOP,
+        0x24 | 9 << 21 | 10 << 16 | 9 << 11,
+        bne(9, 0, -4),
+        NOP,
+        JR_RA,
+        NOP,
+    ];
+    let mut console = Ps1::new(&program(&lines)).unwrap();
+    assert_eq!(console.run(1_000_000), Stop::Returned);
+}
+
+#[test]
+fn vertical_blanking_interrupts_the_processor() {
+    // Switched on, and `b .`: nobody handles it, so the program stops there.
+    let code = [&[lui(8, DEVICES)][..], &set_register(0x1074, 1), &[0x1000_FFFF, NOP]].concat();
+    let mut console = Ps1::new(&program(&code)).unwrap();
+    let stop = console.run(1_000_000);
+    assert!(matches!(stop, Stop::Exception { code: 0, .. }), "{stop:?}");
+}
+
+/// Has at the same time: a list of 8 nodes on its way to the graphics chip, 40
+/// words in windows of 4 on their way to the sound chip, and a counter that
+/// interrupts every 102 cycles. Meanwhile it adds up what it sees, 60 times.
+fn busy_program() -> Vec<u8> {
+    const NODES: u32 = 0x0001_2000;
+    let mut code = vec![lui(8, DEVICES)];
+    // The nodes: two settings for the graphics chip each.
+    code.extend([lui(12, 0x8001), lui(13, 0xE100)]);
+    for node in 0..8 {
+        let next = if node == 7 { 0x00FF_FFFF } else { NODES + 16 * (node + 1) };
+        let at = 0x2000 + 16 * node;
+        code.extend([lui(9, 0x200 | next >> 16), ori(9, 9, next & 0xFFFF), sw(9, 12, at)]);
+        code.extend([addiu(9, 13, node as i16), sw(9, 12, at + 4), sw(9, 12, at + 8)]);
+    }
+    for (offset, value) in [
+        (0x1814, 0x0400_0002),                 // the graphics chip wants data
+        (0x10F0, 1 << 11 | 1 << 19),           // channels 2 and 4 on
+        (0x10F4, 1 << 23 | 1 << 20 | 1 << 18), // and their interrupts
+        (0x1128, 100),                         // counter 2: target
+        (0x1124, 1 << 3 | 1 << 4 | 1 << 6),    // reset and interrupt there, for ever
+        (0x10A0, NODES),                       // channel 2
+        (0x10C0, NODES),                       // channel 4
+        (0x10C4, 40),
+        (0x10C8, 0x0100_0101 | 2 << 16 | 4 << 20),
+        (0x10A8, 0x0100_0401),
+    ] {
+        code.extend(set_register(offset, value));
+    }
+    // Only the counter's interrupt is acknowledged: another may come just before.
+    code.extend([addiu(12, 0, !(1 << 6)), addiu(17, 0, 60)]);
+    code.extend([
+        lw(9, 8, I_STAT), // loop
+        lw(10, 8, 0x1120),
+        or(11, 11, 9),
+        addu(16, 16, 10),
+        sw(12, 8, I_STAT),
+        addiu(17, 17, -1),
+        bne(17, 0, -7),
+        addu(16, 16, 9),
+        JR_RA,
+        NOP,
+    ]);
+    program(&code)
+}
+
+#[test]
+fn a_run_restored_among_transfers_and_interrupts_continues_the_same() {
+    let file = busy_program();
+    let mut whole = Ps1::new(&file).unwrap();
+    assert_eq!(whole.run(PLENTY), Stop::Returned);
+    let end = whole.state_hash();
+    assert_eq!(whole.machine.cpu.gpr[11], 1 << 3 | 1 << 6, "both interrupts came");
+
+    let mut console = Ps1::new(&file).unwrap();
+    let mut restored = Ps1::new(&file).unwrap();
+    let (mut in_list, mut in_burst, mut interrupts) = (0, 0, 0);
+    let mut asked = false;
+    while console.step().is_none() {
+        let state = console.save_state();
+        restored.load_state(&state).unwrap();
+        // Only this copy is looked at, because reading a device can change it.
+        let bus = &mut restored.machine.bus;
+        let clock = console.machine.cpu.clock;
+        let mut read = |offset| bus.read(&mut { clock }, 0x1F80_0000 + offset, 4).unwrap();
+        let running = |control: u32| control & 1 << 24 != 0;
+        let list = running(read(0x10A8)) && read(0x10A0) != 0x1_2000;
+        let burst = running(read(0x10C8)) && read(0x10C4) != 40;
+        let now = read(I_STAT) & 1 << 6 != 0;
+        in_list += u32::from(list);
+        in_burst += u32::from(burst);
+        interrupts += u32::from(now && !asked);
+        asked = now;
+        if list || burst || interrupts < 4 {
+            restored.load_state(&state).unwrap();
+            assert_eq!(restored.run(PLENTY), Stop::Returned);
+            assert_eq!(restored.state_hash(), end, "saved at {clock}");
+        }
+    }
+    assert!(in_list > 5 && in_burst > 5 && interrupts > 3, "{in_list} {in_burst} {interrupts}");
+}
+
+const GPU_DATA: u32 = 0x1810;
+
+/// Sends `words` to the graphics chip's data port.
+fn draw(words: &[u32]) -> Vec<u32> {
+    words.iter().flat_map(|&word| set_register(GPU_DATA, word)).collect()
+}
+
+/// Puts `words` into RAM from 80010000h + `at`, with 8001h in the upper half of
+/// r12.
+fn put_words(at: u32, words: &[u32]) -> Vec<u32> {
+    let store = |(i, word): (u32, &u32)| {
+        [lui(9, word >> 16), ori(9, 9, word & 0xFFFF), sw(9, 12, at + 4 * i)]
+    };
+    (0..).zip(words).flat_map(store).collect()
+}
+
+/// Has the channel to the graphics chip run and waits for its end.
+fn transfer(address: u32, length: u32, control: u32) -> Vec<u32> {
+    let mut code: Vec<u32> = [(0x10A0, address), (0x10A4, length), (0x10A8, control)]
+        .into_iter()
+        .flat_map(|(offset, value)| set_register(offset, value))
+        .collect();
+    code.extend([
+        lw(9, 8, 0x10A8), // loop
+        lui(10, 0x0100),
+        0x24 | 9 << 21 | 10 << 16 | 9 << 11, // and
+        bne(9, 0, -4),
+        NOP,
+    ]);
+    code
+}
+
+fn at(x: u32, y: u32) -> u32 {
+    y << 16 | x
+}
+
+/// Keeps the list and draws nothing.
+#[derive(Default)]
+struct Recorder(Vec<Command>);
+
+impl Renderer for Recorder {
+    fn draw(&mut self, _: &mut Vram, command: &Command) {
+        self.0.push(command.clone());
+    }
+}
+
+/// Every kind of drawing, sent by a program, comes to the renderer as plain data,
+/// and video memory changes in no other way.
+#[test]
+fn drawing_reaches_the_renderer_as_a_list_only() {
+    let code = [
+        &[lui(8, DEVICES)][..],
+        &draw(&[
+            0xE100_0000 | 1 << 5 | 1 << 9, // blend by adding, and dither
+            0xE300_0000 | 2 << 10 | 1,
+            0xE400_0000 | 200 << 10 | 300,
+            0xE500_0000 | 10,
+            0xE600_0001,
+            0x02F8_0000, // fill
+            at(16, 1),
+            at(16, 3),
+            0x2A00_00FF, // a semi-transparent shape with four corners
+            at(0, 0),
+            at(8, 0),
+            at(0, 8),
+            at(8, 8),
+            0x4000_FF00, // a line
+            at(0, 0),
+            at(5, 5),
+            0x6500_0000, // a rectangle with a raw texture
+            at(20, 20),
+            0x0040_0201,
+            at(7, 9),
+            0x8000_0000, // a copy
+            at(1, 2),
+            at(3, 4),
+            at(5, 6),
+            0xA000_0000, // an upload
+            at(40, 41),
+            at(2, 1),
+            0x7FFF_1234,
+        ]),
+        &[JR_RA, NOP],
+    ]
+    .concat();
+    let mut console = Ps1::with_parts(&program(&code), Interpreter, Recorder::default()).unwrap();
+    assert_eq!(console.run(PLENTY), Stop::Returned);
+    assert!(console.vram().bytes().iter().all(|&byte| byte == 0));
+
+    let mask = Mask { set: true, keep: false };
+    let plain = Paint {
+        area: Area { left: 1, top: 2, right: 300, bottom: 200 },
+        texture: None,
+        blend: None,
+        dither: false,
+        mask,
+    };
+    let corner = |x, y, color| Corner { x: x + 10, y, color, texel: [0; 2] };
+    let red = |x, y| corner(x, y, [255, 0, 0]);
+    let green = |x, y| corner(x, y, [0, 255, 0]);
+    let added = Paint { blend: Some(Blend::Add), ..plain };
+    let texture = Texture {
+        page: [0, 0],
+        depth: Depth::Four,
+        table: [0, 1],
+        clear: [0; 2],
+        set: [0; 2],
+        raw: true,
+    };
+    let expected = [
+        Command::Fill { x: 16, y: 1, width: 16, height: 3, color: 0x7C00 },
+        Command::Triangle {
+            corners: [red(0, 0), red(8, 0), red(0, 8)],
+            shaded: false,
+            paint: added,
+        },
+        Command::Triangle {
+            corners: [red(8, 0), red(0, 8), red(8, 8)],
+            shaded: false,
+            paint: added,
+        },
+        Command::Line { ends: [green(0, 0), green(5, 5)], paint: Paint { dither: true, ..plain } },
+        Command::Rectangle {
+            at: Corner { texel: [1, 2], ..corner(20, 20, [0; 3]) },
+            width: 7,
+            height: 9,
+            flip: [false; 2],
+            paint: Paint { texture: Some(texture), ..plain },
+        },
+        Command::Copy { from: [1, 2], to: [3, 4], width: 5, height: 6, mask },
+        Command::Write { x: 40, y: 41, pixels: vec![0x1234, 0x7FFF], mask },
+    ];
+    assert_eq!(console.renderer.0, expected);
+}
+
+/// Draws with a linked list, sends a picture of 4 x 2 pixels in blocks, and reads
+/// 16 x 2 pixels back into RAM in blocks.
+fn transferring_program() -> Vec<u8> {
+    let code = [
+        &[lui(8, DEVICES), lui(12, 0x8001)][..],
+        // Two nodes: a red fill, and a green pixel.
+        &put_words(0x2000, &[0x0301_2010, 0x0200_00F8, 0, at(16, 2)]),
+        &put_words(0x2010, &[0x02FF_FFFF, 0x6800_F800, at(2, 1)]),
+        &put_words(0x2100, &[0x0002_0001, 0x0004_0003, 0x0006_0005, 0x0008_0007]),
+        &set_register(0x10F0, 1 << 11),
+        &draw(&[0xE400_0000 | 511 << 10 | 1023]),
+        &set_register(GPU_STATUS, 0x0400_0002),
+        &transfer(0x1_2000, 0, 0x0100_0401),
+        &draw(&[0xA000_0000, at(4, 0), at(4, 2)]),
+        &transfer(0x1_2100, 2 << 16 | 2, 0x0100_0201),
+        &draw(&[0xC000_0000, 0, at(16, 2)]),
+        &set_register(GPU_STATUS, 0x0400_0003),
+        &transfer(0x1_2200, 2 << 16 | 8, 0x0100_0200),
+        &[JR_RA, NOP],
+    ]
+    .concat();
+    program(&code)
+}
+
+#[test]
+fn transfers_draw_and_read_back_what_was_drawn() {
+    let mut console = Ps1::new(&transferring_program()).unwrap();
+    assert_eq!(console.run(PLENTY), Stop::Returned);
+    let mut expected = [[0x1F; 16]; 2];
+    expected[1][2] = 0x1F << 5;
+    expected[0][4..8].copy_from_slice(&[1, 2, 3, 4]);
+    expected[1][4..8].copy_from_slice(&[5, 6, 7, 8]);
+    let read: Vec<u16> = console.machine.bus.ram[0x1_2200..0x1_2240]
+        .chunks(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    assert_eq!(read, expected.concat());
+    let vram = console.vram();
+    let drawn = [0, 1].map(|y| std::array::from_fn(|x| vram.get(x as u32, y)));
+    assert_eq!(drawn, expected);
+}
+
+#[test]
+fn a_run_restored_while_pictures_are_under_way_continues_the_same() {
+    // An upload of 3 x 3 pixels, which ends with half a word, a line of many
+    // points, and a picture read back, all through the port.
+    let code = [
+        &[lui(8, DEVICES)][..],
+        &draw(&[0xE400_0000 | 511 << 10 | 1023, 0xA000_0000, at(1, 1), at(3, 3)]),
+        &draw(&[0x0002_0001, 0x0004_0003, 0x0006_0005, 0x0008_0007, 9]),
+        &draw(&[0x5800_00FF, at(0, 8), 0xFF00, at(6, 8), 0xFF_0000, at(6, 12), 0x5555_5555]),
+        &draw(&[0xC000_0000, at(1, 1), at(3, 3)]),
+        &[lw(16, 8, GPU_DATA), lw(17, 8, GPU_DATA), lw(18, 8, GPU_DATA)],
+        &[lw(19, 8, GPU_DATA), lw(20, 8, GPU_DATA), JR_RA, NOP],
+    ]
+    .concat();
+    let file = program(&code);
+    let mut whole = Ps1::new(&file).unwrap();
+    assert_eq!(whole.run(PLENTY), Stop::Returned);
+    let gpr = &whole.machine.cpu.gpr;
+    assert_eq!(gpr[16..21], [0x0002_0001, 0x0004_0003, 0x0006_0005, 0x0008_0007, 9]);
+    assert_eq!(
+        [(1, 1), (3, 3), (0, 8), (6, 12)].map(|(x, y)| whole.vram().get(x, y)),
+        [1, 9, 0x1F, 0x1F << 10]
+    );
+    let end = whole.state_hash();
+
+    let mut console = Ps1::new(&file).unwrap();
+    let mut restored = Ps1::new(&file).unwrap();
+    // Behind every word: three instructions send one.
+    while console.run(3) == Stop::Limit {
+        restored.load_state(&console.save_state()).unwrap();
+        assert_eq!(restored.run(PLENTY), Stop::Returned);
+        let saved = console.machine.cpu.instructions;
+        assert!(restored.state_hash() == end, "saved after {saved} instructions");
+    }
+}
+
+/// The stand-in for the BIOS brings an interrupt to the block of registers a
+/// program gave it, and the program goes on as if nothing had been.
+#[test]
+fn an_interrupt_goes_to_the_program_and_back() {
+    const BLOCK: u32 = 0x2000;
+    const NOTES: u32 = 0x2100;
+    let main = [
+        &[lui(8, DEVICES), lui(12, 0x8001), addu(18, 31, 0)][..],
+        // Go on at 80010800h, with a stack and s0 (r16) of its own.
+        &put_words(BLOCK, &[LOAD + 0x800, 0x8001_8000, 0, 77]),
+        &[ori(4, 12, BLOCK), addiu(10, 0, 0xB0)],
+        &[0x0140_F809, addiu(9, 0, 0x19)], // jalr r10
+        &set_register(0x1074, 1),
+        // r16 and r17 count together until the handler has left its note.
+        &[
+            addiu(16, 16, 1), // loop
+            addiu(17, 17, 1),
+            lw(11, 12, NOTES),
+            NOP,
+            beq(11, 0, -5),
+            NOP,
+            jr(18),
+            NOP,
+        ],
+    ]
+    .concat();
+    let handler = [
+        lui(8, DEVICES),
+        lui(12, 0x8001),
+        addiu(9, 0, !1),
+        sw(9, 8, I_STAT),
+        sw(16, 12, NOTES),
+        sw(29, 12, NOTES + 4),
+        addiu(17, 0, 0),
+        addiu(18, 0, 0),
+        addiu(10, 0, 0xB0),
+        jr(10),
+        addiu(9, 0, 0x17),
+    ];
+    let mut code = main;
+    assert!(code.len() <= 0x200);
+    code.resize(0x200, NOP);
+    code.extend(handler);
+
+    let mut console = Ps1::new(&program(&code)).unwrap();
+    let stack = console.machine.cpu.gpr[29];
+    assert_eq!(console.run(1_000_000), Stop::Returned);
+    let word = |at| console.machine.bus.peek_word(LOAD + at).unwrap();
+    assert_eq!((word(NOTES), word(NOTES + 4)), (77, 0x8001_8000));
+    let gpr = &console.machine.cpu.gpr;
+    assert_eq!((gpr[16], gpr[29], gpr[12]), (gpr[17], stack, 0x8001_0000));
+    assert!(gpr[16] > 1000, "{}", gpr[16]);
+}
+
+const WHOLE_AREA: u32 = 0xE400_0000 | 511 << 10 | 1023;
+const IDLE: u32 = 1 << 26;
+
+/// A list of three nodes with a large rectangle each, and when that is through
+/// one more from the processor, with more dots behind it than can wait.
+fn drawing_program() -> Vec<u8> {
+    let node =
+        |next: u32, color: u32, y| [3 << 24 | next, 0x6000_0000 | color, at(0, y), at(100, 40)];
+    let mut dots = vec![0x6000_00FF, at(0, 200), at(100, 40)];
+    dots.extend((0..20).flat_map(|x| [0x6800_FFFF, at(x, 220)]));
+    let code = [
+        &[lui(8, DEVICES), lui(12, 0x8001)][..],
+        &put_words(0x2000, &node(0x1_2010, 0xF8, 0)),
+        &put_words(0x2010, &node(0x1_2020, 0xF800, 40)),
+        &put_words(0x2020, &node(0x00FF_FFFF, 0xF8_0000, 80)),
+        &set_register(0x10F0, 1 << 11),
+        &draw(&[WHOLE_AREA]),
+        &set_register(GPU_STATUS, 0x0400_0002),
+        &transfer(0x1_2000, 0, 0x0100_0401),
+        &draw(&dots),
+        &[JR_RA, NOP],
+    ]
+    .concat();
+    program(&code)
+}
+
+/// Reads a device register that reading does not change, without taking time.
+fn look(console: &mut Ps1, offset: u32) -> u32 {
+    let mut clock = console.machine.cpu.clock;
+    console.machine.bus.read(&mut clock, 0x1F80_0000 + offset, 4).unwrap()
+}
+
+#[test]
+fn a_run_restored_while_drawing_continues_the_same() {
+    let file = drawing_program();
+    let mut whole = Ps1::new(&file).unwrap();
+    assert_eq!(whole.run(PLENTY), Stop::Returned);
+    let end = whole.state_hash();
+    let picture = [(0, 0), (99, 40), (0, 119), (99, 239), (19, 220), (20, 220)];
+    assert_eq!(
+        picture.map(|(x, y)| whole.vram().get(x, y)),
+        [0x1F, 0x3E0, 0x7C00, 0x1F, 0x3FF, 0x1F],
+        "every dot is there"
+    );
+
+    let mut console = Ps1::new(&file).unwrap();
+    let mut restored = Ps1::new(&file).unwrap();
+    // Points at which it draws, a node waits for that, and the processor waited.
+    let (mut drawing, mut waiting, mut stalls) = (0, 0, 0);
+    let mut clock = 0;
+    while console.run(1) == Stop::Limit {
+        let state = console.save_state();
+        restored.load_state(&state).unwrap();
+        let busy = look(&mut restored, GPU_STATUS) & IDLE == 0;
+        let list = look(&mut restored, 0x10A8) & 1 << 24 != 0;
+        let stalled = console.machine.cpu.clock - clock > 1000;
+        clock = console.machine.cpu.clock;
+        drawing += u32::from(busy);
+        waiting += u32::from(busy && list);
+        stalls += u32::from(stalled && !list);
+        // The wait for the list is a long loop: a few of its turns will do.
+        if busy && waiting % 40 < 7 || stalled {
+            restored.load_state(&state).unwrap();
+            assert_eq!(restored.run(PLENTY), Stop::Returned);
+            assert!(restored.state_hash() == end, "saved at {clock}");
+        }
+    }
+    assert!(drawing > 100 && waiting > 100 && stalls > 0, "{drawing} {waiting} {stalls}");
+}
+
+#[test]
+fn a_node_waits_until_the_one_before_is_drawn() {
+    let mut console = Ps1::new(&drawing_program()).unwrap();
+    // When each node was fetched: the address moves on.
+    let mut fetched = Vec::new();
+    let mut address = 0;
+    while fetched.len() < 4 && console.run(1) == Stop::Limit {
+        let now = look(&mut console, 0x10A0);
+        if now != address {
+            address = now;
+            fetched.push((now, console.machine.cpu.clock));
+        }
+    }
+    let addresses: Vec<u32> = fetched.iter().map(|&(address, _)| address).collect();
+    assert_eq!(addresses, [0x1_2000, 0x1_2010, 0x1_2020, 0x00FF_FFFF]);
+    for pair in fetched[1..].windows(2) {
+        // At least a quarter of a cycle for each of the 4,000 pixels.
+        assert!(pair[1].1 - pair[0].1 > 1000, "{fetched:?}");
+    }
+}
+
+/// Shows a red corner in a picture of the given mode and range of rows, and stays.
+fn showing_program(mode: u32, rows: u32) -> Vec<u8> {
+    let code = [
+        &[lui(8, DEVICES)][..],
+        &draw(&[WHOLE_AREA, 0x6000_00FF, at(64, 32), at(8, 4)]),
+        &[0x0300_0000, 0x0500_0000 | 32 << 10 | 64, 0x06C6_0260, 0x0700_0000 | rows, mode]
+            .iter()
+            .flat_map(|&word| set_register(GPU_STATUS, word))
+            .collect::<Vec<_>>(),
+        &[0x1000_FFFF, NOP],
+    ]
+    .concat();
+    program(&code)
+}
+
+#[test]
+fn both_rates_show_their_picture_at_their_pace() {
+    let red = 0xFFFF_0000;
+    for (mode, rows, size, rate, cycles) in [
+        (0x0800_0001, 256 << 10 | 16, (320, 240), 59.8, 566_121),
+        (0x0800_0009, 307 << 10 | 19, (320, 288), 49.8, 680_823),
+    ] {
+        let mut console = Ps1::new(&showing_program(mode, rows)).unwrap();
+        for _ in 0..3 {
+            assert_eq!(console.run_frame(), None);
+        }
+        let picture = console.picture();
+        assert_eq!((picture.width, picture.height), size);
+        let pixel = |x: usize, y: usize| picture.pixels[y * 320 + x];
+        assert_eq!(
+            [(0, 0), (7, 3), (8, 0), (0, 4)].map(|(x, y)| pixel(x, y)),
+            [red, red, 0xFF00_0000, 0xFF00_0000]
+        );
+        assert!((console.frame_rate() - rate).abs() < 0.1, "{}", console.frame_rate());
+
+        // A second of frames lasts a second, and interrupts once in each.
+        let start = console.machine.cpu.clock;
+        let frames = console.frame_rate().round() as u64;
+        (0..frames).for_each(|_| _ = console.run_frame());
+        let lasted = console.machine.cpu.clock - start;
+        assert!(lasted.abs_diff(frames * cycles) < 100, "{lasted}");
+
+        // The same as going one instruction at a time.
+        let mut slow = Ps1::new(&showing_program(mode, rows)).unwrap();
+        while slow.machine.cpu.instructions < console.machine.cpu.instructions {
+            slow.step();
+        }
+        assert!(slow.state_hash() == console.state_hash());
+
+        // A restored console shows the picture at once.
+        let mut restored = Ps1::new(&showing_program(mode, rows)).unwrap();
+        restored.load_state(&console.save_state()).unwrap();
+        assert_eq!(restored.picture(), console.picture());
+    }
+}
+
+#[test]
+fn a_frame_always_ends() {
+    // The rows end below the last line, so vertical blanking never begins.
+    let mut console = Ps1::new(&showing_program(0x0800_0001, 1000 << 10 | 16)).unwrap();
+    (0..4).for_each(|_| assert_eq!(console.run_frame(), None));
+    assert_eq!(console.picture().pixels[0], 0xFFFF_0000);
+
+    let mut ended = Ps1::new(&program(&[JR_RA, NOP])).unwrap();
+    assert_eq!(ended.run_frame(), Some(Stop::Returned));
+    assert_eq!(ended.run_frame(), Some(Stop::Returned));
 }

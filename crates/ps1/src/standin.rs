@@ -1,6 +1,7 @@
 //! **Test scaffolding, not the start of Pipit's BIOS.** Without a BIOS a program
 //! has nobody to print its text or answer its calls, so this answers the few the
-//! nugget processor tests make, and stops the program at any other, naming it.
+//! nugget tests and the ps1-tests pictures make, and stops the program at any
+//! other, naming it.
 //! The BIOS has its own card, and whoever writes it should not read this file.
 //!
 //! One `break` with a number of Pipit's own sits at each address a program can
@@ -44,6 +45,24 @@ const TEST_END: u32 = 0x0004_000D;
 
 /// The most a formatted print may produce, against a text without an end.
 const PRINT_LIMIT: usize = 1 << 16;
+
+/// What a program did to get its interrupts, which it takes through the BIOS.
+/// The calls and the order of the block are facts from psx-spx.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Interrupts {
+    /// The address of the 12 registers to go on with, 0 for none.
+    pub(crate) block: u32,
+    /// The registers as they were when the interrupt came.
+    pub(crate) gpr: [u32; 32],
+    pub(crate) hi: u32,
+    pub(crate) lo: u32,
+    pub(crate) sr: u32,
+    pub(crate) epc: u32,
+}
+
+/// The registers in the block, behind the address to go on at: `sp`, `fp`, `s0`
+/// to `s7` and `gp`.
+const BLOCK: [usize; 11] = [29, 30, 16, 17, 18, 19, 20, 21, 22, 23, 28];
 
 const V0: usize = 2;
 const A0: usize = 4;
@@ -97,6 +116,19 @@ fn exception(cpu: &mut Cpu, bus: &mut Bus) -> Option<Stop> {
             None
         }
         code::BREAK if bus.peek_word(cpu.epc) == Some(TEST_END) => Some(Stop::Exited(cpu.gpr[A0])),
+        code::INTERRUPT if bus.interrupts.block != 0 => {
+            let block = bus.interrupts.block;
+            let word = |n: u32| bus.peek_word(block.wrapping_add(4 * n)).unwrap_or(0);
+            let handler = word(0);
+            let registers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(word);
+            let Cpu { gpr, hi, lo, sr, epc, .. } = *cpu;
+            bus.interrupts = Interrupts { block, gpr, hi, lo, sr, epc };
+            for (at, value) in BLOCK.into_iter().zip(registers) {
+                cpu.gpr[at] = value;
+            }
+            cpu.jump(handler);
+            None
+        }
         _ => Some(Stop::Exception { code, epc: cpu.epc, bad_vaddr: cpu.bad_vaddr }),
     }
 }
@@ -116,6 +148,19 @@ fn bios_call(cpu: &mut Cpu, bus: &mut Bus, vector: u32) -> Option<Stop> {
         }
         // Flush the instruction cache.
         (CALLS_A, 0x44) => cpu.icache.invalidate(),
+        // Where to go on when an interrupt comes.
+        (CALLS_B, 0x19) => bus.interrupts.block = argument,
+        // Return from an interrupt.
+        (CALLS_B, 0x17) => {
+            let Interrupts { gpr, hi, lo, sr, epc, .. } = bus.interrupts;
+            (cpu.gpr, cpu.hi, cpu.lo, cpu.sr) = (gpr, hi, lo, sr);
+            cpu.return_from_exception();
+            cpu.jump(epc);
+            return None;
+        }
+        // Settings of the BIOS's own handlers, which there are none of, and the
+        // end of its disc driver.
+        (CALLS_B, 0x5B) | (CALLS_C, 0x0A) | (CALLS_A, 0x72) => {}
         // Exit.
         (CALLS_A, 0x3A) => return Some(Stop::Exited(argument)),
         (_, function) => return Some(Stop::UnknownCall { vector, function }),
@@ -130,7 +175,7 @@ fn text_at(bus: &Bus, addr: u32) -> impl Iterator<Item = u8> + '_ {
 }
 
 /// Formats what the nugget tests use: `%s`, `%d`, `%x`, the last two also with
-/// `l`, a width and a leading 0, and `%%`. Anything else is printed as it stands.
+/// `l`, a width and a leading 0, `%-20s`, and `%%`. Anything else is printed as it stands.
 fn print(cpu: &Cpu, bus: &Bus) -> Vec<u8> {
     // Arguments 1 to 3 are in registers, the rest on the stack behind the room
     // left for the first four.
@@ -150,6 +195,8 @@ fn print(cpu: &Cpu, bus: &Bus) -> Vec<u8> {
             out.push(byte);
             continue;
         }
+        let left = after.first() == Some(&b'-');
+        let after = &after[usize::from(left)..];
         let digits = after.iter().take_while(|b| b.is_ascii_digit()).count();
         let (width, kind) = after.split_at(digits);
         let zeros = width.first() == Some(&b'0');
@@ -158,7 +205,16 @@ fn print(cpu: &Cpu, bus: &Bus) -> Vec<u8> {
         let long = usize::from(kind.first() == Some(&b'l'));
         let mut argument = || arguments.next().unwrap_or(0);
         let piece = match kind.get(long) {
-            Some(b's') if long == 0 => text_at(bus, argument()).collect(),
+            Some(b's') if long == 0 && (left || digits == 0) => {
+                let mut text: Vec<u8> = text_at(bus, argument()).collect();
+                text.resize(text.len().max(width), b' ');
+                text
+            }
+            _ if left => {
+                out.extend(b"%-");
+                rest = after;
+                continue;
+            }
             Some(b'd') => {
                 let value = argument() as i32;
                 if zeros { format!("{value:0width$}") } else { format!("{value:width$}") }
@@ -191,13 +247,13 @@ mod tests {
         let mut cpu = Cpu::new();
         let mut bus = Bus::new();
         let mut put = |at: usize, text: &[u8]| bus.ram[at..at + text.len()].copy_from_slice(text);
-        put(0x1000, b"%s %d%% %08lx|%5ld|%lx %q 50%\0");
+        put(0x1000, b"%-6s|%d%% %08lx|%5ld|%lx %q %-5d 50%\0");
         put(0x2000, b"text\0");
         put(0x3010, &[(-12i32).to_le_bytes(), 0xABCDi32.to_le_bytes()].concat());
         cpu.gpr[A0..A0 + 4].copy_from_slice(&[0x1000, 0x2000, 50, 0x1F]);
         cpu.gpr[SP] = 0x3000;
         let text = String::from_utf8(print(&cpu, &bus)).unwrap();
-        assert_eq!(text, "text 50% 0000001f|  -12|abcd %q 50%");
+        assert_eq!(text, "text  |50% 0000001f|  -12|abcd %q %-5d 50%");
     }
 
     #[test]

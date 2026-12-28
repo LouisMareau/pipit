@@ -3,15 +3,7 @@
 import type { DsUser, FromWorker, LinkLoad, Slot2Load, System, ToWorker } from "../types";
 
 type Handlers = {
-  frame: (
-    pixels: ArrayBuffer,
-    audio: ArrayBuffer,
-    fps: number,
-    maxGapMs: number,
-    sides?: { player: number; pixels: ArrayBuffer }[],
-    activity?: number,
-    rumble?: boolean,
-  ) => void;
+  frame: (frame: Extract<FromWorker, { type: "frame" }>) => void;
   loaded: (title: string, gameCode: string, width: number, height: number) => void;
   save: (data: ArrayBuffer) => void;
   /** The GBA cartridge in the DS's slot changed its save memory. */
@@ -36,7 +28,7 @@ export class EmulatorClient {
       const msg = event.data;
       switch (msg.type) {
         case "frame":
-          this.handlers.frame?.(msg.pixels, msg.audio, msg.fps, msg.maxGapMs, msg.sides, msg.activity, msg.rumble);
+          this.handlers.frame?.(msg);
           break;
         case "loaded":
           this.handlers.loaded?.(msg.title, msg.gameCode, msg.width, msg.height);

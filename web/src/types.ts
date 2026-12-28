@@ -62,10 +62,13 @@ export interface Slot2Load {
   save?: ArrayBuffer | null;
 }
 
-/** Which console a game is for; `.gb` and `.gbc` files are Game Boy games, `.nds` DS games. */
-export type System = "gba" | "gbc" | "nds";
+/**
+ * Which console a game is for; `.gb` and `.gbc` files are Game Boy games, `.nds`
+ * DS games, and PlayStation programs are known by their first bytes.
+ */
+export type System = "gba" | "gbc" | "nds" | "ps1";
 
-export const SYSTEM_NAMES: Record<System, string> = { gba: "GBA", gbc: "GBC", nds: "DS" };
+export const SYSTEM_NAMES: Record<System, string> = { gba: "GBA", gbc: "GBC", nds: "DS", ps1: "PS1" };
 
 export type ToWorker =
   | {
@@ -128,6 +131,13 @@ export type FromWorker =
   | {
       type: "frame";
       pixels: ArrayBuffer;
+      /** The picture's size: a PlayStation program can change it at any frame. */
+      width: number;
+      height: number;
+      /** Frames the console draws in a second, which paces the display loop. */
+      rate: number;
+      /** A PlayStation program runs no more: what it needed that Pipit lacks, or "" when it ended by itself. */
+      stopped?: string;
       audio: ArrayBuffer;
       fps: number;
       maxGapMs: number;

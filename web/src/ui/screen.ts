@@ -1,4 +1,5 @@
-// The game screen: a canvas at the console's resolution, scaled with crisp pixels.
+// The game screen: a canvas at the console's resolution, scaled with crisp pixels
+// (square ones, but for a PlayStation, whose every picture fills a 4:3 television).
 
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from "../types";
 
@@ -7,6 +8,8 @@ export class Screen {
   private context: CanvasRenderingContext2D;
   private image: ImageData;
   private integerScale = false;
+  /** The shape the picture is shown in, width over height; null for square pixels. */
+  private shape: number | null = null;
 
   constructor() {
     this.element = document.createElement("canvas");
@@ -27,9 +30,18 @@ export class Screen {
     return this.element.height;
   }
 
-  /** The console's resolution (240×160 for the Advance, 160×144 for the Game Boy). */
-  setSize(width: number, height: number) {
-    if (this.element.width === width && this.element.height === height) return;
+  /** Width over height, as shown. */
+  get aspect(): number {
+    return this.shape ?? this.width / this.height;
+  }
+
+  /**
+   * The console's resolution (240×160 for the Advance, 160×144 for the Game Boy),
+   * and the shape it is shown in when its pixels are not square.
+   */
+  setSize(width: number, height: number, shape: number | null = null) {
+    if (this.element.width === width && this.element.height === height && this.shape === shape) return;
+    this.shape = shape;
     this.element.width = width;
     this.element.height = height;
     this.image = this.context.createImageData(width, height);
@@ -58,9 +70,11 @@ export class Screen {
     const sideWidth = side && !side.classList.contains("hidden") ? side.offsetWidth + 8 : 0;
     const { clientHeight: h } = parent;
     const w = parent.clientWidth - sideWidth;
-    let scale = Math.min(w / this.width, h / this.height);
+    // In rows of the picture: a whole scale repeats each of them equally often.
+    const width = this.height * this.aspect;
+    let scale = Math.min(w / width, h / this.height);
     if (this.integerScale) scale = Math.max(1, Math.floor(scale));
-    this.element.style.width = `${Math.floor(this.width * scale)}px`;
+    this.element.style.width = `${Math.floor(width * scale)}px`;
     this.element.style.height = `${Math.floor(this.height * scale)}px`;
   }
 

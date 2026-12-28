@@ -93,19 +93,36 @@ export async function listRoms(): Promise<RomEntry[]> {
   return entries.sort((a, b) => b.lastPlayed - a.lastPlayed || b.addedAt - a.addedAt);
 }
 
+/** The files a PlayStation program comes in, by name; its first bytes decide. */
+const PS1_FILE = /\.(exe|ps-exe|psexe|psx)$/i;
+const PS1_MARKER = "PS-X EXE";
+/** The console's memory, and the header in front of it: nothing larger can be loaded. */
+const PS1_MAX_SIZE = 0x200000 + 0x800;
+
+/** Which console `data` is for. Throws, with a message for the player, when a PlayStation file cannot be a program. */
+function systemOf(name: string, data: ArrayBuffer): System {
+  if (readHeaderString(data, 0, PS1_MARKER.length) === PS1_MARKER) {
+    if (data.byteLength > PS1_MAX_SIZE) throw new Error(`${name} is too large for a PlayStation program: 2 MB is the most the console can load.`);
+    return "ps1";
+  }
+  if (PS1_FILE.test(name)) throw new Error(`${name} is not a PlayStation program. Those start with "${PS1_MARKER}"; a Windows program or a disc image does not.`);
+  return /\.gbc?$/i.test(name) ? "gbc" : /\.nds$/i.test(name) ? "nds" : "gba";
+}
+
+/** Puts a game or program in the library. Throws, with a message for the player, when it is refused. */
 export async function addRom(file: File): Promise<RomEntry> {
   const data = await file.arrayBuffer();
+  const system = systemOf(file.name, data);
   const id = await hash(data);
-  const system: System = /.gbc?$/i.test(file.name) ? "gbc" : /.nds$/i.test(file.name) ? "nds" : "gba";
   // Where `title` and `gameCode` were always read, a Game Boy game's too: they
   // only serve to match games with an older Pipit (see `RomEntry.title`).
   const header = system === "nds" ? 0 : 0xa0;
   const entry: RomEntry = {
     id,
-    name: file.name.replace(/.(gba|gbc|gb|nds)$/i, ""),
+    name: file.name.replace(/\.(gba|gbc|gb|nds|exe|ps-exe|psexe|psx)$/i, ""),
     system,
-    title: readHeaderString(data, header, 12),
-    gameCode: readHeaderString(data, header + 0xc, 4),
+    title: system === "ps1" ? "" : readHeaderString(data, header, 12),
+    gameCode: system === "ps1" ? "" : readHeaderString(data, header + 0xc, 4),
     header: readHeader(system, data),
     size: data.byteLength,
     addedAt: Date.now(),

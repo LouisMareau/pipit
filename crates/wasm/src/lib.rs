@@ -3,18 +3,23 @@
 //! An `Emulator` is one or more consoles of one kind playing together (made with
 //! `linked`; every console is emulated here and `local` is the one this player
 //! sees and controls): Game Boy Advances or Game Boys on a cable, or DSs within
-//! wireless range of each other. Frames are exposed as a
-//! pointer into WASM memory (RGBA bytes, ready for an `ImageData`) so the
+//! wireless range of each other. A PlayStation is always alone. Frames are exposed
+//! as a pointer into WASM memory (RGBA bytes, ready for an `ImageData`) so the
 //! worker can copy them out without an intermediate `Vec`.
 
 use pipit_gba::{Gba, Keys};
 use pipit_gbc::Gbc;
 use pipit_nds::{Nds, Slot2};
+use pipit_ps1::{Ps1, Stop};
 use wasm_bindgen::prelude::*;
 
 /// `system` values the front-end passes: 0 is a Game Boy Advance.
 const SYSTEM_GBC: u8 = 1;
 const SYSTEM_NDS: u8 = 2;
+const SYSTEM_PS1: u8 = 3;
+/// Frames in a second of every console but the PlayStation: the Advance's and the
+/// Game Boy's exactly, the DS's within 0.2 %.
+const HANDHELD_RATE: f64 = 16_777_216.0 / 280_896.0;
 /// Bits of a DS's input number that carry the pen (see `set_player_keys`).
 const PEN_INCLUDED: u32 = 1 << 30;
 const PEN_DOWN: u32 = 1 << 28;
@@ -25,6 +30,7 @@ enum Core {
     Gba(pipit_gba::Link),
     Gbc(pipit_gbc::Link),
     Nds(pipit_nds::Link),
+    Ps1(Ps1),
 }
 
 /// A console's picture (the last console's, for a player index past the end).
@@ -33,6 +39,7 @@ fn framebuffer(core: &Core, player: usize) -> &[u32] {
         Core::Gba(link) => link.nodes()[player.min(link.nodes().len() - 1)].framebuffer(),
         Core::Gbc(link) => link.nodes()[player.min(link.nodes().len() - 1)].framebuffer(),
         Core::Nds(link) => link.nodes()[player.min(link.nodes().len() - 1)].framebuffer(),
+        Core::Ps1(console) => &console.picture().pixels,
     }
 }
 
@@ -50,6 +57,17 @@ fn convert(framebuffer: &[u32], rgba: &mut [u8], lut: Option<&[[u8; 4]]>) {
     }
 }
 
+/// What a program needed when it stopped; empty when it just ended.
+fn missing(stop: Stop) -> String {
+    match stop {
+        Stop::Exited(_) | Stop::Returned | Stop::Limit => String::new(),
+        Stop::UnknownCall { vector, function } => {
+            format!("BIOS function {function:X}h at {vector:X}h")
+        }
+        Stop::Exception { code, epc, .. } => format!("exception {code} at {epc:08X}h"),
+    }
+}
+
 #[wasm_bindgen]
 pub struct Emulator {
     core: Core,
@@ -63,19 +81,23 @@ pub struct Emulator {
     side: Vec<u8>,
     /// Colour correction table, when the LCD look is on.
     color_lut: Option<Vec<[u8; 4]>>,
+    /// Set once a PlayStation program runs no more (see `stopped`).
+    stopped: Option<String>,
 }
 
 #[wasm_bindgen]
 impl Emulator {
     /// Creates an emulator for the ROM bytes: `system` 0 is a Game Boy Advance
-    /// (with an optional BIOS image), 1 a Game Boy (Color).
+    /// (with an optional BIOS image), 1 a Game Boy (Color), 2 a DS, 3 a PlayStation,
+    /// whose program is refused with an error when it cannot run.
     #[wasm_bindgen(constructor)]
-    pub fn new(rom: &[u8], bios: Option<Vec<u8>>, system: u8) -> Emulator {
+    pub fn new(rom: &[u8], bios: Option<Vec<u8>>, system: u8) -> Result<Emulator, JsError> {
         Self::linked(rom, 1, 0, bios, system, false, None)
     }
 
     /// `players` consoles on a link cable, all running this ROM; `local` is the
-    /// one this player sees and controls. A Game Boy cable joins two.
+    /// one this player sees and controls. A Game Boy cable joins two; a PlayStation
+    /// has no link.
     pub fn linked(
         rom: &[u8],
         players: usize,
@@ -84,7 +106,7 @@ impl Emulator {
         system: u8,
         wireless: bool,
         firmware: Option<Vec<u8>>,
-    ) -> Emulator {
+    ) -> Result<Emulator, JsError> {
         let (core, width, height) = if system == SYSTEM_NDS {
             // Both screens, the top one above the bottom one.
             let nodes = (0..players)
@@ -92,6 +114,10 @@ impl Emulator {
                 .collect();
             let link = pipit_nds::Link::new(nodes);
             (Core::Nds(link), pipit_nds::SCREEN_WIDTH, pipit_nds::SCREEN_HEIGHT * 2)
+        } else if system == SYSTEM_PS1 {
+            let console = Ps1::new(rom).map_err(|e| JsError::new(&e.to_string()))?;
+            let (width, height) = (console.picture().width, console.picture().height);
+            (Core::Ps1(console), width as usize, height as usize)
         } else if system == SYSTEM_GBC {
             let nodes = (0..players.min(2)).map(|_| Gbc::new(rom.to_vec())).collect();
             (
@@ -109,7 +135,7 @@ impl Emulator {
             (Core::Gba(link), pipit_gba::SCREEN_WIDTH, pipit_gba::SCREEN_HEIGHT)
         };
         let local = local.min(players.max(1) - 1);
-        Emulator {
+        Ok(Emulator {
             core,
             local,
             view: local,
@@ -118,7 +144,8 @@ impl Emulator {
             rgba: vec![0; width * height * 4],
             side: Vec::new(),
             color_lut: None,
-        }
+            stopped: None,
+        })
     }
 
     pub fn players(&self) -> usize {
@@ -126,9 +153,11 @@ impl Emulator {
             Core::Gba(link) => link.nodes().len(),
             Core::Gbc(link) => link.nodes().len(),
             Core::Nds(link) => link.nodes().len(),
+            Core::Ps1(_) => 1,
         }
     }
 
+    /// The picture's size; a PlayStation's can change with every frame.
     pub fn width(&self) -> usize {
         self.width
     }
@@ -137,12 +166,26 @@ impl Emulator {
         self.height
     }
 
+    /// Frames in a second; a PlayStation program chooses about 60 or 50.
+    pub fn frame_rate(&self) -> f64 {
+        match &self.core {
+            Core::Ps1(console) => console.frame_rate(),
+            _ => HANDHELD_RATE,
+        }
+    }
+
+    /// Set when a PlayStation program has stopped: what it needed that Pipit does
+    /// not have yet, or an empty text when it ended by itself.
+    pub fn stopped(&self) -> Option<String> {
+        self.stopped.clone()
+    }
+
     /// Whether the game is a colour one (false for a classic Game Boy game).
     pub fn is_color(&self) -> bool {
         match &self.core {
             Core::Gba(_) => true,
             Core::Gbc(link) => link.nodes()[self.local].is_color(),
-            Core::Nds(_) => true,
+            Core::Nds(_) | Core::Ps1(_) => true,
         }
     }
 
@@ -159,12 +202,24 @@ impl Emulator {
             Core::Gbc(link) => link.run_frame(),
             Core::Nds(link) if link.nodes().len() == 1 => link.nodes_mut()[0].run_frame(),
             Core::Nds(link) => link.run_frame(),
+            Core::Ps1(console) => {
+                if let Some(stop) = console.run_frame() {
+                    // What it drew last would otherwise never be seen.
+                    console.take_picture();
+                    self.stopped = Some(missing(stop));
+                }
+            }
         }
     }
 
     /// Re-converts the current framebuffer to RGBA without running (after a state
     /// load or a colour-mode change).
     pub fn refresh_frame(&mut self) {
+        if let Core::Ps1(console) = &self.core {
+            let picture = console.picture();
+            (self.width, self.height) = (picture.width as usize, picture.height as usize);
+            self.rgba.resize(self.width * self.height * 4, 0);
+        }
         convert(framebuffer(&self.core, self.view), &mut self.rgba, self.color_lut.as_deref());
     }
 
@@ -187,12 +242,12 @@ impl Emulator {
 
     /// 0 = raw colours, 1 = the LCD look of the game's console at `strength` (0.0-1.0).
     pub fn set_color_correction(&mut self, mode: u8, strength: f32) {
-        let lcd = !matches!(self.core, Core::Nds(_));
+        let lcd = !matches!(self.core, Core::Nds(_) | Core::Ps1(_));
         self.color_lut = if mode == 1 && strength > 0.0 && self.is_color() && lcd {
             Some(match &self.core {
                 Core::Gba(_) => pipit_gba::video::color::lcd_lut_with_strength(f64::from(strength)),
                 Core::Gbc(_) => pipit_gbc::color::lcd_lut_with_strength(f64::from(strength)),
-                Core::Nds(_) => unreachable!("no LCD look for the DS"),
+                Core::Nds(_) | Core::Ps1(_) => unreachable!("no LCD look"),
             })
         } else {
             None
@@ -231,6 +286,8 @@ impl Emulator {
                     node.set_touch(down.then_some(((keys >> 12) as u8, (keys >> 20) as u8)));
                 }
             }
+            // No controller yet.
+            Core::Ps1(_) => {}
         }
     }
 
@@ -339,6 +396,8 @@ impl Emulator {
                     }
                 }
             }
+            // No sound yet.
+            Core::Ps1(_) => {}
         }
         out
     }
@@ -363,15 +422,17 @@ impl Emulator {
             Core::Nds(link) => link.nodes_mut().iter_mut().for_each(|node| {
                 node.drain_audio();
             }),
+            Core::Ps1(_) => {}
         }
     }
 
     /// Serializes every console of the link, to roll back to later.
-    pub fn save_link_state(&self) -> Vec<u8> {
-        match &self.core {
+    pub fn save_link_state(&mut self) -> Vec<u8> {
+        match &mut self.core {
             Core::Gba(link) => link.save_state(),
             Core::Gbc(link) => link.save_state(),
             Core::Nds(link) => link.save_state(),
+            Core::Ps1(console) => console.save_state(),
         }
     }
 
@@ -380,6 +441,7 @@ impl Emulator {
             Core::Gba(link) => link.load_state(data),
             Core::Gbc(link) => link.load_state(data),
             Core::Nds(link) => link.load_state(data),
+            Core::Ps1(console) => console.load_state(data),
         }
         .map_err(|e| JsError::new(&e.to_string()))
     }
@@ -389,6 +451,8 @@ impl Emulator {
             Core::Gba(link) => link.nodes()[self.local].save_data().map(<[u8]>::to_vec),
             Core::Gbc(link) => link.nodes()[self.local].save_data(),
             Core::Nds(link) => link.nodes()[self.local].save_data().map(<[u8]>::to_vec),
+            // No memory card yet.
+            Core::Ps1(_) => None,
         }
     }
 
@@ -402,6 +466,7 @@ impl Emulator {
             Core::Gba(link) => link.nodes_mut()[player].load_save_data(data),
             Core::Gbc(link) => link.nodes_mut()[player].load_save_data(data),
             Core::Nds(link) => link.nodes_mut()[player].load_save_data(data),
+            Core::Ps1(_) => {}
         }
     }
 
@@ -410,15 +475,17 @@ impl Emulator {
             Core::Gba(link) => link.nodes_mut()[self.local].take_save_dirty(),
             Core::Gbc(link) => link.nodes_mut()[self.local].take_save_dirty(),
             Core::Nds(link) => link.nodes_mut()[self.local].take_save_dirty(),
+            Core::Ps1(_) => false,
         }
     }
 
     /// Serializes this player's console.
-    pub fn save_state(&self) -> Vec<u8> {
-        match &self.core {
+    pub fn save_state(&mut self) -> Vec<u8> {
+        match &mut self.core {
             Core::Gba(link) => link.nodes()[self.local].save_state(),
             Core::Gbc(link) => link.nodes()[self.local].save_state(),
             Core::Nds(link) => link.nodes()[self.local].save_state(),
+            Core::Ps1(console) => console.save_state(),
         }
     }
 
@@ -428,8 +495,12 @@ impl Emulator {
             Core::Gba(link) => link.nodes_mut()[self.local].load_state(data),
             Core::Gbc(link) => link.nodes_mut()[self.local].load_state(data),
             Core::Nds(link) => link.nodes_mut()[self.local].load_state(data),
+            Core::Ps1(console) => console.load_state(data),
         }
-        .map_err(|e| JsError::new(&e.to_string()))
+        .map_err(|e| JsError::new(&e.to_string()))?;
+        // The state is of a program that ran; one that had stopped says so again.
+        self.stopped = None;
+        Ok(())
     }
 
     /// How much the in-game link has done since the start: cable transfers,
@@ -440,15 +511,17 @@ impl Emulator {
             Core::Gba(link) => (link.transfers() + link.wakes()) as u32,
             Core::Gbc(link) => link.transfers() as u32,
             Core::Nds(link) => link.frames() as u32,
+            Core::Ps1(_) => 0,
         }
     }
 
     /// A 32-bit digest of every console's state, to check that linked players agree.
-    pub fn state_hash(&self) -> u32 {
-        let h = match &self.core {
+    pub fn state_hash(&mut self) -> u32 {
+        let h = match &mut self.core {
             Core::Gba(link) => link.state_hash(),
             Core::Gbc(link) => link.state_hash(),
             Core::Nds(link) => link.state_hash(),
+            Core::Ps1(console) => console.state_hash(),
         };
         (h as u32) ^ ((h >> 32) as u32)
     }
@@ -465,6 +538,8 @@ impl Emulator {
             Core::Nds(link) => {
                 link.nodes_mut().iter_mut().for_each(|node| node.set_time(unix_seconds as i64))
             }
+            // No clock a program could read.
+            Core::Ps1(_) => {}
         }
     }
 
@@ -473,6 +548,8 @@ impl Emulator {
             Core::Gba(link) => link.nodes()[self.local].title(),
             Core::Gbc(link) => link.nodes()[self.local].title(),
             Core::Nds(link) => link.nodes()[self.local].title().to_string(),
+            // A program file names nothing.
+            Core::Ps1(_) => String::new(),
         }
     }
 
@@ -483,6 +560,7 @@ impl Emulator {
                 if link.nodes()[self.local].is_color() { "GBC" } else { "GB" }.to_string()
             }
             Core::Nds(link) => link.nodes()[self.local].game_code().to_string(),
+            Core::Ps1(_) => String::new(),
         }
     }
 }

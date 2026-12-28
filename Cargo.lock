@@ -324,6 +324,7 @@ version = "0.1.0"
 dependencies = [
  "pipit-common",
  "pipit-mips",
+ "png",
  "serde",
 ]
 
@@ -335,6 +336,7 @@ dependencies = [
  "pipit-gba",
  "pipit-gbc",
  "pipit-nds",
+ "pipit-ps1",
  "wasm-bindgen",
 ]
 

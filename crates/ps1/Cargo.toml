@@ -11,3 +11,6 @@ authors.workspace = true
 pipit-common = { workspace = true }
 pipit-mips = { workspace = true }
 serde = { workspace = true }
+
+[dev-dependencies]
+png = { workspace = true }

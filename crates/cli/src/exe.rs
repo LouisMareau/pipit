@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use pipit_ps1::report::{NoReport, Outcome, Plain, Report};
-use pipit_ps1::{Ps1, Stop};
+use pipit_ps1::{gpu, Ps1, Stop, Vram};
 
 #[derive(clap::Args)]
 pub struct Options {
@@ -14,6 +14,15 @@ pub struct Options {
     /// Give up after this many instructions.
     #[arg(long, default_value_t = 300_000_000)]
     max_instructions: u64,
+    /// Stop after this many frames, for a program that never ends.
+    #[arg(long)]
+    frames: Option<u32>,
+    /// Write all of video memory, 1024 x 512 pixels, as a PNG at the end.
+    #[arg(long)]
+    vram_png: Option<PathBuf>,
+    /// Write the picture on the screen as a PNG at the end.
+    #[arg(long)]
+    screenshot: Option<PathBuf>,
     /// Keep the terminal colour codes in the program's text.
     #[arg(long)]
     raw: bool,
@@ -70,20 +79,44 @@ pub fn run(options: &Options) -> i32 {
             left -= 1;
         }
     }
+    let mut frames = options.frames.unwrap_or(u32::MAX);
     loop {
         let printed = console.take_text();
         screen.show(&printed);
         text.extend(printed);
-        if stop != Stop::Limit || left == 0 {
+        if stop != Stop::Limit || left == 0 || frames == 0 {
             break;
         }
-        let slice = left.min(SLICE);
-        stop = console.run(slice);
-        left -= slice;
+        let before = console.machine.cpu.instructions;
+        if options.frames.is_some() {
+            stop = console.run_frames(1, left);
+            frames -= 1;
+        } else {
+            stop = console.run(left.min(SLICE));
+        }
+        // At least 1: a step that only raises an exception runs no instruction.
+        left = left.saturating_sub((console.machine.cpu.instructions - before).max(1));
     }
     screen.finish();
     if options.regs {
         println!("{}", console.registers());
+    }
+
+    if let Some(path) = &options.vram_png {
+        if let Err(error) = write_vram(path, console.vram()) {
+            eprintln!("Error: writing {}: {error}", path.display());
+            return NO_RESULT;
+        }
+    }
+
+    if let Some(path) = &options.screenshot {
+        console.take_picture();
+        let picture = console.picture();
+        let written = crate::write_png(path, &picture.pixels, picture.width, picture.height);
+        if let Err(error) = written {
+            eprintln!("Error: writing {}: {error}", path.display());
+            return NO_RESULT;
+        }
     }
 
     match Report::read(&text) {
@@ -114,6 +147,21 @@ pub fn run(options: &Options) -> i32 {
     }
 }
 
+/// The 5 bits of each colour become the upper 5 of 8, so that nothing is lost.
+fn write_vram(path: &PathBuf, vram: &Vram) -> anyhow::Result<()> {
+    let pixels: Vec<u32> = vram
+        .bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&bytes| {
+            let pixel = u32::from(u16::from_le_bytes(bytes));
+            (pixel & 0x1F) << 19 | (pixel & 0x3E0) << 6 | (pixel & 0x7C00) >> 7
+        })
+        .collect();
+    crate::write_png(path, &pixels, gpu::WIDTH as u32, gpu::HEIGHT as u32)
+}
+
 fn describe(stop: Stop, options: &Options) -> String {
     match stop {
         Stop::Exited(code) => format!("ended with exit code {code}"),
@@ -124,9 +172,12 @@ fn describe(stop: Stop, options: &Options) -> String {
         Stop::Exception { code, epc, bad_vaddr } => {
             format!("raised exception {code} at {epc:08X}h (last bad address {bad_vaddr:08X}h)")
         }
-        Stop::Limit => {
-            format!("was still running after {} instructions", options.max_instructions)
-        }
+        Stop::Limit => match options.frames {
+            Some(frames) => format!("was still running after at most {frames} frames"),
+            None => {
+                format!("was still running after {} instructions", options.max_instructions)
+            }
+        },
     }
 }
 
