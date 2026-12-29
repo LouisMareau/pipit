@@ -5,6 +5,7 @@
 import * as storage from "../platform/storage";
 
 const FILE = "ps1-bios";
+/** The console's BIOS memory: 512 KB at 1FC00000h (psx-spx, "Memory Map"; docs/sources.md). */
 export const PS1_BIOS_SIZE = 512 * 1024;
 
 /** The player's file, or null for Pipit's own BIOS. */

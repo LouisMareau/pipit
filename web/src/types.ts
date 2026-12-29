@@ -5,8 +5,8 @@ import type { GameHeader } from "./features/gamelist/identity";
 /**
  * Key bits, matching `pipit_gba::Keys`; X and Y are the DS's (`pipit_nds::Keys`),
  * L2 and R2 the PlayStation's. The four round ones are told apart by where they sit:
- * A right, B below, X above, Y left. A PlayStation gets its own order of bits (see
- * `features/pad.ts`).
+ * A right, B below, X above, Y left. A PlayStation gets its own order of bits, and
+ * `features/pad.ts` says which of its buttons sits where, and from what source.
  */
 export const Key = {
   A: 1 << 0,

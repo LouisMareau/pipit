@@ -3,7 +3,10 @@
 // Instructions are encoded as IDT's software reference guide says, and the
 // program file is laid out as facts PSF-1007 and PSF-1008 say (docs/ps1-bios).
 
-/** Where the programs are loaded and start. */
+/**
+ * Where the programs are loaded and start: the first address a program may use
+ * (PSF-1017), in the cached view of RAM at 80000000h (psx-spx, "Memory Map").
+ */
 export const LOAD = 0x80010000;
 
 /** The processor's registers, by their usual names. */
@@ -123,7 +126,7 @@ export class Assembler {
   syscall() {
     this.words.push(0x0c);
   }
-  /** Asks the BIOS for `number` of the table at `table` (A0h, B0h or C0h). */
+  /** Asks the BIOS for `number`, in register 9, of the table at `table`: A0h, B0h or C0h (PSF-1101). */
   bios(table, number) {
     this.addiu(REG.T1, 0, number);
     this.addiu(REG.T2, 0, table);
@@ -161,7 +164,11 @@ export class Assembler {
   }
 }
 
-/** The program file (`PS-X EXE`) that holds these words and starts at the first. */
+/**
+ * The program file (`PS-X EXE`) that holds these words and starts at the first. The
+ * stack is Pipit's own choice: it grows down from the end of the 2 MB of RAM, as far from
+ * the program as it can be, less 16 bytes so that nothing at its top is past the end.
+ */
 export function programFile(words, stack = 0x801ffff0) {
   const size = Math.ceil((words.length * 4) / 2048) * 2048;
   const file = new Uint8Array(2048 + size);

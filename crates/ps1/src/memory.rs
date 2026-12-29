@@ -17,6 +17,8 @@ use pipit_common::snapshot;
 use pipit_mips::{BusError, Cpu};
 use serde::{Deserialize, Serialize};
 
+// Sizes from psx-spx, "Memory Map" (docs/sources.md): 2048K of main RAM, 1K of
+// scratchpad, 512K of BIOS ROM.
 pub const RAM_SIZE: usize = 2 << 20;
 pub const SCRATCHPAD_SIZE: usize = 1 << 10;
 pub const ROM_SIZE: usize = 512 << 10;

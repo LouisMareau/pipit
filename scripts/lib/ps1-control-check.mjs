@@ -10,7 +10,10 @@ import { Assembler, REG } from "./ps1-asm.mjs";
 import { BUTTONS, CARD_BLOCK, FIELD, LIT, MARK, SAVE_NAME, START } from "./ps1-save-demo.mjs";
 
 const NAMES = Object.keys(BUTTONS);
-const CARD_SIZE = 131072;
+/** 16 blocks of 8 KB (PSF-4101). */
+const CARD_SIZE = 128 * 1024;
+/** The console's BIOS memory: 512 KB at 1FC00000h (psx-spx, "Memory Map"; docs/sources.md). */
+const BIOS_SIZE = 512 * 1024;
 
 /** The keys the PlayStation starts with: `code`, `key` and the Windows number of each. */
 const KEYS = {
@@ -51,7 +54,9 @@ const SEEN = `(() => {
 /** A colour nothing else here shows, as the made-up BIOS fills the screen with it. */
 const BIOS_COLOR = [160, 32, 200];
 
-/** An image that is no BIOS of anyone: it fills the screen with one colour and stays there. */
+/** An image that is no BIOS of anyone: it fills the screen with one colour and
+ * stays there. Registers and commands are psx-spx's, as in ps1-save-demo.mjs: reset, 320
+ * by 240, the shown area, screen on, then a fill (02h). */
 function madeUpBios() {
   const { S0, T0, ZERO } = REG;
   const a = new Assembler();
@@ -65,7 +70,7 @@ function madeUpBios() {
   }
   a.label("stay");
   a.beq(ZERO, ZERO, "stay");
-  const image = Buffer.alloc(512 * 1024);
+  const image = Buffer.alloc(BIOS_SIZE);
   a.finish().forEach((word, i) => image.writeUInt32LE(word, i * 4));
   return image;
 }
@@ -174,6 +179,9 @@ export async function checkControls(page, folder, tools) {
     },
     release: () => touch("touchEnd", []),
   };
+  // The limits are Pipit's own. A button is at least 40 by 20: the style sheet's smallest
+  // are 56 wide (L1 to R2) and 28 high (Start, Select), so less means one was squeezed. The
+  // picture is over 200 high: measured here, it is 292 upright and 360 on its side.
   for (const [name, width, height] of [["upright", 390, 844], ["on its side", 844, 390]]) {
     await tools.phone(width, height);
     bad = await tryAll(fingers);
@@ -226,6 +234,7 @@ export async function checkControls(page, folder, tools) {
   await toLibrary();
   await sleep(300);
   const list = await saves();
+  // A card starts with MC (PSF-4102); frame 1, at 128, has the first file's name at 0Ah (PSF-4104).
   const card = await evaluate(`window.pipit.listRoms().then((all) => window.pipit.getSave(all.find((e) => e.name === '${NAME}').id)).then((d) => { const b = new Uint8Array(d); return { size: b.length, mark: String.fromCharCode(b[0], b[1]), name: String.fromCharCode(...b.slice(128 + 10, 128 + 10 + ${SAVE_NAME.length})) }; })`);
   check("the library keeps one save, a whole memory card with the file on it", list.length === 1 && card.size === CARD_SIZE && card.mark === "MC" && card.name === SAVE_NAME, card);
 
@@ -263,7 +272,7 @@ export async function checkControls(page, folder, tools) {
       for (const name of names) t.objectStore(name).openCursor().onsuccess = (e) => {
         const at = e.target.result;
         if (!at) return;
-        for (const v of [at.value, ...Object.values(at.value ?? {})]) if (v instanceof ArrayBuffer && v.byteLength === 524288) hits.push(name + ':' + String(at.key));
+        for (const v of [at.value, ...Object.values(at.value ?? {})]) if (v instanceof ArrayBuffer && v.byteLength === ${BIOS_SIZE}) hits.push(name + ':' + String(at.key));
         at.continue();
       };
       t.oncomplete = () => { db.close(); resolve(hits); };

@@ -1,8 +1,10 @@
 // Export and import battery saves as .sav files, and PlayStation memory cards as
-// .mcr files (the card's 128 KB as they are), compatible with other emulators.
+// .mcr files: the card's bytes as they are, with no header, which is what psx-spx
+// (docs/sources.md) lists under that ending ("Memory Card Images").
 
 import type { System } from "../types";
 
+/** A memory card: 16 blocks of 8 KB (fact PSF-4101). */
 const CARD_SIZE = 128 * 1024;
 
 export function exportSave(data: ArrayBuffer, name: string, system?: System) {
@@ -15,6 +17,8 @@ export function exportSave(data: ArrayBuffer, name: string, system?: System) {
 }
 
 export function pickSaveFile(system?: System): Promise<ArrayBuffer | null> {
+  // For a card, psx-spx lists .mcr and .mcd as plain images. The others are Pipit's own
+  // choice, for a card kept under another name: the size decides, not the ending.
   return pickFile(system === "ps1" ? ".mcr,.mcd,.sav,.srm,.bin,application/octet-stream" : ".sav,.sa1,.srm");
 }
 

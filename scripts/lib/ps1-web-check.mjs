@@ -11,13 +11,20 @@ import { checkControls } from "./ps1-control-check.mjs";
 import { ps1Demo, RATE_BLOCK, SQUARE } from "./ps1-demo.mjs";
 import { ps1SaveDemo } from "./ps1-save-demo.mjs";
 
-/** How far the measured pace may be from the console's. */
+/**
+ * How far the measured pace may be from the console's. Pipit's own choice: one frame more
+ * or less in the four seconds measured is 0.4%, so this forgives a few late ones, while
+ * the two rates are 17% apart.
+ */
 const TOLERANCE = 0.02;
+/** Frames a second in NTSC and PAL mode, worked out in docs/research/ps1-video-design.md, "Video clock". */
 const RATES = { 60: 59.83, 50: 49.76 };
 
 /**
  * In the page: the left edge of the moving square, -1 when it is not on the screen.
- * Near white counts: some browsers add a little noise to what a page reads back.
+ * Near white counts: Brave was seen here to give a page colours a shade off (exact
+ * comparisons failed there and passed in Chrome). Over 250 is Pipit's own choice: a few
+ * shades of room, and nothing else in the picture has all three colours that high.
  */
 const SQUARE_X = `(() => {
   const canvas = document.querySelector('.screen');
@@ -195,6 +202,7 @@ export async function checkPs1(page, folder) {
     await sleep(2500);
     const fast = Number.parseInt(await evaluate("document.querySelector('.toolbar-fps').textContent"), 10);
     await click("[data-action=fast]");
+    // Pipit's own limit: a quarter over the normal 60.
     check("fast-forward is faster", fast > 75, fast);
 
     await toLibrary();

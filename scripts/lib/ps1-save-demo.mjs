@@ -5,9 +5,10 @@
 // The direction buttons move a white square. Cross saves its place on the memory
 // card in the first slot and leaves a mark there; the next start finds the save and
 // puts the square back on it. Below, every button of the controller lights up while
-// it is held. Everything goes through BIOS services, as in a game, and is written
-// from the numbered facts in docs/ps1-bios. The letters and the button pictures are
-// Pipit's own drawings.
+// it is held. Controller and card go through BIOS services, as in a game, written from
+// the numbered facts in docs/ps1-bios. The graphics registers, commands and pixel
+// formats are psx-spx's (docs/sources.md). The letters, the button pictures, colours
+// and places on the screen are Pipit's own.
 
 import { Assembler, programFile, REG } from "./ps1-asm.mjs";
 
@@ -49,7 +50,7 @@ export const BUTTONS = {
   square: { bit: 15, x: 226, y: 200, width: 16 },
 };
 
-/** The letters that are needed, 5 by 7 points: a row each, the leftmost point first. */
+/** The letters the texts below and the button names use, 5 by 7 points: a row each, the leftmost point first. */
 const LETTERS = {
   A: "01110 10001 10001 11111 10001 10001 10001",
   B: "11110 10001 10001 11110 10001 10001 11110",
@@ -59,7 +60,6 @@ const LETTERS = {
   F: "11111 10000 10000 11110 10000 10000 10000",
   H: "10001 10001 10001 11111 10001 10001 10001",
   I: "01110 00100 00100 00100 00100 00100 01110",
-  K: "10001 10010 10100 11000 10100 10010 10001",
   L: "10000 10000 10000 10000 10000 10000 11111",
   M: "10001 11011 10101 10101 10001 10001 10001",
   N: "10001 11001 10101 10011 10001 10001 10001",
@@ -76,7 +76,6 @@ const LETTERS = {
   1: "00100 01100 00100 00100 00100 00100 01110",
   2: "01110 10001 00001 00110 01000 10000 11111",
   ",": "00000 00000 00000 00000 00110 00110 01100",
-  ".": "00000 00000 00000 00000 00000 01100 01100",
 };
 
 /** The lines of text; the last four are what the card did, in the order of the status. */
@@ -88,6 +87,8 @@ const [NONE, FOUND, SAVED, FAILED] = [0, 1, 2, 3];
 /** The sheet of texts and button pictures in video memory: white on nothing. */
 const SHEET = { x: 640, width: 256, height: 96, buttons: 64 };
 
+// Commands of the graphics chip (psx-spx, "GPU Render Rectangle Commands"): 60h is a
+// rectangle of any size in one colour, 65h one with a texture in its own colours.
 const color = ([red, green, blue]) => red | (green << 8) | (blue << 16);
 const at = (x, y) => (x | (y << 16)) >>> 0;
 const block = (rgb, x, y, width, height) => [(0x60000000 | color(rgb)) >>> 0, at(x, y), at(width, height)];
@@ -137,16 +138,19 @@ function sheet() {
 /**
  * What goes into the file: the title frame with its palette (PSF-4110), one icon
  * (PSF-4111), and a frame with a mark of our own and the place, which the program
- * fills in.
+ * fills in. Palette and icon are in the graphics chip's formats (psx-spx, "Texture
+ * Palettes" and "Texture Bitmaps"): 5 bits a colour with red lowest, and the left one
+ * of two pixels in the low half of a byte.
  */
 function saveFile() {
   const bytes = new Uint8Array(384);
   const view = new DataView(bytes.buffer);
   const text = (offset, content) => bytes.set(new TextEncoder().encode(content), offset);
   text(0, "SC");
-  bytes[2] = 0x11;
+  bytes[2] = 0x11; // one icon
+  // A choice: what this block number means is unsure (PSF-4110); the file has one block.
   bytes[3] = 1;
-  text(4, "Pipit demo");
+  text(4, "Pipit demo"); // single-byte letters are shown too (PSF-4113)
   view.setUint16(0x60 + 2, 0x7fff, true);
   view.setUint16(0x60 + 4, (MARK[0] >> 3) | ((MARK[1] >> 3) << 5) | ((MARK[2] >> 3) << 10), true);
   for (let y = 0; y < 16; y++) {
@@ -163,8 +167,10 @@ const PLACE = 0x104;
 
 export function ps1SaveDemo() {
   const a = new Assembler();
-  a.addiu(SP, SP, -32); // room the BIOS may use for its four arguments
-  a.li(IO, 0x1f801000);
+  // Stack: 16 bytes the services may use for their four arguments (PSF-1102), then, at
+  // 16, one value the program keeps over a call; 32 in all, as a round number.
+  a.addiu(SP, SP, -32);
+  a.li(IO, 0x1f801000); // the registers: graphics commands at 810h, control and status at 814h (psx-spx)
 
   a.la(LIST, "control");
   a.label("send control");
@@ -184,8 +190,8 @@ export function ps1SaveDemo() {
   a.addiu(A3, ZERO, 0x22);
   a.bios(0xb0, 0x12); // InitPAD2
   a.bios(0xb0, 0x13); // StartPAD2
-  a.addiu(A0, ZERO, 1);
-  a.bios(0xb0, 0x4a); // InitCARD2, along with the controllers
+  a.addiu(A0, ZERO, 1); // read the controllers along with the cards (PSF-4202)
+  a.bios(0xb0, 0x4a); // InitCARD2
   a.bios(0xb0, 0x4b); // StartCARD2
   a.addiu(A0, ZERO, 2);
   a.syscall();
@@ -213,7 +219,7 @@ export function ps1SaveDemo() {
   a.bios(0xb0, 0x34); // read (PSF-1804)
   a.sw(V0, 16, SP);
   a.move(A0, LIST);
-  a.bios(0xb0, 0x36); // close
+  a.bios(0xb0, 0x36); // close (PSF-1806)
   a.addiu(STATUS, ZERO, FAILED);
   a.lw(T0, 16, SP);
   a.addiu(T1, ZERO, 384);
@@ -236,7 +242,9 @@ export function ps1SaveDemo() {
   a.label("wait");
   a.lbu(T2, 0, T0);
   a.beq(T2, T1, "wait");
-  // The buttons held, 1 for held; none without a controller of 16 buttons (PSF-3103).
+  // The buttons held, 1 for held; none without a controller of 16 buttons. The buffer
+  // has the status in byte 0, the identity in byte 1 and the buttons from byte 2
+  // (PSF-3202); 41h is the digital pad (PSF-3103).
   a.move(T3, HELD);
   a.move(HELD, ZERO);
   a.bne(T2, ZERO, "buttons known");
@@ -357,7 +365,7 @@ export function ps1SaveDemo() {
   a.bios(0xb0, 0x35); // write (PSF-1805)
   a.sw(V0, 16, SP);
   a.move(A0, LIST);
-  a.bios(0xb0, 0x36); // close
+  a.bios(0xb0, 0x36); // close (PSF-1806)
   a.lw(T0, 16, SP);
   a.addiu(T1, ZERO, 384);
   a.bne(T0, T1, "frame");
@@ -366,7 +374,8 @@ export function ps1SaveDemo() {
   a.move(SAVED_Y, Y);
   a.go("frame");
 
-  // Waits until the graphics chip takes a command.
+  // Waits until the graphics chip takes a command: bit 26 of its status (psx-spx, "GPU
+  // status register").
   a.label("wait for the chip");
   a.lw(T0, 0x814, IO);
   a.li(T1, 1 << 26);
@@ -404,11 +413,14 @@ export function ps1SaveDemo() {
   a.jr(RA);
 
   const packets = (list) => [...list.flatMap((words) => [words.length, ...words]), 0];
-  // Reset, 320 by 240 at 60 frames a second, the shown area, screen on.
+  // Reset, 320 by 240 at 60 frames a second, the shown area, screen on. The area is
+  // psx-spx's for a full NTSC picture ("GP1(06h)", "GP1(07h)"): from 260h, 8 clocks a
+  // pixel, and 240 lines from 10h, which is 88h - 240 / 2.
   a.data("control", [0x00000000, 0x08000001, 0x05000000, 0x06000000 | 0x260 | ((0x260 + 320 * 8) << 12), 0x07000000 | 0x10 | ((0x10 + 240) << 10), 0x03000000]);
+  // The sheet into video memory (A0h), then the drawing settings (E1h to E6h).
   a.data("setup", packets([
     [0xa0000000, at(SHEET.x, 0), at(SHEET.width, SHEET.height), ...sheet()],
-    [0xe1000000 | (SHEET.x / 64) | (2 << 7) | (1 << 10)], // the sheet's page, 15 bits a point
+    [0xe1000000 | (SHEET.x / 64) | (2 << 7) | (1 << 10)], // the sheet's page, 15 bits a point (2 at bit 7); drawing on the shown picture allowed
     [0xe2000000],
     [0xe3000000],
     [0xe4000000 | 319 | (239 << 10)],
@@ -421,6 +433,7 @@ export function ps1SaveDemo() {
     block([8, 8, 24], FIELD.left, FIELD.top, FIELD.right + FIELD.size - FIELD.left, FIELD.bottom + FIELD.size - FIELD.top),
     piece(8, 4, 0, 0, 240, 8),
     piece(8, 14, 0, 8, 240, 8),
+    // 13 of its 16 rows: the shape ends in the last of them, and the field starts just below.
     piece(8 + GAP_FOR_CROSS * 6 - 8, 10, cross.u, cross.v, 16, 13),
   ]));
   const card = CARD_BLOCK.colors;
@@ -432,8 +445,10 @@ export function ps1SaveDemo() {
     }),
     0,
   ]);
+  // The card in the first slot (PSF-1712).
   a.bytes("name", `bu00:${SAVE_NAME}`);
   a.bytes("save", saveFile());
+  // 22h bytes each, as InitPAD2 asks (PSF-3201), filled up to whole words.
   a.bytes("pad 1", new Uint8Array(0x24));
   a.bytes("pad 2", new Uint8Array(0x24));
   a.bytes("read here", new Uint8Array(384));

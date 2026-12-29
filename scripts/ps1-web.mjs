@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs only the PlayStation part of the web check, in about a minute, against a
+// Runs only the PlayStation part of the web check, in under a minute, against a
 // running app (`npm run preview` in web/). It needs no ROM: the programs are made on
 // the spot. smoke-web.mjs, and so CI, does the same among everything else.
 //

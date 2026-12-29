@@ -3,7 +3,9 @@
 import type { System } from "../types";
 import { HANDHELD_KEYS, Key } from "../types";
 
-/** Pipit's keys and the pad's bits (fact PSF-3104). A digital pad has no L3 and R3, bits 1 and 2. */
+/**
+ * Pipit's keys and the pad's bits (fact PSF-3104). A digital pad has no L3 and R3, bits
+ * 1 and 2. Where the four round ones sit is psx-spx's ("Standard Controllers"; docs/sources.md). */
 const PAD_BITS: readonly [number, number][] = [
   [Key.Select, 1 << 0],
   [Key.Start, 1 << 3],

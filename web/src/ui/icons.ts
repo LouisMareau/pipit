@@ -1,6 +1,7 @@
 // Inline SVG icons for the toolbar and dialogs. All draw with `currentColor`, so
-// a button's active/inactive colours apply to them unchanged. Every one is drawn for
-// Pipit; none is a console maker's artwork.
+// a button's active/inactive colours apply to them unchanged. The four
+// PlayStation buttons were drawn for Pipit (docs/sources.md); where the older ones come
+// from was not recorded.
 
 import type { ControlScheme } from "../types";
 import { PS1_SCHEME } from "../types";
