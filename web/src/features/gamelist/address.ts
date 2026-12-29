@@ -1,5 +1,6 @@
-// Where the published lists are, beside the app. No DOM and no network, so the
-// app, the build and the scripts that publish share it.
+// Where the published lists and the page that shows them are, beside the app.
+// No DOM and no network, so the app, the build and the scripts that publish
+// share it.
 
 import type { Entry } from "./entry";
 
@@ -16,3 +17,17 @@ export function listAddress(base: string, console: Entry["console"]): string {
  * answers every page it does not know with the app, so it must leave these alone.
  */
 export const LIST_PATH = new RegExp(`/${LIST_FOLDER}/\\w+\\.json(?:\\?|$)`);
+
+/** The folder of the page that shows the lists. Not `list`, which every publish replaces. */
+export const PAGE_FOLDER = "games";
+
+/** The address of the list page, open at a console. */
+export function pageAddress(base: string, console: Entry["console"]): string {
+  return `${base}${PAGE_FOLDER}/#${console}`;
+}
+
+/** Matches the list page's path, with or without its last slash, for the service worker as `LIST_PATH` is. */
+export function pagePath(base: string): RegExp {
+  const start = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${start}${PAGE_FOLDER}(?:/|/index\\.html)?(?:\\?|$)`);
+}

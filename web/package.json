@@ -13,6 +13,7 @@
     "lights": "node --import ./tests/resolve-ts.mjs scripts/game-lights.mjs",
     "list": "node --import ./tests/resolve-ts.mjs scripts/game-list.mjs",
     "site-list": "node --import ./tests/resolve-ts.mjs scripts/site-list.mjs",
+    "preview-lists": "npm run build && npm run site-list -- tests/fixtures/issues.json ../build/web && vite preview --host",
     "test": "node --import ./tests/resolve-ts.mjs --test \"tests/*.test.mjs\""
   },
   "devDependencies": {

@@ -81,6 +81,8 @@ node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:
 node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:4173/?link=local&lag=0:120" build/smoke-lag.png
 ```
 
+CI also checks the public game list page; after changing it or the lists, run [its browser check](web/README.md#the-game-lists).
+
 After changing "Does this game work?" or how entries are sent, also run its browser check on the built app. CI does not run it. It blocks every outside address, so no entry is ever sent.
 
 ```bash

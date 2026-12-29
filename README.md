@@ -11,6 +11,7 @@ A clean, free Game Boy Advance and Game Boy Color emulator for the browser, your
 - **Nintendo DS:** in progress, and already plays games in the browser.
 - **PlayStation:** early. You can [add a small program and watch it draw](docs/getting-started.md#playstation-add-a-program-and-watch-it-draw); games on disc do not run.
 - **Does this game work?** answer for a game and, if you choose, [send your answer](docs/legal.md#what-an-entry-holds) to Pipit's public GitHub page.
+- **Which games work?** read what players answered, without an account: follow the link in the library, or open [`games/`](docs/game-list.md#the-list-page) on the website.
 - **Other games:** the desktop app can also start programs you installed yourself.
 
 No games or BIOS files are included.

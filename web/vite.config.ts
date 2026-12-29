@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
-import { LIST_PATH } from "./src/features/gamelist/address";
+import { LIST_PATH, pagePath } from "./src/features/gamelist/address";
 import { buildVersion, type Commit } from "./src/features/version";
 
 // The WebAssembly bindings are generated into build/wasm by scripts/build-wasm.mjs;
@@ -49,6 +49,10 @@ export default defineConfig({
     outDir: "../build/web",
     emptyOutDir: true,
     target: "es2022",
+    rollupOptions: {
+      // Two pages: the app, and the public game lists, which load nothing of the emulator.
+      input: ["index.html", "games/index.html"].map((page) => fileURLToPath(new URL(page, import.meta.url))),
+    },
   },
   worker: {
     format: "es",
@@ -78,7 +82,17 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         // The game lists are published beside the app and change without it, so
         // they are not stored, nor answered with the app when opened as a page.
-        navigateFallbackDenylist: [LIST_PATH],
+        // Their page is stored like the app, and must not be answered with it.
+        navigateFallbackDenylist: [LIST_PATH, pagePath(base)],
+        // Without its last slash the page's address is not a stored one, and
+        // offline no server adds the slash. Both functions are copied into the
+        // service worker as text, so they can use nothing from this file.
+        runtimeCaching: [
+          {
+            urlPattern: ({ request, sameOrigin, url }) => sameOrigin && request.mode === "navigate" && url.pathname.endsWith("/games"),
+            handler: async ({ url }) => Response.redirect(`${url.pathname}/${url.search}${url.hash}`),
+          },
+        ],
       },
     }),
   ],

@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { LIST_PATH, listAddress } from "../src/features/gamelist/address.ts";
+import { LIST_PATH, listAddress, pageAddress, pagePath } from "../src/features/gamelist/address.ts";
 import { pageUrl, runOnGithub, runScript } from "./fake-github.mjs";
 
 const SAMPLE = "tests/fixtures/issues.json";
@@ -165,4 +165,16 @@ test("when the builds cannot be read, it fails instead of saying there is none",
   }
   assert.equal((await runOnGithub("kept-build.mjs", ["--needed"], () => ({}), { GITHUB_OUTPUT: output })).status, 1);
   assert.equal(readFileSync(output, "utf8"), "");
+});
+
+test("the list page's address is told apart from the app's and the lists', wherever it is served from", () => {
+  for (const base of ["/", "/pipit/", "/a.b+c/"]) {
+    const path = pagePath(base);
+    assert.equal(pageAddress(base, "nds"), `${base}games/#nds`);
+    for (const own of ["games", "games/", "games/index.html", "games?x", "games/?x"]) assert.match(base + own, path);
+    for (const other of ["", "index.html", "?link=games", "gamesx", "games/other", "list/gba.json", "x/games/"]) {
+      assert.doesNotMatch(base + other, path);
+    }
+  }
+  assert.doesNotMatch("/aXb+c/games/", pagePath("/a.b+c/"));
 });

@@ -4,6 +4,7 @@ The installable app (PWA) that runs the emulator in the browser, on phones and o
 the desktop.
 
 ```
+games/index.html   the public game list page, apart from the app (its code is ui/game-lists/)
 src/
   main.ts        entry point: registers the service worker and starts the app
   types.ts       worker messages, key bits, settings
@@ -34,13 +35,29 @@ cargo install wasm-bindgen-cli --version <version>
 
 ## The game lists
 
-The published site also holds one list per console of players' answers about games ([how they are built](../docs/game-list.md#the-published-lists)). To make them from a file of made-up issues, with Node 22.18 or later and no `npm install`:
+The published site also holds one list per console of players' answers about games ([how they are built](../docs/game-list.md#the-published-lists)), and a [page that shows them](../docs/game-list.md#the-list-page) at `games/`, linked from the library as **Which games work?** ([how it works](../docs/architecture.md#the-list-page)). To make the lists from a file of made-up issues, with Node 22.18 or later and no `npm install`:
 
 ```bash
 npm run list -- tests/fixtures/issues.json ../build/list
 ```
 
 It writes `gbc.json`, `gba.json` and `nds.json` into `build/list` and prints how many issues it read and which it left out. The sample shows all four lights. `npm run site-list -- tests/fixtures/issues.json ../build/web` puts the lists into a built app instead, as the job does; it replaces `build/web/list`. Neither command contacts GitHub when given a file. A plain `npm run build` makes no lists.
+
+To see the game list pages on that sample, on this computer and on a phone on the same network:
+
+```bash
+npm run preview-lists
+```
+
+It builds the app, adds the made-up lists and prints a **Local** and a **Network** address. Open the Local one on the computer and the Network one on the phone, each followed by `games/`, such as `http://192.168.1.20:4173/games/`. Windows may ask whether to allow the connection. Stop it with Ctrl+C. Over plain `http` on the network the list page works, but the app's offline support does not.
+
+To check the page in a headless browser (Chrome or Edge, muted), run this from the repository root, with Node 22.18 or later, after `npm install` and `npm run wasm` in `web/`:
+
+```bash
+node scripts/game-lists-web.mjs
+```
+
+It builds the site itself under `/pipit/`, leaving `build/web` alone, and serves made-up lists: every console, search, hostile text, empty and broken lists, phone widths, the link from the library and offline. Screenshots go to `build/game-lists`, and CI runs it too. It does not test Safari.
 
 ## The library's tabs
 

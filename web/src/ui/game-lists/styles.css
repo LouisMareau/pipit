@@ -1,0 +1,218 @@
+/* The public game list page. It scrolls and zooms like any page, so it does not
+   take the app's styles.css, which holds the page still for the player. The
+   lights' colours are not here: they come from LIGHTS in rules.ts. */
+@import "../tokens.css";
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: calc(20px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+    calc(40px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+}
+
+h1 {
+  margin: 12px 0 4px;
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+p {
+  margin: 0 0 12px;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.back {
+  display: inline-block;
+  padding: 6px 0;
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#consoles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 16px 0;
+  border-bottom: 1px solid var(--surface-2);
+}
+
+/* Small enough for the three to share a line on a 360 px phone. */
+.tab {
+  padding: 10px 6px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-current] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+/* An iPhone zooms in on a field whose text is under 16 px. */
+#search {
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--surface-2);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+#retry {
+  margin-bottom: 16px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#games > li {
+  margin-bottom: 8px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+#skipped {
+  margin-top: 16px;
+}
+
+summary {
+  padding: 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The arrow, drawn so that it looks the same in every browser. */
+.closed {
+  position: relative;
+  min-width: 0;
+  padding-right: 24px;
+}
+
+.closed::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+details[open] .closed::after {
+  top: 10px;
+  transform: rotate(225deg);
+}
+
+.title,
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+
+.title > *,
+.about > * {
+  min-width: 0;
+}
+
+.name {
+  font-weight: 600;
+}
+
+/* What strangers wrote: any length and any direction, kept to its own box. */
+.sent {
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.light {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+details[open] {
+  padding-bottom: 12px;
+}
+
+details > :not(summary) {
+  margin: 0 12px;
+}
+
+.answers > li {
+  padding: 10px 0;
+  border-top: 1px solid var(--surface-2);
+}
+
+.about strong {
+  color: var(--text);
+}
+
+.line {
+  margin: 4px 0 0;
+}

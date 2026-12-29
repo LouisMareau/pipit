@@ -2,6 +2,8 @@
 // "Other" tab for programs that are not consoles. Other is kept out of SYSTEMS
 // (which drives the ROM panels and refresh()) and pinned to the strip's right end.
 
+import { pageAddress } from "../features/gamelist/address";
+import { CONSOLES } from "../features/gamelist/entry";
 import { PIPIT_VERSION } from "../features/pipit-version";
 import { programRuns } from "../features/programs";
 import { exportSave, pickSaveFile } from "../features/saves";
@@ -82,6 +84,11 @@ function tabButton(id: string, name: string, selected: boolean, extraClass = "")
   return `<button class="tab${extraClass}${selected ? " active" : ""}" role="tab" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" data-tab="${id}">${name}</button>`;
 }
 
+/** The public game lists, open at the tab's console; the first one's on a tab without a list. */
+function gamesAddress(tab: string): string {
+  return pageAddress(import.meta.env.BASE_URL, CONSOLES.find((console) => console === tab) ?? "gba");
+}
+
 /** How long a game is held before it is sent. */
 const HOLD_MS = 600;
 
@@ -133,6 +140,7 @@ export class Library {
         <h1><img src="${import.meta.env.BASE_URL}icons/icon.svg" alt="" width="36" height="36" /> Pipit</h1>
         <p class="muted">Your games and saves stay on this device unless you share them.</p>
         <p class="library-transfer"><button class="btn" data-action="receive">Receive from another device…</button><span class="muted small hold-hint">Hold a game to send it to another device.</span></p>
+        ${isDesktop() ? "" : `<p><a class="games-link" href="${gamesAddress("gba")}">Which games work?</a></p>`}
       </header>
       <nav class="tabs" role="tablist" aria-label="Library">
         ${SYSTEMS.map((s) => tabButton(s.id, s.name, s.id === "gba")).join("")}
@@ -252,6 +260,8 @@ export class Library {
   showTab(id: string) {
     // The keyboard summary leaves out the game's keys where nothing reads them (see the CSS).
     this.element.dataset["tab"] = id;
+    // The desktop app has no link: it holds no lists and opens no other address.
+    this.element.querySelector(".games-link")?.setAttribute("href", gamesAddress(id));
     for (const tab of this.element.querySelectorAll<HTMLButtonElement>(".tab")) {
       const on = tab.dataset["tab"] === id;
       tab.classList.toggle("active", on);

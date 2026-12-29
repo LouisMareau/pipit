@@ -17,7 +17,7 @@ to `/<repo>/` so asset paths and the PWA scope match. With a custom domain or a
 
 ### The game lists
 
-The site holds the app and, in `list/`, [one list per console](game-list.md#files-and-fields). The lists are never stored: every publish makes them afresh from all the repository's issues, open and closed. A publish replaces the whole site, so one job does it, always with both, and neither an app update nor a list update wipes the other.
+The site holds the app, its [list page](game-list.md#the-list-page) in `games/` and, in `list/`, [one list per console](game-list.md#files-and-fields). The lists are never stored: every publish makes them afresh from all the repository's issues, open and closed. A publish replaces the whole site, so one job does it, always with both, and neither an app update nor a list update wipes the other.
 
 **What starts a run:** a push to `main`; an issue being opened, edited, deleted, transferred, labelled or unlabelled; and **Run workflow** by hand. Closing or reopening an issue starts none.
 
@@ -53,7 +53,7 @@ Connect the repository in the Cloudflare dashboard with:
 
 Cloudflare serves from the domain root, so no `PIPIT_BASE` is needed.
 
-The build command above makes the app only: a Cloudflare site has no game lists, and new entries do not update it.
+The build command above makes the app only: a Cloudflare site has the list page but no game lists for it to show, and new entries do not update it.
 
 ## What to keep in mind
 

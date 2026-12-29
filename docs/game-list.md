@@ -1,6 +1,6 @@
 # Game names, versions and lights
 
-This is "Works in Pipit": telling players whether a game works, from other players' answers. A player sends an answer to GitHub, and a job there turns the answers into one public list per console, published beside the app. The app itself shows no lights yet, and has no list pages.
+This is "Works in Pipit": telling players whether a game works, from other players' answers. A player sends an answer to GitHub, and a job there turns the answers into one public list per console, published beside the app. Anyone can read them on [the list page](#the-list-page). The app itself shows no lights yet; its library links to that page.
 
 The reasons behind these choices are in [research/game-entries.md](research/game-entries.md), [research/game-report-sending.md](research/game-report-sending.md) and [research/game-list-job.md](research/game-list-job.md). This page says what the code does. Setting the job up and running it is in [deploying.md](deploying.md#the-game-lists).
 
@@ -201,6 +201,19 @@ On GitHub Pages that is `https://<user>.github.io/<repo>/list/gba.json`. Code ta
 - **No build time**, so the same issues give the same bytes.
 - Match a game in the library with `console`, `name`, `number` and `fingerprint` (`groupKey` in `rules.ts`). Ignore fields you do not know.
 
+## The list page
+
+**Which games work?** in the app's library opens it, and it has its own address: `games/` beside the app, on GitHub Pages `https://<user>.github.io/<repo>/games/`. No account is needed. The desktop app has no link to it.
+
+- **One tab per console:** Game Boy / Color, Game Boy Advance and DS.
+- **Search** looks in game names and numbers, not in players' lines.
+- **Each line** shows the name, the number, the light (its colour and its name) and how many answered Yes, No and Crashed. Opening it shows each listed answer's date, Pipit version and line, and the file's fingerprint.
+- **One line per file.** Different files of one game keep their own lines and lights, shown side by side with their fingerprints.
+- **All text is shown as plain text.** There are no covers, pictures from games or links to games.
+- **When there is nothing to show,** it says why: nobody has answered yet, the list could not be loaded (offline, or no list published), or it could not be read.
+
+How it is built is in [architecture.md](architecture.md#the-list-page).
+
 ## Rules for the lights
 
 `summarise` (`web/src/features/gamelist/rules.ts`) takes a list of reports:
@@ -233,5 +246,5 @@ It prints each game's console, name, number, fingerprint, yes, no and crashed co
 
 ## Not solved yet
 
-- **One game, several lines.** Every different file of a game collects its answers apart (see the rules above), so a green light takes two players with the very same file. The lists keep them apart. Whether a page should show such lines together is for that page to settle; their answers must not be added up, or hacks count for the original again.
-- **Homebrew with the same header.** Many DS homebrew games are all named `HOMEBREW` and have no number. Their fingerprints keep their answers apart, but a list shows them all under one name, and they still match each other when sent between devices.
+- **One game, several lines.** Every different file of a game collects its answers apart (see the rules above), so a green light takes two players with the very same file. The lists keep them apart, and the list page shows them side by side without adding up their answers, or hacks would count for the original again.
+- **Homebrew with the same header.** Many DS homebrew games are all named `HOMEBREW` and have no number. Their fingerprints keep their answers apart, but the list page shows them all under one name, told apart only by fingerprint, and they still match each other when sent between devices.

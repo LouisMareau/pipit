@@ -232,6 +232,7 @@ ui/report-dialog.ts → features/sender.ts → a GitHub issue (the player submit
         → gamelist/issue.ts (issue → report, or a reason to leave it out)
         → gamelist/list.ts and rules.ts (reports → one list per console)
     → <site>/list/gbc.json, gba.json, nds.json
+        → ui/game-lists/main.ts and gamelist/page.ts: the page at <site>/games/
 ```
 
 The lists are static files beside the app, rebuilt from all issues at every publish ([how](deploying.md#the-game-lists)). Their fields are in [game-list.md](game-list.md#files-and-fields). The service worker neither precaches them nor answers their address with the app (`LIST_PATH` in `gamelist/address.ts`).
@@ -244,6 +245,31 @@ The lists are static files beside the app, rebuilt from all issues at every publ
 - the link filter is called from `issue.ts`, so the new reader must call `hasLink` itself.
 
 `entry.ts`, `rules.ts`, `list.ts` and the files' fields can stay, so pages that read the lists need no change while the address and fields are kept.
+
+### The list page
+
+`<site>/games/` shows the lists to anyone, without an account; what a visitor sees is in [game-list.md](game-list.md#the-list-page), the reasons in [research/game-list-pages.md](research/game-list-pages.md). It is a second page of the Vite build (`web/games/index.html`), apart from the app: it starts no emulator, registers no service worker, opens no database and imports nothing from `platform/`. Its styles share only the colours in `ui/tokens.css` with the app.
+
+- **Which list.** The address ends in `#gbc`, `#gba` or `#nds`; none, or an unknown one, shows `gba`.
+- **Reading it.** `ui/game-lists/main.ts` fetches `list/<console>.json` with `cache: "no-cache"`, so the browser asks the server instead of showing a copy it holds. `readList` in `features/gamelist/page.ts` checks the file field by field, as whatever answers there may not be a list. A broken game is left out and counted, a broken answer is left out, and unknown fields are dropped.
+- **Plain text.** Names, numbers, fingerprints, versions and players' lines are what strangers sent. They go in with `textContent` only, never as HTML, an attribute or a link. A light's name and colour come from `LIGHTS`, never from the file.
+- **Offline.** Once the app has been visited, the service worker holds the page like the rest of the app, but no list, so the page says that the list cannot be loaded. Two rules in `web/vite.config.ts` make that work: `pagePath(base)` keeps the page's address from being answered with the app, and a small route redirects `games` without its last slash to `games/`.
+- **Reaching it.** **Which games work?** in the library header (`ui/library.ts`) opens the list of the tab's console, or `gba` from the PS1 and Other tabs. The desktop app has no such link: its bundled copy has no lists.
+
+`npm test` covers `page.ts`, and `scripts/game-lists-web.mjs` checks the page in a browser; how to run it and to preview the page on made-up answers is in [web/README.md](../web/README.md#the-game-lists).
+
+### Adding a console to the lists
+
+The page, the job and the library link take their consoles from `CONSOLES`, so little of the work is on the page. The PlayStation is left out today (`ListedSystem` excludes `ps1`) because a program's header holds no name or number to tell it apart. **Decide first how a PlayStation program is named.** Then:
+
+1. Give it a name and number in `headerIdentity` (`web/src/features/gamelist/identity.ts`).
+2. Let the entry take it: `ListedSystem` and `CONSOLES` in `gamelist/entry.ts`.
+3. Add its words to `CONSOLE_WORDS` in `gamelist/form.ts`, which the compiler asks for, and the same words to the console choices in `.github/ISSUE_TEMPLATE/game-report.yml`. That one row gives the list page its tab.
+4. Put **Does this game work?** back on its cards: `ui/library.ts` removes the button from PlayStation programs.
+5. Add a made-up entry to `web/tests/fixtures/issues.json`, because the browser check expects a game in every list, and update the tests that name the three consoles.
+6. Update the places that name the consoles in words: [game-list.md](game-list.md) and [the legal notes](legal.md#your-games-and-files).
+
+The publishing job then writes `list/<console>.json` with no change of its own.
 
 ## Problem reports: what Pipit could not answer
 
@@ -275,7 +301,7 @@ A new console, such as the PlayStation, reuses the record, the text and the wind
 3. Call `note` only where a request would otherwise be dropped. Run every test program you have and explain each request it lists, or leave that request out.
 4. Name the kinds (and processors, if several) in `KINDS` and `UNITS` of `web/src/features/gamelist/report.ts`, and in `describe_unanswered` in `crates/cli/src/machine.rs`. `npm test` fails when a kind has no name in `report.ts`.
 5. Pass the pointer and length through `crates/wasm`.
-6. Add the console to the entry, which refuses consoles it does not know: `web/src/features/gamelist/entry.ts`, `form.ts` and the form in `.github/ISSUE_TEMPLATE/game-report.yml`.
+6. Add the console to the entry, which refuses consoles it does not know ([adding a console to the lists](#adding-a-console-to-the-lists)).
 7. Add homemade programs to `scripts/make-report-roms.mjs`.
 
 ## The Other tab and the desktop launch bridge

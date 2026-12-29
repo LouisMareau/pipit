@@ -79,7 +79,9 @@ The entry also gets a title made from the name, number, console and answer.
 
 ### What Pipit's public lists repeat
 
-A job on GitHub turns the entries into [three lists on Pipit's website](game-list.md#the-published-lists), which anyone can read.
+A job on GitHub turns the entries into [three lists on Pipit's website](game-list.md#the-published-lists), which anyone can read without an account on the [**Which games work?** page](game-list.md#the-list-page).
+
+- **Shown as plain text:** game names and players' lines are never run or turned into links. The page shows no covers or pictures from games, and links to no game.
 
 - **Repeated from an entry:** the console, game name, game number, file fingerprint, Pipit version, answer, your line and when you sent it. Only your latest answer for a game is shown, and a game lists at most its 50 newest.
 - **Not repeated:** your account name or id, the issue's number and its title, and Pipit's report if you added one. Somebody can still find your entry on GitHub from its words or its time, and see your name there.

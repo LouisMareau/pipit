@@ -123,12 +123,19 @@ export function parseReport(value: unknown): ValidReport | null {
   if (typeof value !== "object" || value === null) return null;
   const { account, at, seq, entry: sent } = value as Record<string, unknown>;
   if (!isInteger(account) || account <= 0 || !isInteger(seq)) return null;
-  // Date.parse alone also takes "1" and the like, each engine in its own way.
-  if (typeof at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(at)) return null;
-  const time = Date.parse(at);
+  if (typeof at !== "string") return null;
+  const time = parseTime(at);
   const entry = parseEntry(sent);
-  if (Number.isNaN(time) || !entry) return null;
+  if (time === null || !entry) return null;
   return { account, at, time, seq, entry };
+}
+
+/** An ISO 8601 time in milliseconds since 1970; null for any other text. */
+export function parseTime(at: string): number | null {
+  // Date.parse alone also takes "1" and the like, each engine in its own way.
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(at)) return null;
+  const time = Date.parse(at);
+  return Number.isNaN(time) ? null : time;
 }
 
 function isInteger(value: unknown): value is number {
@@ -139,6 +146,6 @@ function isLater(a: ValidReport, b: ValidReport): boolean {
   return a.time === b.time ? a.seq > b.seq : a.time > b.time;
 }
 
-function compare(a: string, b: string): number {
+export function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }

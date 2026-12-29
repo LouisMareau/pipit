@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#14161c" />
+    <meta name="description" content="Which games work in Pipit, and what players said about them." />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <title>Which games work? · Pipit</title>
+  </head>
+  <body>
+    <main>
+      <a class="back" href="%BASE_URL%">Open Pipit</a>
+      <h1>Which games work?</h1>
+      <p class="muted">What players answered when asked whether a game works in Pipit.</p>
+      <noscript><p>This page needs JavaScript to show the lists.</p></noscript>
+      <nav id="consoles" aria-label="Console"></nav>
+      <label for="search">Search by name or number</label>
+      <input id="search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <p id="status" class="muted" role="status"></p>
+      <button id="retry" type="button" hidden>Try again</button>
+      <ul id="games"></ul>
+      <p id="skipped" class="muted" hidden></p>
+    </main>
+    <script type="module" src="/src/ui/game-lists/main.ts"></script>
+  </body>
+</html>

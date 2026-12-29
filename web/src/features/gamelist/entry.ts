@@ -11,7 +11,7 @@ export type ListedSystem = Exclude<System, "ps1">;
 export const CONSOLES: readonly ListedSystem[] = ["gbc", "gba", "nds"];
 
 export type Answer = "yes" | "no" | "crashed";
-const ANSWERS: readonly Answer[] = ["yes", "no", "crashed"];
+export const ANSWERS: readonly Answer[] = ["yes", "no", "crashed"];
 
 /** What the player reads and sends. All of it is plain text: show it as text, never as HTML or Markdown. */
 export interface Entry {
@@ -95,6 +95,6 @@ function machineText(value: unknown, cap: number): string | null {
   return text.length <= cap ? text : null;
 }
 
-function isOneOf<T>(known: readonly T[], value: unknown): value is T {
+export function isOneOf<T>(known: readonly T[], value: unknown): value is T {
   return (known as readonly unknown[]).includes(value);
 }

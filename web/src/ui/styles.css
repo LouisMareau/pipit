@@ -1,16 +1,4 @@
-:root {
-  --bg: #14161c;
-  --surface: #1d2027;
-  --surface-2: #272b34;
-  --text: #e8eaef;
-  --muted: #8b90a0;
-  --accent: #5fd3bc;
-  --accent-light: #a4ece0;
-  --accent-ink: #0d1a17;
-  --danger: #ff7b7b;
-  --radius: 8px;
-  color-scheme: dark;
-}
+@import "./tokens.css";
 
 * {
   box-sizing: border-box;
@@ -119,6 +107,10 @@ select {
 
 .library-header p {
   margin: 0 0 20px;
+}
+
+.games-link {
+  color: var(--accent);
 }
 
 /* One tab per system, then Other. On a narrow screen the strip scrolls sideways
