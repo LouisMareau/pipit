@@ -88,9 +88,9 @@ pub struct Emulator {
 #[wasm_bindgen]
 impl Emulator {
     /// Creates an emulator for the ROM bytes: `system` 0 is a Game Boy Advance
-    /// (with an optional BIOS image), 1 a Game Boy (Color), 2 a DS, 3 a PlayStation
-    /// (the same), whose program or BIOS image is refused with an error when it
-    /// cannot run.
+    /// (with an optional BIOS image), 1 a Game Boy (Color), 2 a DS, 3 a PlayStation,
+    /// which starts on Pipit's BIOS unless it is given an image of the player's own.
+    /// Its program or that image is refused with an error when it cannot run.
     #[wasm_bindgen(constructor)]
     pub fn new(rom: &[u8], bios: Option<Vec<u8>>, system: u8) -> Result<Emulator, JsError> {
         Self::linked(rom, 1, 0, bios, system, false, None)
@@ -118,7 +118,7 @@ impl Emulator {
         } else if system == SYSTEM_PS1 {
             let console = match &bios {
                 Some(image) => Ps1::with_own_bios(rom, image),
-                None => Ps1::new(rom),
+                None => Ps1::with_bios(rom),
             };
             let console = console.map_err(|e| JsError::new(&e.to_string()))?;
             let (width, height) = (console.picture().width, console.picture().height);
@@ -462,21 +462,22 @@ impl Emulator {
         }
     }
 
-    pub fn load_save_data(&mut self, data: &[u8]) {
-        self.load_player_save_data(self.local, data);
+    /// False when the data was not put in (see `load_player_save_data`).
+    pub fn load_save_data(&mut self, data: &[u8]) -> bool {
+        self.load_player_save_data(self.local, data)
     }
 
     /// Restores another console's backup memory (a partner's save, on a link).
-    pub fn load_player_save_data(&mut self, player: usize, data: &[u8]) {
+    /// False, with nothing changed, when it is for a PlayStation and has not the
+    /// size of a memory card.
+    pub fn load_player_save_data(&mut self, player: usize, data: &[u8]) -> bool {
         match &mut self.core {
             Core::Gba(link) => link.nodes_mut()[player].load_save_data(data),
             Core::Gbc(link) => link.nodes_mut()[player].load_save_data(data),
             Core::Nds(link) => link.nodes_mut()[player].load_save_data(data),
-            // Data that is no memory card is not put in.
-            Core::Ps1(console) => {
-                console.load_save_data(data);
-            }
+            Core::Ps1(console) => return console.load_save_data(data),
         }
+        true
     }
 
     pub fn take_save_dirty(&mut self) -> bool {

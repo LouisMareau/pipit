@@ -266,6 +266,15 @@ These are other programs' behaviour or code, or have no named origin. They are l
 - **Learned:** which save chip each listed game has (`crates/nds/src/savedb.rs`)
 - **Public:** `unknown`. The file says the list holds games whose chip is public knowledge, and cannot be traced further from the repository.
 
+## Pipit's own pictures, letters and programs
+
+No outside source: these were drawn and written for Pipit, and show no logo.
+
+- **Button pictures:** cross, circle, square and triangle in `web/src/ui/icons.ts`, plain shapes made of lines. The console maker's artwork was not looked at.
+- **Letters and button pictures in the test program:** the 5 by 7 letters and the shapes in `scripts/lib/ps1-save-demo.mjs`
+- **PlayStation programs:** `scripts/lib/ps1-demo.mjs` and `ps1-save-demo.mjs`, put together by `ps1-asm.mjs`. Encodings are from the [IDT instruction reference](#idt-instruction-reference), and BIOS services, the pad and the memory card from the numbered [BIOS facts](ps1-bios/README.md).
+- **The BIOS image in the web check:** made by `scripts/lib/ps1-control-check.mjs`, and it only fills the screen with one colour. No real BIOS file was used for any check.
+
 ## Games used by hand
 
 Retail games are also run to compare behaviour. Use your own games. No game is part of the repository, and no text or code is taken from them into it.

@@ -68,7 +68,9 @@ user sees lives in `web/`, and nothing is written outside `build/` when building
 
 ## PlayStation: add a program and watch it draw
 
-Pipit can run a small PlayStation program and show what it draws, in the web app. Pipit is not connected to, affiliated with or endorsed by Sony. It comes with no programs, games or BIOS.
+Pipit can run a small PlayStation program in the web app, with a controller and a memory card. Pipit is not connected to, affiliated with or endorsed by Sony. It comes with no programs or games. Programs start on Pipit's own BIOS, so no BIOS file is needed.
+
+**Pipit's own test program** is the quickest way to try the controller and the memory card. `node scripts/make-ps1-programs.mjs` writes it to `build/ps1-programs/pipit-controller-card.exe`. Add that file as described below, move the square with the arrow keys, and press Cross (the X key) to save. Leave, or reload the page, and start it again: it finds the save and puts the square back.
 
 A free demo to try is `RenderPolygon16BPP.exe`, from Peter Lemon's public `PSX` repository on GitHub, in the folder `GPU/16BPP/RenderPolygon`. No licence was seen there, so Pipit does not include it: you get the one file yourself. **Nobody on this project has run it in Pipit yet.** It was picked because it asks the least of the emulator: it draws shapes and needs no controller, sound, disc or BIOS.
 
@@ -78,14 +80,17 @@ A free demo to try is `RenderPolygon16BPP.exe`, from Peter Lemon's public `PSX` 
 4. Press **Add a program (.exe)** and pick the file.
 5. Click the program in the list. It should draw on the screen and go on until you leave.
 
-While it runs you can pause, fast-forward, use three save states, take a screenshot and go full screen.
+While it runs you can pause, fast-forward, use three save states, take a screenshot and go full screen. The PlayStation has its own keys, listed under the program list and changed in the **⋯** menu. The memory card is kept in the browser like any other save. The list under a program shows its cards, and each can be exported and imported as a file of 128 KB (`.mcr`).
+
+**A BIOS file of your own** is an option and never needed. Under **BIOS** on the PS1 tab you can set one and remove it again. It has to be exactly 512 KB. It stays in the browser: Pipit never sends or exports it. A save state made with it can hold parts of it.
 
 If something goes wrong:
 
 - **The file is refused.** Only PlayStation program files are taken: they start with `PS-X EXE` and are about 2 MB at most. A Windows program or a disc image is not one.
 - **"This program stopped: it needs something Pipit does not do yet".** The program asked for a part that is not built. The words in brackets name it.
+- **A program goes wrong.** **⋯ > Unknown BIOS requests…** lists what it asked for that Pipit's BIOS does not know. It can be copied into a report.
 
-What Pipit does not do yet: 3D (the console's geometry processor), controllers, memory cards, discs, sound and videos. There is no BIOS either: Pipit answers only the few BIOS calls its test programs make. PlayStation programs have no save files, link play, sending to another device or "Does this game work?" answer. How long drawing takes is an estimate of ours, not a measurement. What the tests show and do not show is in [tests/README.md](../tests/README.md#playstation).
+What Pipit does not do yet: 3D (the console's geometry processor), discs, sound and videos. The controller is the digital one, without sticks. PlayStation programs have no link play, sending to another device or "Does this game work?" answer. How long drawing takes is an estimate of ours, not a measurement. What the tests show and do not show is in [tests/README.md](../tests/README.md#playstation).
 
 ## Status
 

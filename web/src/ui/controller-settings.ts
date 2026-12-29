@@ -1,34 +1,18 @@
 // Controller settings: a modal over the game for remapping buttons.
 //
-// Each GBA key and emulator action (fast-forward, pause) shows the
+// Each key of the console and emulator action (fast-forward, pause) shows the
 // controller button driving it; "Change" waits for the next press on the
 // controller. Changes apply immediately and are saved per controller model.
 
 import type { Capture } from "../platform/input";
-import type { ControllerAction, ControllerMapping } from "../types";
-import { CONTROLLER_ACTIONS, DEFAULT_MAPPING, GAMEPAD_BUTTON_NAMES } from "../types";
-import { icon } from "./icons";
-
-const LABELS: Record<ControllerAction, string> = {
-  A: "A",
-  B: "B",
-  X: "X",
-  Y: "Y",
-  L: "L",
-  R: "R",
-  Start: "Start",
-  Select: "Select",
-  Up: "D-pad up",
-  Down: "D-pad down",
-  Left: "D-pad left",
-  Right: "D-pad right",
-  FastForward: "Fast-forward (hold)",
-  Pause: "Pause",
-};
+import type { ControllerAction, ControllerMapping, ControlScheme } from "../types";
+import { GAMEPAD_BUTTON_NAMES, HANDHELD_SCHEME } from "../types";
+import { actionLabel, icon } from "./icons";
 
 export class ControllerSettings {
   readonly element: HTMLDivElement;
-  private mapping: ControllerMapping = DEFAULT_MAPPING;
+  private scheme: ControlScheme = HANDHELD_SCHEME;
+  private mapping: ControllerMapping = HANDHELD_SCHEME.controller;
   private capture: Capture<number> | null = null;
   private capturing: ControllerAction | null = null;
   onChange: (mapping: ControllerMapping) => void = () => {};
@@ -67,7 +51,7 @@ export class ControllerSettings {
           break;
         case "reset":
           this.cancelCapture();
-          this.mapping = structuredClone(DEFAULT_MAPPING);
+          this.mapping = structuredClone(this.scheme.controller);
           this.onChange(this.mapping);
           this.render();
           break;
@@ -100,7 +84,8 @@ export class ControllerSettings {
     });
   }
 
-  open(controllerName: string, mapping: ControllerMapping) {
+  open(controllerName: string, mapping: ControllerMapping, scheme: ControlScheme) {
+    this.scheme = scheme;
     this.mapping = structuredClone(mapping);
     this.element.querySelector(".controller-name")!.textContent = controllerName;
     this.render();
@@ -125,7 +110,7 @@ export class ControllerSettings {
     if (button !== null) {
       const buttons = { ...this.mapping.buttons };
       // A controller button drives one action: unassign it elsewhere.
-      for (const other of CONTROLLER_ACTIONS) if (buttons[other] === button) delete buttons[other];
+      for (const other of this.scheme.actions) if (buttons[other] === button) delete buttons[other];
       buttons[action] = button;
       this.mapping = { ...this.mapping, buttons };
       this.onChange(this.mapping);
@@ -150,7 +135,7 @@ export class ControllerSettings {
   private render() {
     const list = this.element.querySelector<HTMLDivElement>(".mapping")!;
     list.replaceChildren();
-    for (const action of CONTROLLER_ACTIONS) {
+    for (const action of this.scheme.actions) {
       const row = document.createElement("div");
       row.className = "mapping-row";
       const index = this.mapping.buttons[action];
@@ -173,7 +158,7 @@ export class ControllerSettings {
         for (const b of row.querySelectorAll<HTMLElement>("[data-action]")) b.dataset["key"] = action;
         if (index === undefined) row.querySelector(".mapping-clear")!.classList.add("hidden");
       }
-      row.querySelector(".mapping-key")!.textContent = LABELS[action];
+      row.querySelector(".mapping-key")!.innerHTML = actionLabel(this.scheme, action);
       list.append(row);
     }
     this.element.querySelector<HTMLInputElement>("[data-option=stickDpad]")!.checked = this.mapping.stickDpad;

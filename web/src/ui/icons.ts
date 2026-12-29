@@ -1,5 +1,9 @@
 // Inline SVG icons for the toolbar and dialogs. All draw with `currentColor`, so
-// a button's active/inactive colours apply to them unchanged.
+// a button's active/inactive colours apply to them unchanged. Every one is drawn for
+// Pipit; none is a console maker's artwork.
+
+import type { ControlScheme } from "../types";
+import { PS1_SCHEME } from "../types";
 
 const PATHS = {
   back: '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -19,6 +23,11 @@ const PATHS = {
   info:
     '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="2"/>' +
     '<path d="M12 10.8v6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.35"/>',
+  // The PlayStation's four round buttons, as plain shapes of Pipit's own.
+  padCross: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+  padCircle: '<circle cx="12" cy="12" r="6.6" fill="none" stroke="currentColor" stroke-width="2.4"/>',
+  padSquare: '<rect x="6" y="6" width="12" height="12" rx="1.2" fill="none" stroke="currentColor" stroke-width="2.4"/>',
+  padTriangle: '<path d="M12 5.4l7.2 12.2H4.8z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -34,4 +43,13 @@ export function chevron(direction: "up" | "down" | "left" | "right", size = 18):
     `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" style="transform: rotate(${rotate}deg)">` +
     '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   );
+}
+
+/** The picture for each of the PlayStation's four round buttons, by where the key sits. */
+export const PS1_BUTTON_ICONS = { A: "padCircle", B: "padCross", X: "padTriangle", Y: "padSquare" } as const satisfies Record<string, IconName>;
+
+/** What a button or action is called in a list, with its picture where it has one. */
+export function actionLabel(scheme: ControlScheme, action: keyof ControlScheme["labels"]): string {
+  const picture = scheme === PS1_SCHEME && action in PS1_BUTTON_ICONS ? PS1_BUTTON_ICONS[action as keyof typeof PS1_BUTTON_ICONS] : null;
+  return `${picture ? `${icon(picture, 16)} ` : ""}${scheme.labels[action]}`;
 }

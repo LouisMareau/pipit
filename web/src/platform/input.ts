@@ -1,6 +1,6 @@
-// Keyboard, controller and touch input, merged into one GBA key bit set.
+// Keyboard, controller and touch input, merged into one key bit set (`Key`).
 //
-// Keyboard: every action (GBA key, fast-forward, pause) is bound to one
+// Keyboard: every action (console key, fast-forward, pause) is bound to one
 // `KeyboardEvent.code`; the user can rebind them in the settings.
 //
 // Controllers: the browser reports them through the Gamepad API, and on
@@ -422,7 +422,7 @@ export class Input {
   }
 
   private emit() {
-    const keys = (this.keyboard | this.touch | this.gamepad) & 0xfff;
+    const keys = this.keyboard | this.touch | this.gamepad;
     if (keys !== this.last) {
       this.last = keys;
       this.onChange(keys);

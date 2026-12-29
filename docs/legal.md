@@ -36,7 +36,7 @@ This is what the code does, from reading it. No legal conclusion is drawn, and n
 
 The processor, memory transfers, timers and drawing exist, enough to run small programs from the web app or the command line. Games do not run.
 
-- **No BIOS.** The few BIOS calls the test programs make are answered by test scaffolding, which the web app uses too. It is not a BIOS, and the writer of the BIOS is not to read it.
+- **No BIOS file.** The web app starts programs on Pipit's own BIOS. A player may set a BIOS file of their own instead. It stays in their browser's storage, and is in no export, transfer or report. Some test programs still run on test scaffolding, which is not a BIOS, and which the writer of the BIOS is not to read.
 - **No programs included.** You add your own. A free demo that the [build page](getting-started.md#playstation-add-a-program-and-watch-it-draw) names states no licence that was seen, so it is not part of Pipit.
 - **Documentation:** the main source is psx-spx. It says itself that part of it comes from Sony's confidential material. Pipit takes facts from it, never its text.
 

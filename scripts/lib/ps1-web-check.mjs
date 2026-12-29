@@ -1,21 +1,28 @@
 // The PlayStation part of the web check (scripts/smoke-web.mjs), played with
-// Pipit's own program (ps1-demo.mjs): adding it as a player would, both frame
-// rates, a save state, what is hidden, a refused file and a program that stops.
+// Pipit's own programs (ps1-demo.mjs): adding them as a player would, both frame
+// rates, a save state, what is hidden, a refused file, a program that stops and the
+// log of what it asked for. The controller, saves and the own BIOS are in
+// ps1-control-check.mjs.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { sleep } from "./cdp.mjs";
+import { checkControls } from "./ps1-control-check.mjs";
 import { ps1Demo, RATE_BLOCK, SQUARE } from "./ps1-demo.mjs";
+import { ps1SaveDemo } from "./ps1-save-demo.mjs";
 
 /** How far the measured pace may be from the console's. */
 const TOLERANCE = 0.02;
 const RATES = { 60: 59.83, 50: 49.76 };
 
-/** In the page: the left edge of the moving square, -1 when it is not on the screen. */
+/**
+ * In the page: the left edge of the moving square, -1 when it is not on the screen.
+ * Near white counts: some browsers add a little noise to what a page reads back.
+ */
 const SQUARE_X = `(() => {
   const canvas = document.querySelector('.screen');
   const row = canvas.getContext('2d').getImageData(0, ${SQUARE.y + 4}, canvas.width, 1).data;
-  for (let x = 0; x < canvas.width; x++) if (row[x * 4] === 255 && row[x * 4 + 1] === 255 && row[x * 4 + 2] === 255) return x;
+  for (let x = 0; x < canvas.width; x++) if (row[x * 4] > 250 && row[x * 4 + 1] > 250 && row[x * 4 + 2] > 250) return x;
   return -1;
 })()`;
 
@@ -51,8 +58,9 @@ const SHOWN = `(() => {
   const all = (selectors) => Object.fromEntries(selectors.map((s) => [s, shown(s)]));
   const result = {
     // What would do nothing for a PlayStation program.
-    useless: all(['[data-action=ask-works]', '[data-action=link]', '[data-setting=sideScreens]', '.touch', '.controller-toggle', '[data-action=settings]', '[data-action=keyboard]', '[data-action=export]', '[data-action=import]', '[data-setting=touchLayout]', '[data-action=edit-layout]', '[data-setting=alwaysShowTouch]', '.ds-only']),
-    kept: all(['[data-action=back]', '[data-action=pause]', '[data-action=fast]', '[data-action=shot]', '[data-action=save-state]', '[data-action=load-state]', '[data-setting=integerScale]', '[data-action=fullscreen]']),
+    useless: all(['[data-action=ask-works]', '[data-action=link]', '[data-setting=sideScreens]', '[data-action=settings]', '.ds-only']),
+    ps1Only: all(['.ps1-only']),
+    kept: all(['.controller-toggle', '[data-action=keyboard]', '[data-action=export]', '[data-action=import]', '[data-setting=touchLayout]', '[data-setting=alwaysShowTouch]', '[data-action=back]', '[data-action=pause]', '[data-action=fast]', '[data-action=shot]', '[data-action=save-state]', '[data-action=load-state]', '[data-setting=integerScale]', '[data-action=fullscreen]']),
     headings: Array.from(menu.querySelectorAll('h4')).filter((h) => h.getClientRects().length).map((h) => h.textContent),
   };
   menu.className = menuWas;
@@ -72,24 +80,35 @@ export async function checkPs1(page, folder) {
     if (!ok) wrong.push(`ps1: ${name}`);
   };
   /** Waits until `expression` is true in the page. */
-  const until = async (expression) => {
-    for (let i = 0; i < 40; i++) {
+  const until = async (expression, tries = 40) => {
+    for (let i = 0; i < tries; i++) {
       if (await evaluate(expression)) return true;
       await sleep(100);
     }
     return false;
   };
   const shot = async (name) => writeFileSync(join(folder, name), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
-  const run = async (name) => {
+  /** Starts a program and waits until `drawn`, an expression in the page. */
+  const run = async (name, drawn = `${SQUARE_X} >= 0`) => {
     // The canvas keeps the last game's picture until the next one draws: wipe it.
     await evaluate("(() => { const c = document.querySelector('.screen'); c.getContext('2d').fillRect(0, 0, c.width, c.height); })()");
     await evaluate(`Array.from(document.querySelectorAll('.rom-list[data-system=ps1] .rom')).find((li) => li.querySelector('.rom-name').textContent === '${name}').querySelector('.rom-main').click(); true`);
-    return until("document.querySelector('.player').dataset.system === 'ps1' && document.querySelector('.menu-title').textContent === '" + name + `' && ${SQUARE_X} >= 0`);
+    return until("document.querySelector('.player').dataset.system === 'ps1' && document.querySelector('.menu-title').textContent === '" + name + `' && ${drawn}`);
   };
   const click = (selector) => evaluate(`document.querySelector('${selector}').click(); true`);
   const toLibrary = async () => {
     await click("[data-action=back]");
     await until("document.querySelector('.player').classList.contains('hidden')");
+  };
+
+  /** The page as on a phone of this size, or with `null` as on a computer again. */
+  const phone = async (width, height) => {
+    if (width) await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
+    else await send("Emulation.clearDeviceMetricsOverride");
+    await send("Emulation.setTouchEmulationEnabled", width ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+    await send("Emulation.setEmulatedMedia", { features: width ? [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] : [] });
+    await evaluate("window.dispatchEvent(new Event('resize')); true");
+    await sleep(400);
   };
 
   mkdirSync(folder, { recursive: true });
@@ -105,6 +124,7 @@ export async function checkPs1(page, folder) {
     write("pipit-demo-60.exe", ps1Demo()),
     write("pipit-demo-50.psexe", ps1Demo({ hz: 50 })),
     write("pipit-demo-stops.exe", ps1Demo({ stopAfter: 30 })),
+    write("pipit-controller-card.exe", ps1SaveDemo()),
     write("windows.exe", windows),
   ];
 
@@ -112,17 +132,17 @@ export async function checkPs1(page, folder) {
   const { root } = await send("DOM.getDocument", { depth: 1 });
   const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-panel=ps1] input[type=file]" });
   await send("DOM.setFileInputFiles", { nodeId, files });
-  await until("document.querySelectorAll('.rom-list[data-system=ps1] .rom-main').length === 3");
+  await until("document.querySelectorAll('.rom-list[data-system=ps1] .rom-main').length === 4");
   const panel = await evaluate(`(() => {
     const panel = document.querySelector('[data-panel=ps1]');
-    return { text: panel.innerText, images: panel.querySelectorAll('img').length, error: panel.querySelector('.program-error').textContent,
-      saves: panel.querySelectorAll('.has-saves').length, asks: panel.querySelectorAll('.rom-ask').length, gameKeys: Array.from(document.querySelectorAll('.game-key')).some((e) => e.getClientRects().length > 0),
+    return { text: panel.innerText, images: panel.querySelectorAll('img').length, error: panel.querySelector('[data-error=add-rom]').textContent,
+      saves: panel.querySelectorAll('.has-saves').length, asks: panel.querySelectorAll('.rom-ask').length, keys: Array.from(document.querySelectorAll('.key-row')).map((e) => e.innerText.replace(/\\s+/g, ' ').trim()),
       overflow: document.documentElement.scrollWidth - innerWidth, entries: panel.querySelectorAll('.rom-main').length };
   })()`);
-  check("three programs added, without save files or \"Does this game work?\"", panel.entries === 3 && panel.saves === 0 && panel.asks === 0);
+  check("four programs added, with a place for saves, without \"Does this game work?\"", panel.entries === 4 && panel.saves === 4 && panel.asks === 0, panel.entries);
   check("a Windows program is refused with the reason", /windows\.exe is not a PlayStation program/.test(panel.error), panel.error);
   check("the panel says whose games, and that Pipit is not Sony's", /Your own games and programs\. Pipit is not connected to, affiliated with or endorsed by Sony\./.test(panel.text) && panel.images === 0);
-  check("the library shows no game keys, and fits", !panel.gameKeys && panel.overflow <= 0);
+  check("the library shows this console's keys, and fits", panel.keys.length === 11 && panel.keys.includes("Cross X") && panel.keys.includes("L2 / R2 E D") && panel.overflow <= 0, panel.keys);
   await evaluate("document.querySelector('.rom-list[data-system=ps1] .rom-main').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); true");
   await sleep(300);
   check("a long press sends nothing", await evaluate("document.querySelector('.transfer-dialog').closest('.modal-backdrop').classList.contains('hidden')"));
@@ -150,7 +170,7 @@ export async function checkPs1(page, folder) {
 
   async function playing() {
     const shown = await evaluate(SHOWN);
-    check("nothing is offered that would do nothing", !Object.values(shown.useless).some(Boolean) && shown.headings.join() === "Save states,Settings", shown);
+    check("nothing is offered that would do nothing", !Object.values(shown.useless).some(Boolean) && shown.headings.join() === "Save states,BIOS,Keyboard,Memory card,Settings", shown);
     check("the rest is there", Object.values(shown.kept).every(Boolean));
 
     // A state saved in a paused picture comes back to the same pixels.
@@ -177,32 +197,30 @@ export async function checkPs1(page, folder) {
     await click("[data-action=fast]");
     check("fast-forward is faster", fast > 75, fast);
 
-    // A phone on its side: a touch screen, for which other consoles hide the toolbar.
-    await send("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
-    await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-    await send("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
-    await evaluate("window.dispatchEvent(new Event('resize')); true");
-    await sleep(400);
-    const phone = await evaluate(`(() => {
-      const shown = (s) => document.querySelector(s).getClientRects().length > 0;
-      const box = document.querySelector('.screen').getBoundingClientRect();
-      return { touch: shown('.touch'), toolbar: shown('.toolbar'), menuDisc: shown('.menu-fab'), shape: box.width / box.height, height: box.height, overflow: document.documentElement.scrollWidth - innerWidth };
-    })()`);
-    check("on a phone: the toolbar, no touch controls, the picture large", !phone.touch && phone.toolbar && !phone.menuDisc && Math.abs(phone.shape - 4 / 3) < 0.01 && phone.height > 250 && phone.overflow <= 0, phone);
-    await shot("smoke-ps1-phone.png");
-    await send("Emulation.clearDeviceMetricsOverride");
-    await send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    await send("Emulation.setEmulatedMedia", { features: [] });
-    await evaluate("window.dispatchEvent(new Event('resize')); true");
     await toLibrary();
+    await sleep(300);
+    check("a program that saves nothing leaves no save", (await evaluate("window.pipit.listRoms().then((all) => window.pipit.listSaves(all.find((e) => e.name === 'pipit-demo-60').id))")).length === 0);
   }
+
+  await checkControls(page, folder, { check, until, shot, run, click, toLibrary, write, phone });
 
   await run("pipit-demo-stops");
   const LINE = "document.querySelector('.stopped-line')";
   await until(`!${LINE}.classList.contains('hidden')`);
   const stopped = await evaluate(`({ line: ${LINE}.innerText, square: ${SQUARE_X} })`);
-  check("a program that stops says why and keeps its picture", /needs something Pipit does not do yet \(BIOS function FFh at A0h\)/.test(stopped.line) && stopped.square >= 0, stopped);
+  check("a program that stops says why and keeps its picture", /needs something Pipit does not do yet \(BIOS function 5Eh at B0h\)/.test(stopped.line) && stopped.square >= 0, stopped);
   await shot("smoke-ps1-stopped.png");
+  await click("[data-action=request-log]");
+  await until("!document.querySelector('.request-log').closest('.modal-backdrop').classList.contains('hidden')");
+  const log = await evaluate("document.querySelector('.request-log pre').textContent");
+  check("the log names what it asked for", /^Game: none\nB0h function 5Eh, times: 1, first with ([0-9A-F]{8}h ?){4}$/.test(log), log);
+  await shot("smoke-ps1-log.png");
+  await send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] }).catch(() => {});
+  await send("Runtime.evaluate", { expression: "document.querySelector('.request-log [data-action=copy]').click()", userGesture: true });
+  await until("document.querySelector('.toast')?.textContent === 'Copied'");
+  const copied = await evaluate("navigator.clipboard.readText().catch((e) => String(e))");
+  check("and it can be copied", copied.replaceAll("\r", "") === `Program: pipit-demo-stops\n${log}`, copied);
+  await click(".request-log .btn-primary");
   await toLibrary();
   await run("pipit-demo-60");
   await sleep(300);
@@ -215,7 +233,8 @@ export async function checkPs1(page, folder) {
     await click(".rom-list[data-system=gba] .rom-main");
     await until("document.querySelector('.player').dataset.system === 'gba' && document.querySelector('.screen').width === 240");
     const shown = await evaluate(SHOWN);
-    const lost = ["[data-action=ask-works]", "[data-action=link]", ".controller-toggle", "[data-action=settings]", "[data-action=keyboard]", "[data-action=export]", "[data-action=import]", "[data-setting=touchLayout]", "[data-setting=alwaysShowTouch]"].filter((s) => !shown.useless[s]);
+    const lost = ["[data-action=ask-works]", "[data-action=link]", "[data-action=settings]"].filter((s) => !shown.useless[s]).concat(Object.keys(shown.kept).filter((s) => !shown.kept[s]));
+    if (shown.ps1Only[".ps1-only"]) lost.push("PlayStation parts are shown");
     const shape = await evaluate("(() => { const b = document.querySelector('.screen').getBoundingClientRect(); return b.width / b.height; })()");
     check("a GBA game afterwards has all its controls and its own shape", lost.length === 0 && Math.abs(shape - 1.5) < 0.01, { lost, shape });
     await toLibrary();

@@ -74,7 +74,7 @@ cargo build --release -p pipit-ps1 --target wasm32-unknown-unknown
 (cd web && npm ci && npm run lint && npm test && npm run build)
 ```
 
-Then serve the build in a second terminal with `cd web && npx vite preview --port 4173 --strictPort`, and run the smoke test twice, the second time with a simulated slow connection. Each run must end with `SMOKE TEST PASSED`; a failure names the checks that failed. Leave any connected controller untouched meanwhile. The first run also plays the homemade PlayStation program and leaves its screenshots in `build/smoke-ps1/`.
+Then serve the build in a second terminal with `cd web && npx vite preview --port 4173 --strictPort`, and run the smoke test twice, the second time with a simulated slow connection. Each run must end with `SMOKE TEST PASSED`; a failure names the checks that failed. Leave any connected controller untouched meanwhile. The first run also plays the homemade PlayStation programs and leaves their screenshots in `build/smoke-ps1/`. `node scripts/ps1-web.mjs` runs only that part, in under a minute and without a ROM.
 
 ```bash
 node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:4173/?link=local" build/smoke.png tests/roms/acid2/cgb-acid2.gbc tests/roms/nds/WordleDS.nds

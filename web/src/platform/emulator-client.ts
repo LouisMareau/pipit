@@ -14,6 +14,8 @@ type Handlers = {
   firmwareUser: (user: DsUser) => void;
   state: (slot: number, data: ArrayBuffer) => void;
   hash: (frame: number, hash: number) => void;
+  /** The answer to `requestLog`. */
+  requestLog: (text: string) => void;
   error: (message: string) => void;
 };
 
@@ -50,6 +52,9 @@ export class EmulatorClient {
           break;
         case "hash":
           this.handlers.hash?.(msg.frame, msg.hash);
+          break;
+        case "requestLog":
+          this.handlers.requestLog?.(msg.text);
           break;
         case "error":
           this.handlers.error?.(msg.message);
@@ -161,6 +166,11 @@ export class EmulatorClient {
 
   requestSave() {
     this.send({ type: "requestSave" });
+  }
+
+  /** Asks what a PlayStation program wanted that Pipit's BIOS does not know. */
+  requestLog() {
+    this.send({ type: "requestLog" });
   }
 
   /** Asks for a save state; it arrives through the `state` handler with the slot. */

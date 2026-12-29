@@ -142,7 +142,7 @@ For every item: tests are written with the change; the card's sweep runs `cargo 
 
 ### Web app (`st_6c82f031`)
 
-1. The BIOS is the default, `standin.rs` is gone, and every recorded suite is no worse than today.
+1. The BIOS is the default, `standin.rs` is gone, and every recorded suite is no worse than today. **Partly met:** the web app uses the BIOS and never the scaffolding. `standin.rs` and `Ps1::new` stay for the test programs, because 44 of nugget's 68 stop on the BIOS: they put in a routine of their own for exceptions, and what the original hands it is unknown (`PSF-2104`, `PSF-2302`), a question that is with the user.
 2. Headless, muted Chrome: the homemade program moves with keyboard, touch and gamepad, saves, and finds its save after a reload.
 3. A BIOS file can be set and removed. It stays on the device, and is in no export, transfer or report.
 4. The log can be read and copied by the player.
