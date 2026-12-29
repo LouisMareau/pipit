@@ -106,10 +106,8 @@ places! { 0x1000 => END;
 
 /// 256 bytes (PSF-1312).
 pub(super) const TOKEN_WORDS: u32 = 0x100 / 4;
-/// Places for installed devices. No fact gives their number; it has been asked of
-/// the describer. Until it is known: 8, more than the three devices that
-/// InstallDevices puts in (PSF-1966), so that a full list does not come up there.
-pub(super) const DEVICE_COUNT: u32 = 8;
+/// Places for installed devices (PSF-1968).
+pub(super) const DEVICE_COUNT: u32 = 10;
 /// PSF-1801.
 pub(super) const HANDLE_COUNT: u32 = 16;
 

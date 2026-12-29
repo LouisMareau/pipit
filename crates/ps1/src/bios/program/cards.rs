@@ -680,10 +680,10 @@ mod tests {
         }
     }
 
-    /// PSF-1802, PSF-1817, PSF-4203, PSF-4219, PSF-4226, PSF-4227. The error without
-    /// a card is a choice (PSF-4226). No fact says what a file of no blocks or a name
-    /// over 20 characters does; both have been asked of the describer, and the error
-    /// `10h` stands until then.
+    /// PSF-1802, PSF-1817, PSF-4203, PSF-4219, PSF-4226, PSF-4227, PSF-4231,
+    /// PSF-4232. Checks choices as well as facts: the error without a card
+    /// (PSF-4226) and the `10h` for a file of no blocks (PSF-4232) or a name over 20
+    /// characters (PSF-4231).
     #[test]
     fn files_that_cannot_be_opened() {
         let (results, _) = on_card(
@@ -722,8 +722,8 @@ mod tests {
         }
     }
 
-    /// PSF-1810, PSF-1813, PSF-4104. A name of 20 characters fits on the card, but
-    /// the entry buffer has room for 19 and the zero; that it is cut is a choice.
+    /// PSF-1810, PSF-1813, PSF-4104, PSF-4233. A name of 20 characters fits on the
+    /// card; that the entry buffer gets 19 of them and the zero is a choice (PSF-4233).
     #[test]
     fn a_found_name_of_20_characters() {
         let (results, console) = on_card(
@@ -818,9 +818,8 @@ mod tests {
         assert_eq!(results, [0, 2]);
     }
 
-    /// PSF-1810, PSF-1813, PSF-1814, PSF-1817, PSF-4105, PSF-4217. No fact says what
-    /// undelete does once another file has taken a block; that has been asked of the
-    /// describer, and `02h` stands until then.
+    /// PSF-1810, PSF-1813, PSF-1814, PSF-1817, PSF-4105, PSF-4217, PSF-4234. The
+    /// `02h` from undelete once another file has taken a block is a choice (PSF-4234).
     #[test]
     fn erased_renamed_and_brought_back() {
         let name = text;

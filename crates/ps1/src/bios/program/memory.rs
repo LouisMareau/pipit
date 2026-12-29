@@ -221,9 +221,8 @@ fn settings(a: &mut Assembler) {
     }
     a.ret();
 
-    // A 9Fh (PSF-1610). PSF-1610 names only the sizes 2 and 8; what another size
-    // does is not in the facts and has been asked of the describer. Until it is
-    // known: another size changes nothing, the plainest harmless thing.
+    // A 9Fh (PSF-1610, PSF-1613). Own choice: PSF-1613 leaves unknown what a size
+    // other than 2 or 8 does; it changes nothing.
     a.label("SetMem");
     a.li(T0, 2);
     a.beq(A0, T0, "a size there is");
@@ -378,7 +377,8 @@ mod tests {
         assert_eq!(console.unknown_requests().list()[0].times, 3);
     }
 
-    /// PSF-1016, PSF-1610, PSF-1940.
+    /// PSF-1016, PSF-1610, PSF-1613, PSF-1940. That another size (4) changes nothing
+    /// is a choice (PSF-1613).
     #[test]
     fn the_memory_size() {
         for (asked_for, megabytes) in [(8, 8), (2, 2), (4, 2)] {

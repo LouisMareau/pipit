@@ -434,19 +434,18 @@ fn by_name(a: &mut Assembler) {
     a.set_var(S0, ERROR);
     a.leave(&frame);
 
-    // For a device that has no files. No fact says what open and the other file
-    // services do on such a device; it has been asked of the describer. Until it is
-    // known: they fail with `10h`, the general error of PSF-1817.
+    // For a device that has no files. Own choice: PSF-1818 leaves unknown what open
+    // and the other file services that take a name do there; they fail with `10h`,
+    // the general error of PSF-1817.
     a.label("no files there");
     a.j("file error");
     a.li(A0, GENERAL);
 }
 
 fn devices(a: &mut Assembler) {
-    // Installs the device in `A0`. No fact gives how many devices there can be, or
-    // what adding one to a full list does; both have been asked of the describer.
-    // Until they are known: the list has `DEVICE_COUNT` places, and a device that
-    // finds none is not added, with no error.
+    // Installs the device in `A0`. The list has `DEVICE_COUNT` places (PSF-1968).
+    // Own choice: PSF-1968 leaves unknown what adding one to a full list does; the
+    // device is not added, with no error.
     a.label("add device");
     a.li(T0, ram::address(DEVICES));
     a.li(T1, ram::address(DEVICES) + 4 * DEVICE_COUNT);
@@ -581,10 +580,9 @@ mod tests {
         assert_eq!(results(&[seek(0, 3), error()]).0, [NONE, 0x16]);
     }
 
-    /// PSF-1809, PSF-1810, PSF-1814 to PSF-1816, with a device that has no files
-    /// and one that is not there. The result of testdevice is a choice. No fact says
-    /// what the device that has no files does (format gives `10h` here); that has been
-    /// asked of the describer.
+    /// PSF-1809, PSF-1810, PSF-1814 to PSF-1816, PSF-1818, with a device that has no
+    /// files and one that is not there. The result of testdevice is a choice, and so
+    /// is what the device that has no files does (format gives `10h`, PSF-1818).
     #[test]
     fn services_that_take_a_name() {
         let (there, not) = (put(b"tty00:x\0"), put(b"cdrom:\\X\0"));
@@ -654,5 +652,42 @@ mod tests {
         });
         assert_eq!([0, 1, 2].map(|i| word(&console, KEPT + 4 * i)), [NONE, 0x1234, 0x10]);
         assert_eq!(console.take_text(), b"read failed");
+    }
+
+    /// PSF-1968, PSF-1963, PSF-1711: there is room for 10 devices. With one place
+    /// left the card is added as the tenth; with none it is not added, and nothing
+    /// fails. That it is not added, with result 0, is a choice (PSF-1968).
+    #[test]
+    fn room_for_ten_devices() {
+        for room_left in [true, false] {
+            let mut console = run(|a| {
+                let name = put(b"xx\0");
+                let mut fields = [0; 13];
+                fields[0] = name;
+                fields[1] = put(b"other\0");
+                let other = put_words(&fields);
+                a.li(T1, other);
+                a.lui(T0, ram::UPPER);
+                for i in 0..DEVICE_COUNT {
+                    let place = ram::lower(DEVICES + 4 * i);
+                    let taken = format!("place {i} taken");
+                    a.get(T2, place, T0);
+                    a.unless_zero(T2, &taken);
+                    a.sw(T1, place, T0);
+                    a.label(&taken);
+                }
+                if room_left {
+                    call(a, &ask(0xB0, 0x48, &[name]));
+                }
+                call(a, &ask(0xA0, 0x97, &[]));
+                keep(a, V0, 0);
+                call(a, &ask(0xB0, 0x49, &[]));
+            });
+            assert_eq!(word(&console, KEPT), 0);
+            let text = String::from_utf8(console.take_text()).unwrap();
+            assert_eq!(text.lines().count(), DEVICE_COUNT as usize, "{text}");
+            assert_eq!(text.contains("bu"), room_left, "{text}");
+            assert!(console.unknown_requests().list().is_empty());
+        }
     }
 }

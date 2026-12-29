@@ -763,10 +763,9 @@ fn serve(call: &mut Call, slot: u32, port: u32, action: u32) -> Result<Answer, u
     } else {
         // Own choice: PSF-4230 leaves unknown whether the data changes; it does not.
         let blocks = blocks(call, slot, frame);
-        // A deleted file whose blocks another one has taken is gone.
-        // No fact says what undelete does when another file has taken one of the
-        // blocks; it has been asked of the describer. Until it is known: undelete
-        // fails with `02h`, not found (PSF-1817), and changes nothing.
+        // Own choice: PSF-4234 leaves unknown what undelete does when another file
+        // has taken one of the blocks; it fails with `02h`, not found (PSF-1817),
+        // and changes nothing.
         let whole = (1..blocks.len()).all(|i| {
             let last = i + 1 == blocks.len();
             let used = if last { LAST } else { MIDDLE };
@@ -794,9 +793,8 @@ fn serve(call: &mut Call, slot: u32, port: u32, action: u32) -> Result<Answer, u
 
 /// Writes a name into an entry. One that is too long for it is refused.
 ///
-/// No fact says what a name over 20 characters does; it has been asked of the
-/// describer. Until it is known: refused with `10h`, the general error of
-/// PSF-1817, and nothing is written.
+/// Own choice: PSF-4231 leaves unknown what a name over 20 characters does; it is
+/// refused with `10h`, the general error of PSF-1817, and nothing is written.
 fn put_name(call: &mut Call, at: u32, name: &[u8]) -> Result<(), u32> {
     if name.len() > LONGEST_NAME {
         return Err(GENERAL);
@@ -833,9 +831,9 @@ fn open(
             if free.len() < count {
                 return Err(NO_ROOM);
             }
-            // No fact says what a new file of 0 blocks or a name over 20 characters
-            // does; both have been asked of the describer. Until they are known:
-            // refused with `10h` (PSF-1817), and the card is not touched.
+            // Own choice: PSF-4232 and PSF-4231 leave unknown what a new file of 0
+            // blocks or a name over 20 characters does; refused with `10h`
+            // (PSF-1817), and the card is not touched.
             if count == 0 || name.len() > LONGEST_NAME {
                 return Err(GENERAL);
             }
@@ -913,11 +911,10 @@ fn next_file(call: &mut Call, slot: u32, to: u32) -> Result<Answer, u32> {
     let frame = find(call, slot, state, &pattern, from).ok_or(NOT_FOUND)?;
     call.put_word(SEARCH_NEXT, frame + 1);
     let at = entry(slot, frame);
-    // Own choice: PSF-1813 gives the entry buffer's name 20 bytes ending in zero,
-    // while PSF-4104 allows a name of 20 characters on the card, so what a found
-    // name of 20 characters gives is not settled; it is cut to 19, so the zero
-    // stays inside the field and the attribute after it is not overwritten. This
-    // has been asked of the describer.
+    // Own choice: PSF-4233 leaves unknown what a found name of exactly 20 characters
+    // gives (PSF-1813 has a 20-byte field ending in zero, PSF-4104 allows 20
+    // characters on the card); it is cut to 19, so the zero stays inside the field
+    // and the attribute after it is not overwritten.
     let name = call.text(at + NAME, LONGEST_NAME as u32 - 1);
     call.fill(to, LONGEST_NAME as u32, 0);
     for (i, &byte) in name.iter().enumerate() {
