@@ -24,13 +24,13 @@ The form and the rules are in [../../ps1-bios/rules.md](../../ps1-bios/rules.md)
 
 | Field | Entry |
 |-------|-------|
-| Checker | |
-| Model and version | |
-| Date | |
-| Commit checked | |
+| Checker | Assay (bios-checker), item `st_ccb01286` |
+| Model and version | Claude Opus 5.5 (`claude-opus-5-5`) |
+| Date | 2026-12-29 |
+| Commit checked | `bd47c7e29e735501e751d7389f61f01b9689deaf` |
 | Unexplained-values search | See the last "Check" table of this record |
-| Versions compared | |
-| Answer | |
+| Versions compared | OpenBIOS: nugget `8ef38900f8a4e1b717d082f67cc7c7f6711c4bca`; PCSX-Redux `94515442160b9c9415f5dda1a146a3f79e65c171`; Mednafen 1.32.1 and Beetle PSX `1f313ad6c72f971ce76676c34e273a29b5d74443`; DuckStation `562fce1068c47c074f3523b4fd4cbd9a0a26cf37` |
+| Answer | `fine` |
 
 The procedure is in `docs/ps1-bios/checking.md`.
 
@@ -61,13 +61,13 @@ The procedure is in `docs/ps1-bios/checking.md`.
 
 | Field | Entry |
 |-------|-------|
-| Checker | |
-| Model and version | |
-| Date | |
-| Commit checked | |
+| Checker | Assay (bios-checker), item `st_ccb01286` |
+| Model and version | Claude Opus 5.5 (`claude-opus-5-5`) |
+| Date | 2026-12-29 |
+| Commit checked | `bd47c7e29e735501e751d7389f61f01b9689deaf` |
 | Unexplained-values search | See the last "Check" table of this record |
-| Versions compared | |
-| Answer | |
+| Versions compared | OpenBIOS: nugget `8ef38900f8a4e1b717d082f67cc7c7f6711c4bca`; PCSX-Redux `94515442160b9c9415f5dda1a146a3f79e65c171`; Mednafen 1.32.1 and Beetle PSX `1f313ad6c72f971ce76676c34e273a29b5d74443`; DuckStation `562fce1068c47c074f3523b4fd4cbd9a0a26cf37` |
+| Answer | `fine` |
 
 ### 2026-12-29, fixes that waited for facts
 
@@ -94,13 +94,13 @@ The procedure is in `docs/ps1-bios/checking.md`.
 
 | Field | Entry |
 |-------|-------|
-| Checker | |
-| Model and version | |
-| Date | |
-| Commit checked | |
+| Checker | Assay (bios-checker), item `st_ccb01286` |
+| Model and version | Claude Opus 5.5 (`claude-opus-5-5`) |
+| Date | 2026-12-29 |
+| Commit checked | `bd47c7e29e735501e751d7389f61f01b9689deaf` |
 | Unexplained-values search | See the last "Check" table of this record |
-| Versions compared | |
-| Answer | |
+| Versions compared | OpenBIOS: nugget `8ef38900f8a4e1b717d082f67cc7c7f6711c4bca`; PCSX-Redux `94515442160b9c9415f5dda1a146a3f79e65c171`; Mednafen 1.32.1 and Beetle PSX `1f313ad6c72f971ce76676c34e273a29b5d74443`; DuckStation `562fce1068c47c074f3523b4fd4cbd9a0a26cf37` |
+| Answer | `fine` |
 
 ### 2026-12-29, last small fixes before the check
 
@@ -127,10 +127,10 @@ The procedure is in `docs/ps1-bios/checking.md`.
 
 | Field | Entry |
 |-------|-------|
-| Checker | |
-| Model and version | |
-| Date | |
-| Commit checked | |
+| Checker | Assay (bios-checker), item `st_ccb01286` |
+| Model and version | Claude Opus 5.5 (`claude-opus-5-5`) |
+| Date | 2026-12-29 |
+| Commit checked | `bd47c7e29e735501e751d7389f61f01b9689deaf` |
 | Unexplained-values search | Iris, 2026-12-29. All new PlayStation code searched at `403bfa7`, and the places fixed after it read again at `a72e472` and `7f336c3`. Nothing is left without an origin |
-| Versions compared | |
-| Answer | |
+| Versions compared | OpenBIOS: nugget `8ef38900f8a4e1b717d082f67cc7c7f6711c4bca`; PCSX-Redux `94515442160b9c9415f5dda1a146a3f79e65c171`; Mednafen 1.32.1 and Beetle PSX `1f313ad6c72f971ce76676c34e273a29b5d74443`; DuckStation `562fce1068c47c074f3523b4fd4cbd9a0a26cf37` |
+| Answer | `fine` |
