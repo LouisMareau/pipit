@@ -587,6 +587,22 @@ mod tests {
         assert_eq!(kept[6], ram::address(HANDLER_STACK_TOP) - 0x10);
     }
 
+    /// PSF-2102: chain 1 holds the card, the timers and the blank. Their order is a
+    /// choice, not a fact.
+    #[test]
+    fn the_order_in_chain_1() {
+        let console = run(|_| {});
+        let mut order = Vec::new();
+        let mut at = word(&console, ram::address(CHAINS + 4));
+        while at != 0 {
+            order.push(at);
+            at = word(&console, at + NEXT as u32);
+        }
+        let timers = (0..4).map(|t| ram::address(OF_TIMERS + 4 * 4 * t));
+        let wanted: Vec<_> = [ram::address(OF_THE_CARDS)].into_iter().chain(timers).collect();
+        assert_eq!(order, wanted);
+    }
+
     /// PSF-2105.
     #[test]
     fn an_element_can_be_taken_out() {
