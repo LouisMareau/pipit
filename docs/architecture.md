@@ -130,7 +130,7 @@ caches are not modelled: accesses outside the TCMs cost one bus cycle per
 
 ## The PlayStation core (`crates/mips`, `crates/ps1`)
 
-The core runs console programs (`PS-X EXE` files) that print text and draw. There are no sound, discs, controllers, memory cards, geometry processor, video decoder or BIOS, so games do not run. Its front-ends are the web app (the PS1 tab, which the desktop app wraps) and `pipit exe`.
+The core runs console programs (`PS-X EXE` files) that print text, draw, read a controller and use memory cards. There are no sound, discs, geometry processor or video decoder, and Pipit's own BIOS has no disc services, so games do not run. Its front-ends are the web app (the PS1 tab, which the desktop app wraps) and `pipit exe`.
 
 `crates/mips` is the processor alone, kept apart so that a PlayStation 2 core can use it later: clock speed, revision and the presence of coprocessor 2 are options (`Config`). Memory, its costs, the interrupt line and coprocessor 2 reach it through the `Bus` trait.
 
@@ -147,6 +147,10 @@ The core runs console programs (`PS-X EXE` files) that print text and draw. Ther
 | `ps1/src/video.rs` | The screen clock: lines, fields and blanking at about 60 or 50 frames a second, display settings, the vertical blank interrupt |
 | `ps1/src/events.rs` | The order in which things happen beside the processor, and which device is wired to which channel and counter |
 | `ps1/src/gpu/` | The graphics chip: its ports (`mod.rs`), the drawing command list (`command.rs`), video memory (`vram.rs`), the software renderer (`software.rs`) and drawing times (`cost.rs`) |
+| `ps1/src/sio.rs` | The controller port and the digital pad |
+| `ps1/src/card.rs` | Memory cards: their content, formatting and answers |
+| `ps1/src/requests.rs` | The log of requests Pipit's BIOS does not know |
+| `ps1/src/bios/` | Pipit's own BIOS: its program, the slow parts in Rust, and how it is built ([ps1-bios/building.md](ps1-bios/building.md)) |
 | `ps1/src/screen.rs` | The shown picture, made from the displayed part of video memory |
 | `ps1/src/exe.rs` | Loads a `PS-X EXE` program file |
 | `ps1/src/report.rs` | Reads pass and fail out of what a test program prints |
@@ -154,7 +158,7 @@ The core runs console programs (`PS-X EXE` files) that print text and draw. Ther
 | `ps1/src/placeholders.rs` | Stand-ins for hardware not built yet |
 | `ps1/src/standin.rs` | Test scaffolding that answers the few BIOS calls the test programs make; not the start of a BIOS |
 
-`Ps1` owns the machine (`Cpu` and `Bus`), a backend and a renderer, and offers a small API: load a program, step, run or run one frame, take the picture and its frame rate, take the printed text, save and load a state. A state is refused by a console that holds another program. It holds the machine, with video memory and any transfer or drawing in progress, but not the backend, the renderer or the shown picture.
+`Ps1` owns the machine (`Cpu` and `Bus`), a backend and a renderer, and offers a small API: load a program, step, run or run one frame, take the picture and its frame rate, take the printed text, set the held buttons, hand out and load the memory card, save and load a state. It starts a program on the test scaffolding (`new`), on Pipit's own BIOS (`with_bios`) or on a BIOS file of the player's (`with_own_bios`). A state is refused by a console that holds another program or BIOS. It holds the machine, with video memory, the memory cards and any transfer, drawing or exchange in progress, but not the backend, the renderer or the shown picture.
 
 **Time.** The processor's cycle count is the only clock. Each device says when something next happens in it, the processor runs up to the first of these, and what is due is handled at its own time.
 

@@ -1,6 +1,6 @@
 # PlayStation BIOS: rules
 
-Pipit plans its own PlayStation BIOS. **None of it is written yet.** These rules say who does what, who may read what, how a fact is written and what is recorded, so that anyone can see how the BIOS was made.
+Pipit writes its own PlayStation BIOS. [How it is built](building.md) has a page of its own. These rules say who does what, who may read what, how a fact is written and what is recorded, so that anyone can see how the BIOS was made.
 
 Pipit calls the result **independently written, with recorded sources**. These rules and records show the care taken. They cannot prove what an AI model saw in its training, and they are not a legal conclusion.
 
@@ -34,11 +34,11 @@ The describer does not read OpenBIOS source either.
 ### What the writer is given
 
 1. The fact files, `docs/ps1-bios/facts-*.md`.
-2. The processor manual, once it is chosen and listed in [the sources](../sources.md), as a local file. No writer run starts before that.
-3. Pipit's code and its own tests.
+2. The processor manual: the two IDT documents listed in [the sources](../sources.md#idt-mips-microprocessor-family-software-developers-guide), as local files. Whoever starts the run says where they are.
+3. Pipit's code and its own tests, except `crates/ps1/src/standin.rs`, which is test scaffolding.
 4. [The writer's prompt](../provenance/prompts/ps1-bios-writer.md), and the fact numbers for the routine.
 
-`docs/ps1-bios/README.md` and this page are instructions, not material about any BIOS, and the writer may read them.
+`docs/ps1-bios/README.md`, [`building.md`](building.md) and this page are instructions, not material about any BIOS, and the writer may read them.
 
 ### What is kept out of a writer run
 
@@ -72,10 +72,11 @@ Seen in a Workspace run on this card. These are the limits of an instruction:
 - **The brief arrives by itself.** A run is handed the card, the titles of the vault's knowledge notes, recent decisions and activity, the collective memory and the tool's own memory index before it reads anything. The writer cannot refuse them.
 - **The tools are present.** Web search, web pages, vault search, other cards and memory were all available to the run. No setting that removes them for one item was found. This was not searched for in Workspace's own code.
 - **The checkout holds everything.** A writer's work folder is a copy of the project, `docs/research/` and history included.
+- **One room.** Everyone on a card shares its room, chat and folder, so the writer and the checker of one card do too. Only the order of their runs keeps them apart.
 - **Folders.** Not attaching `D:\Brainstorm` is the control used. Whether a run could still reach a folder that is not attached was not tested.
 - **Training.** A model may have seen any public source, OpenBIOS included, during training. This cannot be removed or checked. So prompts never name another BIOS or emulator, never ask for code "like" anything, and the checker compares the result.
 
-So the separation rests on instructions, on keeping the shared pages clean, on the records and on the check. Because everything shared can reach the writer, **nothing about how another BIOS is built inside goes into any page, card, note, question, chat or memory.** Anyone who finds such a line removes it and tells the user, and the records of routines written while it was there say so.
+The user knows these limits and [has accepted them](../provenance/decisions.md). So the separation rests on instructions, on keeping the shared pages clean, on the records and on the check. Because everything shared can reach the writer, **nothing about how another BIOS is built inside goes into any page, card, note, question, chat or memory.** Anyone who finds such a line removes it and tells the user, and the records of routines written while it was there say so.
 
 ## Facts
 
@@ -107,7 +108,18 @@ Each fact is written like this (an invented example, not about any real console)
 - **Only what a game can observe:** how a service is called, what goes in, what comes back, what changes in memory or registers that a game can read, event codes, the layout of data a game or a memory card holds, hardware registers, the order and timing of things a game can see.
 - A fixed address is given only when games themselves use it.
 - **Never:** listings or instruction sequences, addresses of a BIOS's internal routines or private tables, or how any BIOS does something. A source may hold such material. Pass over it and do not restate, summarise or hint at it.
-- **Unknown stays unknown.** A point the source leaves open is written as `unknown`, not guessed.
+- **Unknown stays unknown.** A point the source leaves open is written as `unknown`, not guessed. This is about the facts; what the code then does is below.
+
+### Where a fact says `unknown`
+
+The BIOS still has to do something there. [The user has decided](../provenance/decisions.md) that the writer chooses it, and does not stop:
+
+- **Do the plainest harmless thing,** such as giving back 0. It does not hang, and it changes no memory that the facts do not mention. If the facts give 0 a meaning that would be untrue, such as success for something that was not done, use the value they give for the true outcome.
+- **Never fill it from memory** of how a console or any other project behaves. If the writer believes they know the answer, they still take the plain choice.
+- **Mark it in the code** with a comment that starts `Own choice:` and names the fact, for example `// Own choice: PSF-0000 leaves the result with no lamp unknown; 0.`
+- **List it in the record,** under "Own choices". Its test says that it checks a choice and not a fact.
+
+This holds only for a point that a fact marks `unknown`. Behaviour that no fact mentions is a missing fact, and is asked for. When a point becomes known, the describer writes a new fact and the choice goes.
 
 ### When a need cannot be stated that way
 
@@ -120,7 +132,7 @@ Each routine has one record, `docs/provenance/ps1-bios/<routine>.md`, copied fro
 ## When a game asks for something unknown
 
 1. **Note the request.** Which table and call, the values passed, the game, and what was seen. No game code and no game files go into the repository.
-2. **Fact.** The describer looks it up and writes a new fact with its source. What the source does not say is `unknown`: it is measured on a console, or the user is asked.
+2. **Fact.** The describer looks it up and writes a new fact with its source. What the source does not say is `unknown`: it is measured on a console, or the BIOS keeps or changes [a choice of its own](#where-a-fact-says-unknown).
 3. **Writer.** A writer run gets the new fact's number and writes the code. It is not given the report's traces or the source.
 4. **Test.** The writer adds Pipit's own test for the behaviour in that fact. It fails without the change and passes with it, and contains nothing from a game.
 5. **Check and record.** The checker checks the routine and the record is filled in.

@@ -35,7 +35,7 @@ The source of all four:
 
 [The sources page](../sources.md) lists them as used for comparison only. The checker compares against every one of them, every time, for each routine and for the rest.
 
-The checker reads copies kept outside the project folder and outside `D:\Brainstorm`, attached read only to checking runs and to no other run. Nothing from them is copied into the project, a work folder, a room or a scratch file. The user decides where the copies come from. If a copy is missing, there is no answer: the answer field stays empty, and the checker reports only `not checked: a project's source was not available`.
+The checker reads copies kept outside the project folder, the room and `D:\Brainstorm`. [The user has decided](../provenance/decisions.md) that the checker's own run downloads them, and that no other run may. It puts them in a new folder, `D:\Packages\scratch\ps1-check`, reads them without building or running anything, and deletes the folder before it ends, so that no later run finds them. The record's "Versions compared" says which commits they were. Nothing from them is copied into the project, a work folder, a room or another scratch file. If a copy is missing, there is no answer: the answer field stays empty, and the checker reports only `not checked: a project's source was not available`.
 
 ## What counts as too similar
 
@@ -101,7 +101,7 @@ Not a real check, routine or file.
 ## Starting a check
 
 1. Pick a checker as described above. The work folder holds the commit to check.
-2. Attach the four copies, read only, to this run only.
+2. The run needs network access, since the checker downloads the four copies itself. Do not download them for it.
 3. The item names the routine (or files), the commit and this page. It says nothing about any other project.
 4. No writer or describer is in the checker's room.
 5. The checker fills in the "Check" table and posts the answer. It writes nothing else.
@@ -129,6 +129,7 @@ Every constant, table and comment needs an origin that can be pointed to:
 - a fact number, for BIOS code;
 - a source on [the sources page](../sources.md) or the processor manual;
 - Pipit's own measurement;
+- an `Own choice:` comment, where a fact says `unknown`;
 - or a plain reason, such as a size Pipit chose itself.
 
 For each one without an origin, the reviewer names the place and asks the author. The author adds the origin where the value stands. "It works" or "the model produced it" is not an origin. What still has none is removed and written again from a source. If a game needs a value that no source gives, it is measured on a console or the user is asked.

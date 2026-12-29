@@ -92,6 +92,7 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Maker:** the psx-spx group; its text is an edition of Martin "nocash" Korth's PlayStation specifications
 - **Licence:** none. Its README says the rights to republish the original were never properly obtained. No licence file was seen, though the file list read was cut short.
 - **Learned:** delays, exception codes and vectors, system registers, multiply and divide times, and the instruction cache with its control register, from the pages on the CPU, the memory map and memory control. For the console around it: which registers exist and how wide a store to them is, the interrupt controller, and the header of a program file, from the pages on the I/O map, interrupts, unpredictable things and CD-ROM file formats. For transfers, counters and the screen clock: the DMA registers, transfer modes and cycles per word (`dmachannels.md`), the counters' modes, clocks and gates (`timers.md`), and the video clocks, lines per field, dot widths, display settings, status bits and the length of each command (`graphicsprocessingunitgpu.md`). For drawing, from the same page: what each command draws, texture pages, windows and colour tables, blending, the dither table, the mask bit, and copies to, from and inside video memory. For the timing and the shown picture, from the same page: the queue of 16 words, when each ready bit is on, the size and place of the picture in each mode, 24-bit pixels and the field rates. It states no drawing times: those in `crates/ps1/src/gpu/cost.rs` are Pipit's own estimates. From `kernelbios.md`: the two calls with which a program takes interrupts (`B0h:19h`, `B0h:17h`). Facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console.
+- **For the controller port, the digital pad and memory cards** (`crates/ps1/src/sio.rs` and `card.rs`): only what the numbered facts named in the next point say. The pages were not opened again.
 - **Also used for:** the [BIOS facts on start-up and ordinary calls](ps1-bios/facts-calls.md), from `kernelbios.md` and `cdromfileformats.md`, and the [BIOS facts on interrupts, events, threads and timers](ps1-bios/facts-events.md), from `kernelbios.md`, `interrupts.md` and `timers.md`, and the [BIOS facts on the controller port and memory cards](ps1-bios/facts-pad-card.md), from `controllersandmemorycards.md`, `serialinterfacessio.md` and `kernelbios.md`, read on 2026-12-27 through a page-fetching tool.
 - **Will also be used for:** the rest of the console, under the same rule
 - **Public:** openly published. Its README also says that much of it was taken or reworded from material Sony kept confidential, and warns that work built on it cannot claim to be free of that origin.
@@ -126,6 +127,16 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Read:** 2026-12-27
 - **Learned, measured on consoles, mostly model SCPH-5501:** which pixels a triangle, a line and a rectangle cover; how colours and texture coordinates change across them and how they are rounded; which edges are too long; how coordinates repeat and meet the drawing area (`cull-disambiguation`); that dithering comes before blending (`dither-semi`)
 - **Used for:** `scripts/build-ps1-tests.sh` builds all 28 programs, and `crates/ps1/tests/nugget.rs` checks every case. None of it is in the repository.
+- **Not taken:** any code
+- **Public:** an open repository
+
+### nugget, controller port and BIOS tests
+
+- **Link:** <https://github.com/pcsx-redux/nugget/tree/8c5f24f27c648ca947f102cf0ec603de82d72a15/tests/sio> and [`tests/bios`](https://github.com/pcsx-redux/nugget/tree/8c5f24f27c648ca947f102cf0ec603de82d72a15/tests/bios)
+- **Maker:** PCSX-Redux authors
+- **Licence:** MIT
+- **Read:** not read, on purpose: only the names of the programs were listed, on 2026-12-28 ([why](ps1-bios/building.md#test-programs))
+- **Used for:** `scripts/build-ps1-tests.sh` builds twelve programs of `tests/sio` and eighteen of `tests/bios`: those that need no disc, start screen or emulator script, and no file of nugget's own BIOS. Some are built with nugget's `psyqo` library (MIT) and with [EASTL](https://github.com/electronicarts/EASTL) and [EABase](https://github.com/electronicarts/EABase) (Electronic Arts, BSD 3-Clause), as nugget holds them. `crates/ps1/tests/nugget.rs` runs all thirty. None of it is in the repository.
 - **Not taken:** any code
 - **Public:** an open repository
 
@@ -261,7 +272,7 @@ Retail games are also run to compare behaviour. Use your own games. No game is p
 
 ## Planned for PlayStation 1
 
-Only the processor, its memory, a program loader, memory transfers, counters, the screen clock, drawing, the shown picture and the BIOS fact lists exist so far, and [their sources](#used-by-the-playstation-core) are listed apart. Everything in this section is **planned use**. All pages were read on 2026-12-26.
+Only the processor, its memory, a program loader, memory transfers, counters, the screen clock, drawing, the shown picture, the controller port, memory cards and the BIOS fact lists exist so far, and [their sources](#used-by-the-playstation-core) are listed apart. Everything in this section is **planned use**. All pages were read on 2026-12-26.
 
 ### Test programs and references
 

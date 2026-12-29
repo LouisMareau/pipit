@@ -7,7 +7,7 @@ Thanks for looking! A few conventions keep the project easy to navigate.
 | You are changing… | Put it in |
 |-------------------|-----------|
 | How the GBA is emulated (CPU, memory, video, audio, saves, BIOS) | `crates/gba/src/<subsystem>/` |
-| How the PlayStation is emulated | the processor in `crates/mips/src/`, the console around it in `crates/ps1/src/` (transfers in `dma.rs`, counters in `timers.rs`, the screen clock in `video.rs`, drawing in `gpu/`, the shown picture in `screen.rs`) |
+| How the PlayStation is emulated | the processor in `crates/mips/src/`, the console around it in `crates/ps1/src/` (transfers in `dma.rs`, counters in `timers.rs`, the screen clock in `video.rs`, drawing in `gpu/`, the shown picture in `screen.rs`, the controller port in `sio.rs`, memory cards in `card.rs`, how the BIOS is built in `bios/`) |
 | The homemade PlayStation program the web check plays | `scripts/lib/ps1-demo.mjs`, checked by `scripts/lib/ps1-web-check.mjs` |
 | The recorded PlayStation test results | `tests/expectations/ps1.txt` (rules in [tests/README.md](tests/README.md#the-recorded-results)) |
 | What JavaScript can call | `crates/wasm/` |
