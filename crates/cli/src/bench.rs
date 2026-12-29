@@ -20,7 +20,7 @@ struct Pass {
 
 /// Runs the program from its start.
 fn pass(program: &[u8], frames: u32, drawing: Drawing) -> anyhow::Result<Pass> {
-    let mut console = Ps1::with_parts(program, Interpreter, Switched::default())?;
+    let mut console = Ps1::with_bios(program)?.with_renderer(Switched::default());
     let mut copy: Vec<u32> = Vec::new();
     let mut run = |console: &mut Ps1<Interpreter, Switched>, frames| {
         let mut times = Vec::new();

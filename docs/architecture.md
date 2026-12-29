@@ -130,7 +130,7 @@ caches are not modelled: accesses outside the TCMs cost one bus cycle per
 
 ## The PlayStation core (`crates/mips`, `crates/ps1`)
 
-The core runs console programs (`PS-X EXE` files) that print text and draw, in 3D too. There are no sound, discs, controllers, memory cards, video decoder or BIOS, so games do not run. Its front-ends are the web app (the PS1 tab, which the desktop app wraps) and `pipit exe`.
+The core runs console programs (`PS-X EXE` files) that print text, draw, in 3D too, read a controller and use memory cards. There are no sound, discs or video decoder, and Pipit's own BIOS has no disc services, so games do not run. Its front-ends are the web app (the PS1 tab, which the desktop app wraps) and `pipit exe`.
 
 `crates/mips` is the processor alone, kept apart so that a PlayStation 2 core can use it later: clock speed, revision and the presence of the 3D unit (the geometry coprocessor, coprocessor 2) are options (`Config`). Memory, its costs and the interrupt line reach it through the `Bus` trait. The 3D unit is part of the processor, not behind the bus.
 
@@ -149,6 +149,10 @@ The core runs console programs (`PS-X EXE` files) that print text and draw, in 3
 | `ps1/src/video.rs` | The screen clock: lines, fields and blanking at about 60 or 50 frames a second, display settings, the vertical blank interrupt |
 | `ps1/src/events.rs` | The order in which things happen beside the processor, and which device is wired to which channel and counter |
 | `ps1/src/gpu/` | The graphics chip: its ports (`mod.rs`), the drawing command list (`command.rs`), video memory (`vram.rs`), the software renderer (`software.rs`) and drawing times (`cost.rs`) |
+| `ps1/src/sio.rs` | The controller port and the digital pad |
+| `ps1/src/card.rs` | Memory cards: their content, formatting and answers |
+| `ps1/src/requests.rs` | The log of requests Pipit's BIOS does not know |
+| `ps1/src/bios/` | Pipit's own BIOS: its program, the slow parts in Rust, and how it is built ([ps1-bios/building.md](ps1-bios/building.md)) |
 | `ps1/src/screen.rs` | The shown picture, made from the displayed part of video memory |
 | `ps1/src/exe.rs` | Loads a `PS-X EXE` program file |
 | `ps1/src/report.rs` | Reads pass and fail out of what a test program prints |
@@ -157,7 +161,13 @@ The core runs console programs (`PS-X EXE` files) that print text and draw, in 3
 | `ps1/src/placeholders.rs` | Stand-ins for hardware not built yet |
 | `ps1/src/standin.rs` | Test scaffolding that answers the few BIOS calls the test programs make; not the start of a BIOS |
 
-`Ps1` owns the machine (`Cpu` and `Bus`), a backend and a renderer, and offers a small API: load a program, step, run or run one frame, take the picture and its frame rate, take the printed text, save and load a state. A state is refused by a console that holds another program. It holds the machine, with video memory and any transfer or drawing in progress, but not the backend, the renderer or the shown picture.
+`Ps1` owns the machine (`Cpu` and `Bus`), a backend and a renderer, and offers a small API: load a program, step, run or run one frame, take the picture and its frame rate, take the printed text, set the held buttons, hand out and load the memory card, save and load a state. It starts a program on the test scaffolding (`new`), on Pipit's own BIOS (`with_bios`) or on a BIOS file of the player's (`with_own_bios`). A state is refused by a console that holds another program or BIOS. It holds the machine, with video memory, the memory cards and any transfer, drawing or exchange in progress, but not the backend, the renderer or the shown picture.
+
+**The BIOS.** `ps1/src/bios/` is a program for the console's own processor with Rust behind it for the slow parts. It is put together by Pipit's own assembler each time a console is made, so it needs no other compiler and no CI step, and no image is kept in the project. It has start-up, the request tables, ordinary services, interrupts, events, threads, timers, controllers and memory cards, and no disc services. A request it does not know goes to the log (`requests.rs`): each one once, with how often it came and its first four arguments, and a line for the game's number, which is `none` until a disc can be read. The web app shows it under **Unknown BIOS requests…**, and `pipit exe` prints it at the end. How it was made is in [legal.md](legal.md#how-the-bios-was-made), and how to work on it in [ps1-bios/building.md](ps1-bios/building.md).
+
+**Controllers and memory cards.** A new console has a digital pad and an empty, formatted card in the first slot and nothing in the second. A program reaches both through the port's registers and interrupt 7. The card's bytes are handed out and loaded like any other save, and a save state holds them, also in the middle of a transfer.
+
+**A player's own BIOS.** `with_own_bios` takes a 512 KB image in place of Pipit's. It is an option and never needed. A save state holds all of RAM, so one made on such an image can hold parts of it.
 
 **Time.** The processor's cycle count is the only clock. Each device says when something next happens in it, the processor runs up to the first of these, and what is due is handled at its own time.
 
@@ -169,11 +179,11 @@ The core runs console programs (`PS-X EXE` files) that print text and draw, in 3
 - A command takes a fixed number of cycles. Reading the unit, storing from it and giving it another command wait until it is over; writing to it does not.
 - An interrupt that is due in front of a command lets the command run once, with the return address pointing at it, so the handler has to skip it.
 
-A command takes all its inputs when it is issued. On a console some are read later, so a write while the command runs can change its result there and not here. The unit's registers, its pending writes and the running command are part of the processor's state, so a save state taken in the middle of either continues identically. PlayStation states are now format version 3, and older ones are refused. The reasons are in [research/ps1-3d-design.md](research/ps1-3d-design.md).
+A command takes all its inputs when it is issued. On a console some are read later, so a write while the command runs can change its result there and not here. The unit's registers, its pending writes and the running command are part of the processor's state, so a save state taken in the middle of either continues identically. PlayStation states are now format version 4, and older ones are refused: version 3 was used for two forms, one with the 3D unit and one with the controller port and memory cards. The reasons are in [research/ps1-3d-design.md](research/ps1-3d-design.md).
 
 **Drawing.** The graphics ports turn what a program writes into a list of plain `Command`s, and only that list reaches the renderer (the `Renderer` trait), so another renderer can replace the software one. Video memory belongs to the console. A command is drawn as soon as the chip takes it, and the chip then stays busy for an estimated time; further words wait in its queue, and a full queue makes the processor or the transfer wait.
 
-**In the web app.** `crates/wasm` runs it in the same worker as the other consoles. Each frame carries its size and rate: the screen keeps a 4:3 shape whatever the size, and the pacer follows 60 or 50 frames a second. Controls that would do nothing (link play, sound, controller, touch, save files, sending to another device) are hidden.
+**In the web app.** `crates/wasm` runs it in the same worker as the other consoles. Each frame carries its size and rate: the screen keeps a 4:3 shape whatever the size, and the pacer follows 60 or 50 frames a second. Programs start on Pipit's BIOS, or on the player's own file if they set one (`features/ps1-bios.ts`). The PlayStation has bindings and touch layouts of its own, and `features/pad.ts` turns the app's keys into the pad's bits. The memory card in the first slot is the program's save. Controls that would do nothing (link play, sound, sending to another device) are hidden.
 
 **Measuring speed.** `web/bench.html` is a second page of the web build: it runs a fixed heavy 3D scene (`scripts/lib/ps1-scene.mjs`) in a worker of its own (`platform/bench-worker.ts`) and reports the time per frame (`features/speed.ts`). `pipit bench` runs the same scene natively. See [tests/README.md](../tests/README.md#measure-the-speed).
 

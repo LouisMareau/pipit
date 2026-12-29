@@ -460,6 +460,58 @@ What differs on a memory card is in `facts-pad-card.md`. The disc's own services
 > **PSF-1961** Numbers that are not services (A B5h to BFh; B 11h, 24h to 29h, 2Ch to 31h, 5Eh to FFh; C 1Eh to 7Fh) do not come back in any useful way: the program is expected to crash.
 > Source: psx-spx `stable`, page `kernelbios.md`, section "A(B5h..BFh) B(11h,24h..29h,2Ch..31h,5Eh..FFh) C(1Eh..7Fh) - N/A - Jump 0". Confirmed on a console: no.
 
+## Further points
+
+Added on 2026-12-29, read from the commit named at the top of this file. `PSF-1963`, `PSF-1964` and `PSF-1966` rest partly on a restatement of a part of the page that was not seen as page text.
+
+> **PSF-1508** The result of srand is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A(30h) - srand(seed)". Confirmed on a console: no.
+
+> **PSF-1509** What _ioabort and A B2h (`PSF-1507`) do when no file service is under way, and what a file service returns after being cut short by one, are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "C(19h) - _ioabort(txt1,txt2)". Confirmed on a console: no.
+
+> **PSF-1611** What SetConf does with numbers there is no room for is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A(9Ch) - SetConf(num_EvCB, num_TCB, stacktop)". Confirmed on a console: no.
+
+> **PSF-1612** The result of InitHeap is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A(39h) - InitHeap(addr,size)". Confirmed on a console: no.
+
+> **PSF-1716** The results of printf, puts and putchar are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A(3Fh) - Printf(txt,param1,param2,etc.)". Confirmed on a console: no.
+
+> **PSF-1717** In printf it is unknown whether `+` and space affect conversions other than signed decimal, what `%%` and an unknown conversion character write, and what a precision does with a number.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A(3Fh) - Printf(txt,param1,param2,etc.)". Confirmed on a console: no.
+
+> **PSF-1718** With no terminal connected (the dummy device), whether getchar and gets return, and what they give, is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A(3Dh) or B(3Eh) - gets(dst)". Confirmed on a console: no.
+
+> **PSF-1962** What GetSysSp (A 52h) returns is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A-Functions (Call 00A0h with function number in R9 Register)". Confirmed on a console: no.
+
+> **PSF-1963** A 96h, 97h, 98h and 99h take no arguments and add the disc, memory card, terminal and dummy terminal device. Their results, and what adding a device twice does, are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "BIOS More Internal Functions". Confirmed on a console: no.
+
+> **PSF-1964** SysInitMemory (C 08h; address, size) sets up the separate pool of `PSF-1607` and discards what was allocated in it. Its result is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "BIOS More Internal Functions". Confirmed on a console: no.
+
+> **PSF-1965** What a program can observe of C 09h (SysInitKernelVariables, no arguments) is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "BIOS More Internal Functions". Confirmed on a console: no.
+
+> **PSF-1966** InstallDevices (C 12h; a terminal flag) installs the terminal, disc and memory card devices. What the flag's values mean and what it returns are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "BIOS More Internal Functions". Confirmed on a console: no.
+
+> **PSF-1967** For C 15h (_cdevinput), 16h (_cdevscan), 17h (_circgetc), 18h (_circputc) and 1Ch (AdjustA0Table), what they do for a program that calls them and what they return are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "C-Functions (Call 00C0h with function number in R9 Register)". Confirmed on a console: no.
+
+> **PSF-1968** There is room for 10 devices at once. What AddDrv (B 47h), InstallDevices (C 12h) or A 96h to 99h do and return when there is no room left is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "BIOS Control Blocks". Confirmed on a console: no.
+
+> **PSF-1818** What open, format, erase, undelete, rename and firstfile2 do on a device that has no files, such as `tty`, what they return and which error number follows, are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "BIOS File Functions". Confirmed on a console: no.
+
+> **PSF-1613** SetMem (A 9Fh) on home and development consoles supports only 2 and 8. What it does with any other value is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A(9Fh) - SetMem(megabytes)". Confirmed on a console: no.
+
 ## Open points
 
 These are needs that are not stated as facts above. They are not for a writer to fill from memory.

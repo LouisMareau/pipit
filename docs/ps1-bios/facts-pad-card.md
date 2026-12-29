@@ -256,6 +256,55 @@ Cards are used through the general file services with the names `bu00:` and `bu1
 > **PSF-4219** Cards behind a multitap are named `bu01:` to `bu03:` and `bu11:` to `bu13:`, and are addressed `82h` to `84h`. With the original, using more than one card on a slot can damage data.
 > Source: psx-spx `stable`, page `kernelbios.md`, section "Multitap Support (and Multitap Problems)". Confirmed on a console: no.
 
+## Card services when something is wrong
+
+Added on 2026-12-29, read from the commit named at the top of this file.
+
+> **PSF-4220** Card reads and writes normally fail while the changed-card flag (`PSF-4006`) is seen and _new_card (`PSF-4214`) has not been called. What the call then returns, what _card_status gives afterwards and which events come are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "B(50h) - _new_card()". Confirmed on a console: no.
+
+> **PSF-4221** What _card_read, _card_write, _card_info or _card_load returns while an operation is still under way, on the same slot or the other, and whether the first then goes on, is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "B(4Eh) - _card_write(port,sector,src)". Confirmed on a console: no.
+
+> **PSF-4222** The results of _card_load, _card_auto, _new_card, card_write_test and set_card_find_mode are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A(AFh) - card_write_test(port)". Confirmed on a console: no.
+
+> **PSF-4223** _card_chan tells whether a finished operation belonged to the first or the second slot. Whether it gives 0 and 1 or the port numbers of `PSF-4211` is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "B(58h) - _card_chan()". Confirmed on a console: no.
+
+> **PSF-4224** What read and write on a card file opened with mode bit 15 return at once, and what a second one does before the first has ended, are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "Asynchronous Access". Confirmed on a console: no.
+
+> **PSF-4225** For read or write on a card file with a length that is not a multiple of 128, or one that begins inside the file and runs past its end, it is unknown whether the call fails (with `16h`, `PSF-1817`, or another number), is shortened or does something else.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "File Error Numbers for B(54h) and B(55h)". Confirmed on a console: no.
+
+> **PSF-4226** Which error number open gives when the slot has no card is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "File Error Numbers for B(54h) and B(55h)". Confirmed on a console: no.
+
+> **PSF-4227** open with mode bit 9 on a name that already exists fails: it returns -1 with error `11h`.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "File Error Numbers for B(54h) and B(55h)". Confirmed on a console: no.
+
+> **PSF-4228** After StopPAD2 or StopCARD2, whether a file call that waits for a card goes on waiting, returns or fails is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "B(14h) - StopPAD2()". Confirmed on a console: no.
+
+> **PSF-4229** What the blocks of a new card file hold before anything is written is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "File Header, Filesize, and Sector Alignment". Confirmed on a console: no.
+
+> **PSF-4230** Whether erase changes the file's data blocks, or only the directory (`PSF-4105`), is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "B(45h) - erase(filename)". Confirmed on a console: no.
+
+> **PSF-4231** What open with mode bit 9, or rename, does with a file name of more than 20 characters is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "BIOS File Functions". Confirmed on a console: no.
+
+> **PSF-4232** What open with mode bit 9 does when the number of blocks in bits 16 to 31 is 0 is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "A(00h) or B(32h) - open(filename, accessmode)". Confirmed on a console: no.
+
+> **PSF-4233** What firstfile2 and nextfile put in the entry buffer (`PSF-1813`) for a name of exactly 20 characters, and whether anything after the name field then differs, is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "B(42h) - firstfile2(filename,direntry)". Confirmed on a console: no.
+
+> **PSF-4234** What undelete does when a block of the deleted file has since been used by another file, what it returns and which error number follows, are unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "B(46h) - undelete(filename)". Confirmed on a console: no.
+
 ## Open points
 
 These are needs that are not stated as facts above. They are not for a writer to fill from memory.

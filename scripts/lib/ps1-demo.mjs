@@ -5,18 +5,16 @@
 // It draws a shaded triangle, flat blocks, a repeated 16 x 16 pattern it uploads
 // itself, and a white square that moves one pixel to the right in every frame
 // (back to the left edge after 256), so the pace can be read off the picture.
-// It uses no BIOS and no interrupt handler. Registers and commands are psx-spx's.
+// It needs nothing of a BIOS and has no interrupt handler. Registers and commands are psx-spx's.
 
-import { Assembler, at, color } from "./ps1-assembler.mjs";
+import { Assembler, at, color, programFile, REG } from "./ps1-asm.mjs";
 
 /** The row the moving square starts at, and its size; nothing else is drawn on its rows. */
 export const SQUARE = { y: 200, size: 16, wrap: 256 };
 /** The block that tells the two rates apart: where a pixel of it is, and its colours (red, green, blue). */
 export const RATE_BLOCK = { x: 280, y: 40, colors: { 60: [48, 200, 96], 50: [240, 144, 32] } };
 
-// Processor registers.
-const [ZERO, T0, T1, T2, T3, T4] = [0, 8, 9, 10, 11, 12];
-const [IO, LIST, X, FRAMES] = [16, 17, 18, 19]; // s0 to s3
+const { ZERO, T0, T2, T3, T4, S0: IO, S1: LIST, S2: X, S3: FRAMES } = REG;
 
 const block = (rgb, x, y, width, height) => [(0x60000000 | color(rgb)) >>> 0, at(x, y), at(width, height)];
 
@@ -34,7 +32,7 @@ function pattern() {
 
 /**
  * The program, drawing 60 (NTSC) or 50 (PAL) frames per second. With `stopAfter`
- * it calls, after that many frames, a BIOS function no console has.
+ * it asks, after that many frames, for a BIOS function that is none (fact PSF-1961).
  */
 export function ps1Demo({ hz = 60, stopAfter = 0 } = {}) {
   const pal = hz === 50;
@@ -70,7 +68,7 @@ export function ps1Demo({ hz = 60, stopAfter = 0 } = {}) {
 
   const a = new Assembler();
   a.li(IO, 0x1f801000);
-  a.la(LIST, "lists");
+  a.la(LIST, "control list");
   a.label("control");
   a.lw(T0, 0, LIST);
   a.addiu(LIST, LIST, 4);
@@ -120,18 +118,15 @@ export function ps1Demo({ hz = 60, stopAfter = 0 } = {}) {
   a.beq(T0, ZERO, "wait");
   a.addiu(T0, ZERO, -2);
   a.sw(T0, 0x070, IO);
-  a.la(LIST, "scene");
+  a.la(LIST, "scene list");
   a.addiu(FRAMES, FRAMES, 1);
   a.li(T4, stopAfter || 0xffffffff);
   a.bne(FRAMES, T4, "packet");
-  a.addiu(T1, ZERO, 0xff);
-  a.li(T0, 0xa0);
-  a.jr(T0);
+  a.bios(0xb0, 0x5e);
 
   const packets = (list) => list.flatMap((words) => [words.length, ...words]);
-  a.label("lists");
-  a.data([...control, ...packets(setup)]);
-  a.label("scene");
-  a.data([...packets(scene), 0]);
-  return a.finish();
+  a.data("control list", control);
+  a.data("setup list", packets(setup));
+  a.data("scene list", [...packets(scene), 0]);
+  return programFile(a.finish());
 }

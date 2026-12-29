@@ -7,8 +7,10 @@ Thanks for looking! A few conventions keep the project easy to navigate.
 | You are changing… | Put it in |
 |-------------------|-----------|
 | How the GBA is emulated (CPU, memory, video, audio, saves, BIOS) | `crates/gba/src/<subsystem>/` |
-| How the PlayStation is emulated | the processor in `crates/mips/src/`, the console around it in `crates/ps1/src/` (transfers in `dma.rs`, counters in `timers.rs`, the screen clock in `video.rs`, drawing in `gpu/`, the shown picture in `screen.rs`) |
-| The homemade PlayStation programs the web check plays | `scripts/lib/ps1-demo.mjs` and `ps1-cube.mjs` (3D), checked by `scripts/lib/ps1-web-check.mjs` |
+| How the PlayStation is emulated | the processor in `crates/mips/src/`, the console around it in `crates/ps1/src/` (transfers in `dma.rs`, counters in `timers.rs`, the screen clock in `video.rs`, drawing in `gpu/`, the shown picture in `screen.rs`, the controller port in `sio.rs`, memory cards in `card.rs`, how the BIOS is built in `bios/`) |
+| The PlayStation BIOS (read [the rules](docs/ps1-bios/rules.md) first) | `crates/ps1/src/bios/`; no build step, it is assembled when a console is made ([building](docs/ps1-bios/building.md)) |
+| The log of unknown BIOS requests, and a player's own BIOS file in the web app | `crates/ps1/src/requests.rs` and `web/src/ui/request-log.ts`; `web/src/features/ps1-bios.ts` |
+| Homemade PlayStation programs and their web check | `scripts/lib/ps1-demo.mjs`, `ps1-cube.mjs` (3D) and `ps1-save-demo.mjs`, put together by `ps1-asm.mjs`, checked by `scripts/lib/ps1-web-check.mjs` and `ps1-control-check.mjs`; `scripts/make-ps1-programs.mjs` writes the first and the last as files |
 | The PlayStation speed measurement | the scene in `scripts/lib/ps1-scene.mjs`, the page in `web/bench.html` and `web/src/bench.ts`, `pipit bench` in `crates/cli/src/bench.rs` ([how to run it](tests/README.md#measure-the-speed)) |
 | The recorded PlayStation test results | `tests/expectations/ps1.txt` (rules in [tests/README.md](tests/README.md#the-recorded-results)) |
 | What JavaScript can call | `crates/wasm/` |
@@ -22,7 +24,7 @@ Thanks for looking! A few conventions keep the project easy to navigate.
 | Reference material and design notes | `docs/` |
 | An outside source the code, tests or scripts rely on | [docs/sources.md](docs/sources.md) |
 | Records of how Pipit is made (BIOS routines, prompts, decisions) | [docs/provenance/](docs/provenance/README.md) |
-| The planned PlayStation BIOS: its facts, rules and checking (read the rules before writing any of its code) | [docs/ps1-bios/](docs/ps1-bios/README.md) |
+| The PlayStation BIOS's facts, rules and checking | [docs/ps1-bios/](docs/ps1-bios/README.md) |
 
 Add a new source to [docs/sources.md](docs/sources.md) in the same change as the code that uses it; the reviewer checks it.
 
@@ -76,7 +78,7 @@ cargo build --release -p pipit-ps1 --target wasm32-unknown-unknown
 (cd web && npm ci && npm run lint && npm test && npm run build)
 ```
 
-Then serve the build in a second terminal with `cd web && npx vite preview --port 4173 --strictPort`, and run the smoke test twice, the second time with a simulated slow connection. Each run must end with `SMOKE TEST PASSED`; a failure names the checks that failed. Leave any connected controller untouched meanwhile. The first run also plays the homemade PlayStation program and leaves its screenshots in `build/smoke-ps1/`.
+Then serve the build in a second terminal with `cd web && npx vite preview --port 4173 --strictPort`, and run the smoke test twice, the second time with a simulated slow connection. Each run must end with `SMOKE TEST PASSED`; a failure names the checks that failed. Leave any connected controller untouched meanwhile. The first run also plays the homemade PlayStation programs, with the controller, a memory card save that must survive a reload, and a made-up BIOS file, and leaves their screenshots in `build/smoke-ps1/`. `node scripts/ps1-web.mjs` runs only that part, in under a minute and without a ROM.
 
 ```bash
 node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:4173/?link=local" build/smoke.png tests/roms/acid2/cgb-acid2.gbc tests/roms/nds/WordleDS.nds

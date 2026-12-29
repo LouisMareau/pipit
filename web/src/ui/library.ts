@@ -8,12 +8,13 @@ import { lightOf, type ListIndexes } from "../features/gamelist/lookup";
 import { LIGHTS } from "../features/gamelist/rules";
 import { PIPIT_VERSION } from "../features/pipit-version";
 import { programRuns } from "../features/programs";
-import { exportSave, pickSaveFile } from "../features/saves";
+import { ps1Bios, removePs1Bios, setPs1Bios } from "../features/ps1-bios";
+import { exportSave, pickFile, pickSaveFile, refusedSave } from "../features/saves";
 import { forget, isDesktop, pickInfiniteFusion, type BridgeResult } from "../platform/desktop";
 import { followLists } from "../platform/game-lists";
 import * as storage from "../platform/storage";
 import { INFINITE_FUSION_NAME, type ProgramEntry, type RomEntry, type SaveInfo, type System } from "../types";
-import { icon } from "./icons";
+import { icon, type IconName } from "./icons";
 import { ProgramDialog } from "./program-dialog";
 import { gameFailureText, ProgramList, type Ask } from "./program-list";
 import { SaveList } from "./save-list";
@@ -24,8 +25,8 @@ export interface KeyHelpRow {
   keys: string[];
   /** Shown before the keys, e.g. "hold". */
   note?: string;
-  /** A key of the game's console, not one of Pipit's own actions. */
-  game?: boolean;
+  /** The button's picture, shown before its name. */
+  icon?: IconName;
 }
 
 interface Section {
@@ -53,7 +54,7 @@ const SYSTEMS: Section[] = [
     add: "Add a program (<code>.exe</code>)",
     notes: [
       "Your own games and programs. Pipit is not connected to, affiliated with or endorsed by Sony.",
-      "Programs can draw. There are no discs, sound or controller yet.",
+      "Small programs run, 3D included, with a controller and a memory card. There are no discs or sound yet.",
     ],
   },
 ];
@@ -81,6 +82,18 @@ function otherPanel(): string {
         </ul>
         <p class="program-error" role="alert" data-error="add-game"></p>`;
 }
+
+/** The option to use a BIOS file of the player's own. Pipit works without one. */
+const BIOS_SETTING = `
+        <details class="bios-setting">
+          <summary>BIOS: <span data-bios="which">Pipit's own</span></summary>
+          <p class="muted small" data-bios="text"></p>
+          <p class="bios-actions">
+            <button type="button" class="btn" data-action="choose-bios">Use your own BIOS file…</button>
+            <button type="button" class="btn hidden" data-action="remove-bios">Remove your file</button>
+          </p>
+          <p class="program-error" role="alert" data-error="bios"></p>
+        </details>`;
 
 /** A tab button, tied to its panel for screen readers. Only the selected tab is in the Tab order. */
 function tabButton(id: string, name: string, selected: boolean, extraClass = ""): string {
@@ -143,6 +156,7 @@ export class Library {
             <span class="info-pop" role="tooltip"><code>${s.files}</code> files you own, including your own builds and hacks.</span>
           </span>
         </div>
+        ${s.id === "ps1" ? BIOS_SETTING : ""}
         ${(s.notes ?? []).map((note) => `<p class="muted small section-note">${note}</p>`).join("")}
         <p class="program-error" role="alert" data-error="add-rom"></p>
         <ul class="rom-list" data-system="${s.id}"></ul>
@@ -166,12 +180,13 @@ export class Library {
         <div class="alert-body">
           <strong>Keyboard controls</strong>
           <div class="keys"></div>
-          <p class="muted small game-key">Change them in the player&#8217;s ⋯ menu. Controllers work too: press a button on one.</p>
+          <p class="muted small">Change them in the player&#8217;s ⋯ menu. Controllers work too: press a button on one.</p>
         </div>
       </aside>
       <p class="library-version muted small">Pipit ${PIPIT_VERSION}</p>`;
 
     this.element.querySelector('[data-action="receive"]')!.addEventListener("click", () => this.onReceive());
+    this.wireBios();
     if (isDesktop()) {
       this.programDialog = new ProgramDialog();
       this.element.append(this.programDialog.element);
@@ -271,8 +286,8 @@ export class Library {
   }
 
   showTab(id: string) {
-    // The keyboard summary leaves out the game's keys where nothing reads them (see the CSS).
     this.element.dataset["tab"] = id;
+    this.showKeys();
     // The desktop app has no link: it holds no lists and opens no other address.
     this.element.querySelector(".games-link")?.setAttribute("href", gamesAddress(id));
     for (const tab of this.element.querySelectorAll<HTMLButtonElement>(".tab")) {
@@ -290,16 +305,23 @@ export class Library {
     if (id === "other") void this.programList?.check();
   }
 
-  /** Fills the keyboard summary from the current bindings. */
-  setKeys(rows: KeyHelpRow[]) {
+  /** The current bindings for the keyboard summary; the PlayStation has its own. */
+  setKeys(rows: KeyHelpRow[], ps1Rows: KeyHelpRow[]) {
+    this.keyRows = { ps1: ps1Rows, others: rows };
+    this.showKeys();
+  }
+  private keyRows: { ps1: KeyHelpRow[]; others: KeyHelpRow[] } = { ps1: [], others: [] };
+
+  private showKeys() {
     const keys = this.element.querySelector<HTMLElement>(".keys")!;
     keys.replaceChildren();
-    for (const row of rows) {
+    for (const row of this.keyRows[this.element.dataset["tab"] === "ps1" ? "ps1" : "others"]) {
       const item = document.createElement("div");
-      item.className = row.game ? "key-row game-key" : "key-row";
+      item.className = "key-row";
       const action = document.createElement("span");
       action.className = "key-action";
-      action.textContent = row.action;
+      action.innerHTML = row.icon ? `${icon(row.icon, 16)} ` : "";
+      action.append(row.action);
       const bound = document.createElement("span");
       bound.className = "key-keys";
       if (row.note) {
@@ -435,14 +457,15 @@ export class Library {
     item.querySelector(".rom-name")!.textContent = entry.name;
     const main = item.querySelector<HTMLButtonElement>(".rom-main")!;
     if (entry.system === "ps1") {
-      // Its file names nothing, no memory card is there to keep a save on, and
-      // the Pipit of another device may be too old to know PlayStation programs.
-      // The game list has no PlayStation yet (see `CONSOLES` in gamelist/entry.ts).
+      // Its file names nothing, and the Pipit of another device may be too old to
+      // know PlayStation programs, so none is sent. The game list has no PlayStation
+      // yet (see `CONSOLES` in gamelist/entry.ts).
       item.querySelector(".rom-ask")!.remove();
       item.querySelector(".rom-meta")!.textContent = sizeText(entry.size);
       main.title = "Run";
       main.addEventListener("click", () => this.onPlay(entry));
-      this.wireDelete(item, entry, "its save states");
+      this.wireDelete(item, entry, "all its saves");
+      this.addSaves(item, entry);
       return item;
     }
     const { name, number } = entry.header ?? { name: entry.title, number: entry.gameCode };
@@ -506,11 +529,40 @@ export class Library {
     ask.setAttribute("aria-label", `Does this game work? ${entry.name}`);
     ask.addEventListener("click", () => this.onAsk(entry));
     this.wireDelete(item, entry, "all its saves");
+    this.addSaves(item, entry);
+    return item;
+  }
+
+  private addSaves(item: HTMLElement, entry: RomEntry) {
     const saves = this.saveList(entry);
     item.querySelector(".rom-delete")!.before(saves.toggle);
     item.append(saves.panel);
     item.classList.add("has-saves");
-    return item;
+  }
+
+  /** The PlayStation tab's own BIOS option (see `features/ps1-bios.ts`). */
+  private wireBios() {
+    const part = (selector: string) => this.element.querySelector<HTMLElement>(`.bios-setting ${selector}`)!;
+    const show = async (error = "") => {
+      const own = (await ps1Bios()) !== null;
+      part("[data-bios=which]").textContent = own ? "your own file" : "Pipit's own";
+      part("[data-bios=text]").textContent = own
+        ? "Programs start on your own BIOS file. It stays on this device: Pipit never sends or exports it. A save state made with it can hold parts of it, and only loads while it is in use."
+        : "Pipit comes with a BIOS of its own and needs no file. If you have one from your own console you can try programs with it. It stays on this device, and save states made with one BIOS do not load with the other.";
+      part("[data-action=choose-bios]").textContent = own ? "Use another file…" : "Use your own BIOS file…";
+      part("[data-action=remove-bios]").classList.toggle("hidden", !own);
+      part("[data-error=bios]").textContent = error;
+    };
+    part("[data-action=choose-bios]").addEventListener("click", async () => {
+      const data = await pickFile(".bin,.rom,application/octet-stream");
+      if (data) await show((await setPs1Bios(data)) ?? "");
+    });
+    part("[data-action=remove-bios]").addEventListener("click", async () => {
+      await removePs1Bios();
+      await show();
+      part("[data-action=choose-bios]").focus();
+    });
+    void show();
   }
 
   /** Shows whether the game works, as the published list says; nothing when it is not listed. */
@@ -543,8 +595,11 @@ export class Library {
   private saveList(entry: RomEntry): SaveList {
     return new SaveList({
       label: entry.name,
-      note: "The picked save is the one the game loads when it starts, and saves to. Picking another while the game runs counts from its next start.",
-      empty: "No save yet. The game makes its first one when it saves.",
+      note:
+        entry.system === "ps1"
+          ? "Each save is a whole memory card. The picked one is in the console when the program starts. Picking another while the program runs counts from its next start."
+          : "The picked save is the one the game loads when it starts, and saves to. Picking another while the game runs counts from its next start.",
+      empty: `No save yet. The ${entry.system === "ps1" ? "program" : "game"} makes its first one when it saves.`,
       ask: (...question) => this.ask(...question),
       load: async () => {
         const saves = await storage.listSaves(entry.id);
@@ -563,8 +618,10 @@ export class Library {
       rename: (saveId, name) => storage.renameSave(entry.id, saveId, name),
       remove: (saveId) => storage.deleteSave(entry.id, saveId),
       importInto: async (saveId) => {
-        const data = await pickSaveFile();
+        const data = await pickSaveFile(entry.system);
         if (!data) return;
+        const refused = refusedSave(data, entry.system);
+        if (refused) throw new Error(refused);
         const file = await storage.getSaveFile(entry.id, saveId);
         if (!file) return;
         if (file.data) {
@@ -581,7 +638,7 @@ export class Library {
         const file = await storage.getSaveFile(entry.id, saveId);
         if (!file?.data) return;
         const several = (await storage.listSaves(entry.id)).length > 1;
-        exportSave(file.data, several ? `${entry.name} - ${file.name}` : entry.name);
+        exportSave(file.data, several ? `${entry.name} - ${file.name}` : entry.name, entry.system);
       },
     });
   }

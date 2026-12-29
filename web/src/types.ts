@@ -3,7 +3,12 @@
 import type { GameHeader } from "./features/gamelist/identity";
 import type { Unanswered } from "./features/gamelist/run";
 
-/** Key bits, matching `pipit_gba::Keys`; X and Y are the DS's (`pipit_nds::Keys`). */
+/**
+ * Key bits, matching `pipit_gba::Keys`; X and Y are the DS's (`pipit_nds::Keys`),
+ * L2 and R2 the PlayStation's. The four round ones are told apart by where they sit:
+ * A right, B below, X above, Y left. A PlayStation gets its own order of bits, and
+ * `features/pad.ts` says which of its buttons sits where, and from what source.
+ */
 export const Key = {
   A: 1 << 0,
   B: 1 << 1,
@@ -17,7 +22,12 @@ export const Key = {
   L: 1 << 9,
   X: 1 << 10,
   Y: 1 << 11,
+  L2: 1 << 12,
+  R2: 1 << 13,
 } as const;
+
+/** The keys every console but the PlayStation can have. */
+export const HANDHELD_KEYS = 0xfff;
 
 export type KeyName = keyof typeof Key;
 
@@ -122,6 +132,8 @@ export type ToWorker =
   | { type: "fastForward"; enabled: boolean }
   | { type: "colors"; mode: number; strength: number }
   | { type: "requestSave" }
+  /** Asks what a PlayStation program wanted that Pipit's BIOS does not know; answered with `requestLog`. */
+  | { type: "requestLog" }
   | { type: "saveState"; slot: number }
   | { type: "loadState"; data: ArrayBuffer }
   | { type: "returnFrame"; pixels: ArrayBuffer }
@@ -164,6 +176,8 @@ export type FromWorker =
   | { type: "record"; record: Unanswered }
   /** The emulator crashed, and this worker is of no more use; `at` as in `Stop`. */
   | { type: "crashed"; record: Unanswered; at: string | null }
+  /** The requests a PlayStation's BIOS did not know, or "" when there are none. */
+  | { type: "requestLog"; text: string }
   | { type: "error"; message: string };
 
 export interface RomEntry {
@@ -276,6 +290,8 @@ export function programKind(entry: { kind?: string }): ProgramKind {
 
 /** Keys in the order the remapping screens list them (X and Y are the DS's). */
 export const KEY_NAMES: KeyName[] = ["A", "B", "X", "Y", "L", "R", "Start", "Select", "Up", "Down", "Left", "Right"];
+/** The same for the PlayStation: cross, circle, square, triangle, L1, R1 and so on. */
+export const PS1_KEY_NAMES: KeyName[] = ["B", "A", "Y", "X", "L", "R", "L2", "R2", "Start", "Select", "Up", "Down", "Left", "Right"];
 
 /** Emulator actions that keys and controller buttons can drive besides GBA keys. */
 export type EmulatorAction = "FastForward" | "Pause";
@@ -283,7 +299,6 @@ export const EMULATOR_ACTIONS: EmulatorAction[] = ["FastForward", "Pause"];
 
 /** Everything a controller button can be bound to. */
 export type ControllerAction = KeyName | EmulatorAction;
-export const CONTROLLER_ACTIONS: ControllerAction[] = [...KEY_NAMES, ...EMULATOR_ACTIONS];
 
 /** Which controller button (Gamepad API index) drives each action. */
 export interface ControllerMapping {
@@ -308,6 +323,28 @@ export const DEFAULT_MAPPING: ControllerMapping = {
     Left: 14,
     Right: 15,
     FastForward: 7, // RT / R2
+  },
+  stickDpad: true,
+};
+
+/** The same for the PlayStation: each button where the console has it. */
+export const PS1_DEFAULT_MAPPING: ControllerMapping = {
+  buttons: {
+    B: 0,
+    A: 1,
+    Y: 2,
+    X: 3,
+    L: 4,
+    R: 5,
+    L2: 6,
+    R2: 7,
+    Select: 8,
+    Start: 9,
+    Up: 12,
+    Down: 13,
+    Left: 14,
+    Right: 15,
+    FastForward: 10, // pressing the left stick, as R2 is taken
   },
   stickDpad: true,
 };
@@ -339,8 +376,6 @@ export type KeyboardAction = KeyName | EmulatorAction;
 /** Keyboard binding per action, as `KeyboardEvent.code` values ("" = unbound). */
 export type KeyboardMapping = Record<KeyboardAction, string>;
 
-export const KEYBOARD_ACTIONS: KeyboardAction[] = [...KEY_NAMES, ...EMULATOR_ACTIONS];
-
 export const DEFAULT_KEYBOARD: KeyboardMapping = {
   A: "KeyZ",
   B: "KeyX",
@@ -354,17 +389,64 @@ export const DEFAULT_KEYBOARD: KeyboardMapping = {
   Down: "ArrowDown",
   Left: "ArrowLeft",
   Right: "ArrowRight",
+  L2: "",
+  R2: "",
   FastForward: "Space",
   Pause: "KeyP",
 };
+
+/** The PlayStation's own bindings: as above, with L2 and R2 beside L1 and R1. */
+export const PS1_DEFAULT_KEYBOARD: KeyboardMapping = { ...DEFAULT_KEYBOARD, L2: "KeyE", R2: "KeyD" };
+
+/** What a console's buttons are called in the remapping screens, which has them, and what they start with. */
+export interface ControlScheme {
+  actions: (KeyName | EmulatorAction)[];
+  labels: Record<KeyName | EmulatorAction, string>;
+  controller: ControllerMapping;
+  keyboard: KeyboardMapping;
+}
+
+const LABELS: ControlScheme["labels"] = {
+  A: "A",
+  B: "B",
+  X: "X",
+  Y: "Y",
+  L: "L",
+  R: "R",
+  L2: "L2",
+  R2: "R2",
+  Start: "Start",
+  Select: "Select",
+  Up: "D-pad up",
+  Down: "D-pad down",
+  Left: "D-pad left",
+  Right: "D-pad right",
+  FastForward: "Fast-forward (hold)",
+  Pause: "Pause",
+};
+
+/** The GBA, Game Boy and DS share one set of bindings; the PlayStation has its own. */
+export const HANDHELD_SCHEME: ControlScheme = {
+  actions: [...KEY_NAMES, ...EMULATOR_ACTIONS],
+  labels: LABELS,
+  controller: DEFAULT_MAPPING,
+  keyboard: DEFAULT_KEYBOARD,
+};
+export const PS1_SCHEME: ControlScheme = {
+  actions: [...PS1_KEY_NAMES, ...EMULATOR_ACTIONS],
+  labels: { ...LABELS, A: "Circle", B: "Cross", X: "Triangle", Y: "Square", L: "L1", R: "R1" },
+  controller: PS1_DEFAULT_MAPPING,
+  keyboard: PS1_DEFAULT_KEYBOARD,
+};
+export const schemeOf = (system: System | undefined): ControlScheme => (system === "ps1" ? PS1_SCHEME : HANDHELD_SCHEME);
 
 export type TouchLayout = "auto" | "gba" | "gbasp";
 /** A touch layout after "auto" has been resolved from the orientation. */
 export type ResolvedTouchLayout = "gba" | "gbasp";
 
 /** Everything the layout editor can move and resize. */
-export type ControlId = "screen" | "dpad" | "abpad" | "l" | "r" | "select" | "start";
-export const CONTROL_IDS: ControlId[] = ["screen", "dpad", "abpad", "l", "r", "select", "start"];
+export type ControlId = "screen" | "dpad" | "abpad" | "l" | "r" | "l2" | "r2" | "select" | "start";
+export const CONTROL_IDS: ControlId[] = ["screen", "dpad", "abpad", "l", "r", "l2", "r2", "select", "start"];
 
 /** Position and size as fractions (0-1) of the stage, the player minus the toolbar. */
 export interface Box {
@@ -374,7 +456,11 @@ export interface Box {
   h: number;
 }
 
-export type CustomLayout = Record<ControlId, Box>;
+/** Where everything was put. L2 and R2 are there only in the PlayStation's layouts. */
+export type CustomLayout = Record<Exclude<ControlId, "l2" | "r2">, Box> & Partial<Record<"l2" | "r2", Box>>;
+
+/** The PlayStation has more buttons, so its layouts are kept apart. */
+export type LayoutKey = ResolvedTouchLayout | `ps1-${ResolvedTouchLayout}`;
 
 /** "gba" reproduces the muted colours of the original LCD; "off" shows raw palettes. */
 export type ColorCorrection = "off" | "gba";
@@ -388,7 +474,7 @@ export interface Settings {
   /** Where the touch controls go: beside the screen (GBA) or below it (GBA SP). */
   touchLayout: TouchLayout;
   /** Layouts arranged in the editor, per touch layout; absent = the stock layout. */
-  touchLayouts: Partial<Record<ResolvedTouchLayout, CustomLayout>>;
+  touchLayouts: Partial<Record<LayoutKey, CustomLayout>>;
   colorCorrection: ColorCorrection;
   /** How far towards the LCD look, 0-100. */
   colorStrength: number;
@@ -397,6 +483,9 @@ export interface Settings {
   /** Button mappings, keyed by controller id. */
   controllerMappings: Record<string, ControllerMapping>;
   keyboardMapping: KeyboardMapping;
+  /** The same two for the PlayStation, whose buttons are others. */
+  ps1ControllerMappings: Record<string, ControllerMapping>;
+  ps1KeyboardMapping: KeyboardMapping;
   /** Playing together: where players find each other, and an optional relay. */
   connection: ConnectionSettings;
 }
@@ -426,6 +515,8 @@ export const DEFAULT_SETTINGS: Settings = {
   sideScreens: false,
   controllerMappings: {},
   keyboardMapping: DEFAULT_KEYBOARD,
+  ps1ControllerMappings: {},
+  ps1KeyboardMapping: PS1_DEFAULT_KEYBOARD,
   connection: DEFAULT_CONNECTION,
 };
 

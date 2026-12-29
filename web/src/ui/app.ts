@@ -3,8 +3,10 @@
 import { receivedHeader, sameGame } from "../features/gamelist/identity";
 import type { Answer } from "../features/gamelist/entry";
 import type { Run, Stop, Unanswered } from "../features/gamelist/run";
+import { consoleKeys } from "../features/pad";
 import { PIPIT_VERSION } from "../features/pipit-version";
-import { exportSave, pickFile, pickSaveFile } from "../features/saves";
+import { ps1Bios } from "../features/ps1-bios";
+import { exportSave, pickFile, pickSaveFile, refusedSave } from "../features/saves";
 import { takeScreenshot } from "../features/screenshots";
 import { AudioOutput } from "../platform/audio";
 import * as desktop from "../platform/desktop";
@@ -15,8 +17,8 @@ import type { Pending, Role, SessionStart } from "../platform/netplay";
 import { connect, generateCode, hashRom, LinkSession, listen } from "../platform/netplay";
 import { FramePacer } from "../platform/pacer";
 import * as storage from "../platform/storage";
-import type { ControllerMapping, DsUser, ProgramEntry, ResolvedTouchLayout, RomEntry, SaveFile, SaveInfo, Settings, Slot2Load, System, TouchLayout } from "../types";
-import { DEFAULT_CONNECTION, DEFAULT_KEYBOARD, DEFAULT_MAPPING, Key, PEN_DOWN, PEN_INCLUDED, SAVE_TYPES, STATE_SLOTS } from "../types";
+import type { ControllerMapping, DsUser, LayoutKey, ProgramEntry, ResolvedTouchLayout, RomEntry, SaveFile, SaveInfo, Settings, Slot2Load, System, TouchLayout } from "../types";
+import { DEFAULT_CONNECTION, DEFAULT_KEYBOARD, Key, PEN_DOWN, PEN_INCLUDED, PS1_DEFAULT_KEYBOARD, SAVE_TYPES, schemeOf, STATE_SLOTS } from "../types";
 import { DsSettings } from "./ds-settings";
 import { TransferDialog } from "./transfer-dialog";
 import type { OfferView, ReceiveChoice, SendChoice } from "./transfer-dialog";
@@ -33,6 +35,7 @@ import { LayoutEditor } from "./layout-editor";
 import { Library } from "./library";
 import { LinkDialog } from "./link-dialog";
 import { ReportDialog } from "./report-dialog";
+import { RequestLog } from "./request-log";
 import { Screen } from "./screen";
 import { SideScreens } from "./side-screens";
 import { TouchControls } from "./touch-controls";
@@ -87,8 +90,12 @@ interface SaveTarget {
 
 /** The menu's label for exporting the save, which the notice of a removed game names too. */
 const EXPORT_SAVE = "Export save (.sav)";
+/** The same for a PlayStation's memory card. */
+const EXPORT_CARD = "Export card (.mcr)";
 
-const EXPORT_HINT = ` “${EXPORT_SAVE}” in the menu keeps a copy.`;
+function exportHint(entry: RomEntry): string {
+  return ` “${entry.system === "ps1" ? EXPORT_CARD : EXPORT_SAVE}” in the menu keeps a copy.`;
+}
 
 /** What the player reads when another window removed the game that is being saved. */
 function removedText(entry: RomEntry): string {
@@ -165,6 +172,7 @@ export class App {
   private controllerSettings = new ControllerSettings();
   private keyboardSettings = new KeyboardSettings();
   private dsSettings = new DsSettings();
+  private requestLog = new RequestLog();
   // Sending a game to another device, or receiving one (see `platform/transfer.ts`).
   private transferDialog = new TransferDialog();
   private transferHost: TransferHost | null = null;
@@ -247,6 +255,8 @@ export class App {
     this.settings = {
       ...settings,
       keyboardMapping: { ...DEFAULT_KEYBOARD, ...settings.keyboardMapping },
+      ps1KeyboardMapping: { ...PS1_DEFAULT_KEYBOARD, ...settings.ps1KeyboardMapping },
+      ps1ControllerMappings: settings.ps1ControllerMappings ?? {},
       touchLayouts: settings.touchLayouts ?? {},
       connection: { ...DEFAULT_CONNECTION, ...settings.connection },
     };
@@ -263,7 +273,7 @@ export class App {
           <button class="btn btn-icon" data-action="back" title="Library" aria-label="Library">${icon("back")}</button>
           <span class="toolbar-spacer"></span>
           <button class="link-pill" data-action="link-stats" aria-pressed="false" aria-label="Session details" title="Round trip / delay — click for the session's details"><span class="link-pill-ping">–</span><span class="link-pill-sep">/</span><span class="link-pill-delay">–</span></button>
-          <span class="toolbar-controller" data-not="ps1"></span>
+          <span class="toolbar-controller"></span>
           <button class="btn btn-icon" data-action="pause" title="Pause" aria-label="Pause">${icon("pause")}</button>
           <button class="btn btn-icon" data-action="fast" title="Fast-forward" aria-label="Fast-forward">${icon("fastForward")}</button>
           <button class="btn btn-icon" data-action="shot" title="Screenshot" aria-label="Screenshot">${icon("camera")}</button>
@@ -314,22 +324,25 @@ export class App {
         <label class="row ds-only"><span>GBA slot</span><select data-slot2></select></label>
         <label class="row ds-only" title="Pipit tells the card's save chip from the game's first write; name it when a game loses its save"><span>Save chip</span><select data-save-type>${SAVE_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
         <button class="btn ds-only" data-action="ds-settings">Console settings…</button>
-        <h4 data-not="ps1">Keyboard</h4>
-        <button class="btn" data-action="keyboard" data-not="ps1">Change key bindings…</button>
+        <h4 class="ps1-only">BIOS</h4>
+        <button class="btn ps1-only" data-action="request-log">Unknown BIOS requests…</button>
+        <h4>Keyboard</h4>
+        <button class="btn" data-action="keyboard">Change key bindings…</button>
         <h4 data-not="ps1">Battery save</h4>
-        <button class="btn" data-action="export" data-not="ps1">${EXPORT_SAVE}</button>
-        <button class="btn" data-action="import" data-not="ps1">Import save (.sav)</button>
+        <h4 class="ps1-only">Memory card</h4>
+        <button class="btn" data-action="export"><span data-not="ps1">${EXPORT_SAVE}</span><span class="ps1-only">${EXPORT_CARD}</span></button>
+        <button class="btn" data-action="import"><span data-not="ps1">Import save (.sav)</span><span class="ps1-only">Import card (.mcr)</span></button>
         <h4>Settings</h4>
-        <label class="row" data-not="ps1"><span>Touch layout</span>
+        <label class="row"><span>Touch layout</span>
           <select data-setting="touchLayout">
             <option value="auto">Auto (GBA in landscape, GBA SP in portrait)</option>
             <option value="gba">GBA — controls beside the screen</option>
             <option value="gbasp">GBA SP — controls below the screen</option>
           </select>
         </label>
-        <button class="btn" data-action="edit-layout" data-not="ps1">Edit touch layout…</button>
+        <button class="btn" data-action="edit-layout">Edit touch layout…</button>
         <label class="row"><input type="checkbox" data-setting="integerScale" /><span>Integer pixel scaling</span></label>
-        <label class="row" data-not="ps1"><input type="checkbox" data-setting="alwaysShowTouch" /><span>Always show touch controls</span></label>
+        <label class="row"><input type="checkbox" data-setting="alwaysShowTouch" /><span>Always show touch controls</span></label>
         <button class="btn" data-action="fullscreen">Fullscreen</button>
       </div>
       <div class="game-settings hidden" role="dialog" aria-label="Game settings">
@@ -347,7 +360,7 @@ export class App {
     this.player.querySelector(".toolbar-controller")!.append(this.controller.element);
     this.stage.append(this.touch.element);
     this.layoutEditor = new LayoutEditor(this.stage);
-    this.player.append(this.controllerSettings.element, this.keyboardSettings.element, this.dsSettings.element, this.linkDialog.element, this.confirmDialog.element, this.reportDialog.element);
+    this.player.append(this.controllerSettings.element, this.keyboardSettings.element, this.dsSettings.element, this.requestLog.element, this.linkDialog.element, this.confirmDialog.element, this.reportDialog.element);
     this.root.append(this.library.element, this.player, this.hosted.element, this.transferDialog.element);
     this.wireTransfer();
     this.wireReport();
@@ -379,8 +392,8 @@ export class App {
         this.hosted.setPadKeys(keys);
         return;
       }
-      this.heldKeys = keys;
-      this.emulator.setKeys(keys);
+      this.heldKeys = consoleKeys(this.current?.system, keys);
+      this.emulator.setKeys(this.heldKeys);
     };
     this.input.onFastForward = (held) => this.setFastForward(held);
     this.input.onPause = () => {
@@ -675,7 +688,7 @@ export class App {
       target.gone = true;
       // The export is of the game on screen: no help for a cartridge in the GBA slot, or once the game is left.
       const onScreen = target === this.saveTarget && target.entry === this.current;
-      this.toast(`${removedText(target.entry)}${onScreen ? EXPORT_HINT : ""}`, { long: true });
+      this.toast(`${removedText(target.entry)}${onScreen ? exportHint(target.entry) : ""}`, { long: true });
     });
     this.saveWrites = write.catch(() => {});
     return write;
@@ -781,6 +794,8 @@ export class App {
     if (this.saveTimer !== null) this.flushSave();
     this.latestSave = null;
     this.current = entry;
+    this.player.dataset["system"] = entry.system ?? "gba";
+    this.applyBindings();
     this.paused = false;
     this.player.querySelector(".menu-title")!.textContent = entry.name;
     this.showStopped(undefined);
@@ -791,12 +806,13 @@ export class App {
     this.applyLayout();
     this.screen.fit();
     this.audio.clear();
-    this.player.dataset["system"] = entry.system ?? "gba";
     const slot2 = await this.slot2Load(entry);
     const firmware = entry.system === "nds" ? await storage.getFile("ds-firmware") : null;
+    // The player's own BIOS, if they set one; without it Pipit's is used.
+    const bios = entry.system === "ps1" ? await ps1Bios() : null;
     this.nextSaveTarget = target;
     this.nextRun = this.newRun(entry.id, false);
-    this.emulator.load(rom, save, null, entry.system ?? "gba", undefined, undefined, slot2, firmware, entry.saveType);
+    this.emulator.load(rom, save, bios, entry.system ?? "gba", undefined, undefined, slot2, firmware, entry.saveType);
     await this.refreshSlot2Options(entry);
     await storage.touchRom(entry.id);
     await this.refreshStateSlots();
@@ -829,6 +845,7 @@ export class App {
   private showLibrary() {
     this.setMenuOpen(false);
     this.current = null;
+    this.applyBindings();
     this.player.classList.add("hidden");
     this.library.element.classList.remove("hidden");
     this.input.setKeyboardActive(false);
@@ -997,7 +1014,7 @@ export class App {
       else {
         // Said each time, as the player asked for it; the game's own writes need not say it again.
         if (this.saveTarget?.entry === entry) this.saveTarget.gone = true;
-        this.toast(`${removedText(entry)}${this.current === entry ? EXPORT_HINT : ""} State ${slot} was not saved.`, { long: true });
+        this.toast(`${removedText(entry)}${this.current === entry ? exportHint(entry) : ""} State ${slot} was not saved.`, { long: true });
       }
       await this.refreshStateSlots();
     });
@@ -1007,6 +1024,13 @@ export class App {
       this.storeRun();
     });
     this.emulator.on("stopped", (stop, record) => this.gameStopped(stop, record));
+    this.emulator.on("requestLog", (text) => {
+      if (!this.current) return;
+      this.pauseForDialog(true);
+      this.requestLog.open(this.current.name, text);
+    });
+    this.requestLog.onClose = () => this.pauseForDialog(false);
+    this.requestLog.onCopy = (text) => void this.copyText(text, "Copied", "pipit-bios-requests.txt");
     this.emulator.on("error", (message) => this.toast(message));
   }
 
@@ -1052,16 +1076,14 @@ export class App {
       const id = this.input.activeGamepadId();
       const name = id ? id.replace(/\s*\(.*$/, "") : "No controller connected";
       this.pauseForDialog(true);
-      this.controllerSettings.open(name, this.mappingFor(id));
+      this.controllerSettings.open(name, this.mappingFor(id), schemeOf(this.current?.system));
     };
     this.controllerSettings.captureButton = () => this.input.captureButton();
     this.controllerSettings.onChange = (mapping) => {
       const id = this.input.activeGamepadId();
       if (id) {
-        this.settings = {
-          ...this.settings,
-          controllerMappings: { ...this.settings.controllerMappings, [id]: mapping },
-        };
+        const setting = this.current?.system === "ps1" ? "ps1ControllerMappings" : "controllerMappings";
+        this.settings = { ...this.settings, [setting]: { ...this.settings[setting], [id]: mapping } };
         void storage.saveSettings(this.settings);
       }
       this.input.setMapping(mapping);
@@ -1073,33 +1095,58 @@ export class App {
   }
 
   private mappingFor(id: string | null): ControllerMapping {
-    return (id && this.settings.controllerMappings[id]) || DEFAULT_MAPPING;
+    const { system } = this.current ?? {};
+    const mappings = system === "ps1" ? this.settings.ps1ControllerMappings : this.settings.controllerMappings;
+    return (id && mappings[id]) || schemeOf(system).controller;
   }
 
   private wireKeyboard() {
     this.keyboardSettings.captureKey = () => this.input.captureKey();
     this.keyboardSettings.onChange = (mapping) => {
-      this.settings = { ...this.settings, keyboardMapping: mapping };
+      this.settings = { ...this.settings, [this.current?.system === "ps1" ? "ps1KeyboardMapping" : "keyboardMapping"]: mapping };
       void storage.saveSettings(this.settings);
       this.applyKeyboard();
     };
     this.keyboardSettings.onClose = () => this.pauseForDialog(false);
   }
 
+  private get keyboardMapping() {
+    return this.current?.system === "ps1" ? this.settings.ps1KeyboardMapping : this.settings.keyboardMapping;
+  }
+
+  /** The bindings of the console that is played: the PlayStation has its own. */
+  private applyBindings() {
+    this.input.setKeyboardMapping(this.keyboardMapping);
+    this.input.setMapping(this.mappingFor(this.input.activeGamepadId()));
+  }
+
   /** Pushes the key bindings to the input layer and refreshes the texts that cite them. */
   private applyKeyboard() {
+    this.input.setKeyboardMapping(this.keyboardMapping);
     const m = this.settings.keyboardMapping;
-    this.input.setKeyboardMapping(m);
+    const p = this.settings.ps1KeyboardMapping;
     const k = (code: string) => keyLabel(code);
     this.library.setKeys([
-      { action: "D-pad", keys: [k(m.Up), k(m.Down), k(m.Left), k(m.Right)], game: true },
-      { action: "A", keys: [k(m.A)], game: true },
-      { action: "B", keys: [k(m.B)], game: true },
-      { action: "Start", keys: [k(m.Start)], game: true },
-      { action: "Select", keys: [k(m.Select)], game: true },
-      { action: "L / R", keys: [k(m.L), k(m.R)], game: true },
+      { action: "D-pad", keys: [k(m.Up), k(m.Down), k(m.Left), k(m.Right)] },
+      { action: "A", keys: [k(m.A)] },
+      { action: "B", keys: [k(m.B)] },
+      { action: "Start", keys: [k(m.Start)] },
+      { action: "Select", keys: [k(m.Select)] },
+      { action: "L / R", keys: [k(m.L), k(m.R)] },
       { action: "Fast-forward", keys: [k(m.FastForward)], note: "hold" },
       { action: "Pause", keys: [k(m.Pause)] },
+    ], [
+      { action: "D-pad", keys: [k(p.Up), k(p.Down), k(p.Left), k(p.Right)] },
+      { action: "Cross", icon: "padCross", keys: [k(p.B)] },
+      { action: "Circle", icon: "padCircle", keys: [k(p.A)] },
+      { action: "Square", icon: "padSquare", keys: [k(p.Y)] },
+      { action: "Triangle", icon: "padTriangle", keys: [k(p.X)] },
+      { action: "L1 / R1", keys: [k(p.L), k(p.R)] },
+      { action: "L2 / R2", keys: [k(p.L2), k(p.R2)] },
+      { action: "Start", keys: [k(p.Start)] },
+      { action: "Select", keys: [k(p.Select)] },
+      { action: "Fast-forward", keys: [k(p.FastForward)], note: "hold" },
+      { action: "Pause", keys: [k(p.Pause)] },
     ]);
   }
 
@@ -1349,15 +1396,18 @@ export class App {
 
   /** Puts the session log on the clipboard (or downloads it), for bug reports. */
   private async copyLinkLog() {
-    const text = linkLogText() || "(nothing yet: no session in this page)";
+    await this.copyText(linkLogText() || "(nothing yet: no session in this page)", "Session log copied", "pipit-session.log");
+  }
+
+  private async copyText(text: string, done: string, fileName: string) {
     try {
       await navigator.clipboard.writeText(text);
-      this.toast("Session log copied");
+      this.toast(done);
     } catch {
       const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
       const a = document.createElement("a");
       a.href = url;
-      a.download = "pipit-session.log";
+      a.download = fileName;
       a.click();
       URL.revokeObjectURL(url);
     }
@@ -1587,12 +1637,17 @@ export class App {
     return this.player.querySelector<HTMLElement>(".stage")!;
   }
 
+  /** Which arranged layout counts now. */
+  private get layoutKey(): LayoutKey {
+    return this.current?.system === "ps1" ? `ps1-${this.resolvedLayout}` : this.resolvedLayout;
+  }
+
   private wireLayoutEditor() {
     this.layoutEditor.onApplied = () => this.screen.fit();
     this.layoutEditor.onDone = (layout) => {
       this.settings = {
         ...this.settings,
-        touchLayouts: { ...this.settings.touchLayouts, [this.resolvedLayout]: layout },
+        touchLayouts: { ...this.settings.touchLayouts, [this.layoutKey]: layout },
       };
       void storage.saveSettings(this.settings);
       this.endLayoutEdit();
@@ -1601,7 +1656,7 @@ export class App {
     this.layoutEditor.onCancel = () => this.endLayoutEdit();
     this.layoutEditor.onReset = () => {
       const touchLayouts = { ...this.settings.touchLayouts };
-      delete touchLayouts[this.resolvedLayout];
+      delete touchLayouts[this.layoutKey];
       this.settings = { ...this.settings, touchLayouts };
       void storage.saveSettings(this.settings);
       this.endLayoutEdit();
@@ -1617,7 +1672,7 @@ export class App {
     this.setMenuOpen(false);
     this.pauseForDialog(true);
     // Start from the saved layout, or from wherever the stock layout put things.
-    const initial = this.settings.touchLayouts[this.resolvedLayout] ?? this.layoutEditor.measure();
+    const initial = this.settings.touchLayouts[this.layoutKey] ?? this.layoutEditor.measure();
     this.stage.classList.add("custom", "editing");
     this.layoutEditor.open(initial);
   }
@@ -1690,7 +1745,11 @@ export class App {
         case "keyboard":
           this.setMenuOpen(false);
           this.pauseForDialog(true);
-          this.keyboardSettings.open(this.settings.keyboardMapping);
+          this.keyboardSettings.open(this.keyboardMapping, schemeOf(this.current?.system));
+          break;
+        case "request-log":
+          this.setMenuOpen(false);
+          this.emulator.requestLog();
           break;
         case "ask-works":
           this.setMenuOpen(false);
@@ -1725,11 +1784,17 @@ export class App {
         case "export":
           this.emulator.requestSave();
           setTimeout(() => {
-            if (this.latestSave && this.current) exportSave(this.latestSave, this.current.name);
+            if (this.latestSave && this.current) exportSave(this.latestSave, this.current.name, this.current.system);
+            else if (this.current?.system === "ps1") this.toast("Nothing has been saved on the memory card yet");
           }, 100);
           break;
         case "import": {
-          const data = await pickSaveFile();
+          const data = await pickSaveFile(this.current?.system);
+          const refused = data && refusedSave(data, this.current?.system);
+          if (refused) {
+            this.toast(refused);
+            break;
+          }
           const target = this.nextSaveTarget ?? this.saveTarget;
           if (data && this.current && target?.entry === this.current) {
             // The import replaces the game's save: nothing the running game
@@ -1838,12 +1903,10 @@ export class App {
     const coarse = matchMedia("(pointer: coarse)").matches;
     const chosen: TouchLayout = this.settings.touchLayout;
     const layout = chosen === "auto" ? (landscape ? "gba" : "gbasp") : chosen;
-    const touchWanted = coarse || this.settings.alwaysShowTouch;
-    // The PlayStation has no controller yet: no touch controls, and the toolbar stays.
-    const touchOn = touchWanted && this.current?.system !== "ps1";
+    const touchOn = coarse || this.settings.alwaysShowTouch;
     this.player.dataset["layout"] = layout;
     this.player.classList.toggle("touch-on", touchOn);
-    this.hosted.applyLayout(layout, touchWanted);
+    this.hosted.applyLayout(layout, touchOn);
 
     // Rotating the device while editing ends the edit: the layouts are per orientation.
     if (this.layoutEditor.isOpen && layout !== this.resolvedLayout) {
@@ -1875,7 +1938,7 @@ export class App {
       this.layoutEditor.reapply();
       return;
     }
-    const custom = touchOn ? this.settings.touchLayouts[layout] : undefined;
+    const custom = touchOn ? this.settings.touchLayouts[this.layoutKey] : undefined;
     const stage = this.stage;
     if (custom) {
       stage.classList.add("custom");

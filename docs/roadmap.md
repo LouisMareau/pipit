@@ -39,10 +39,10 @@ Checked items are done and covered by tests.
 - [x] Stage 2, pictures, timers and memory transfers: transfers that run in slices, the three counters, the screen clock at about 60 and 50 frames a second, the graphics chip with an exact software renderer and estimated drawing times, and a PS1 tab in the web app with save states. nugget's `dma` (26 of 26), `timers` (33 of 33), `irq-modes` (22 of 22) and all 28 drawing programs pass; 8 of 11 ps1-tests pictures match to the pixel. A free demo made by someone else came with stage 3
 - [x] Stage 3, the 3D unit: the geometry coprocessor as an option of the processor, with its 22 commands, its overflow flags, the delays of its registers and the time its commands take, all in save states. nugget's `gte` passes 167 of 167 and ps1-tests `gte/test-all` 1,150 of 1,150; nugget's `write-to-use` differs in 88 of 1,084 results, for the reasons in `tests/expectations/ps1.txt`. Pipit's own turning model and a free spinning cube made by someone else draw in the web app ([how to add the cube](getting-started.md#the-free-3d-demo-a-spinning-cube))
 - [x] Speed check on a phone: a heavy scene took 15.50 ms in a slow frame on a Samsung Galaxy S24 Ultra in Brave, **over the 10 ms limit**. One phone and one scene ([details](../tests/README.md#measure-the-speed))
+- [x] Stage 4, a BIOS of Pipit's own, controllers and memory cards: programs start with no BIOS file; keyboard, touch and gamepad drive a digital pad; saves on a memory card are still there after a reload; save states cover it all; a player's own BIOS file is an option (tried with made-up files only); requests the BIOS does not know are logged ([how to try it](getting-started.md#try-the-controller-and-the-memory-card), [how the BIOS was made](legal.md#how-the-bios-was-made)). Checked by Pipit's own tests and a headless browser; a real gamepad and a real phone have not been tried. None of the 18 nugget `bios` programs passes yet ([why](../tests/README.md#run-one-program))
 - [ ] Translation to WebAssembly (the interpreter stays the reference), planned before discs because of that figure
-- [ ] Controllers and memory cards
-- [ ] Sound, video decoding and discs
-- [ ] A BIOS of Pipit's own (see [legal.md](legal.md))
+- [ ] Sound, video decoding and discs, with the BIOS's disc services
+- [ ] What a program's own exception routine receives, which the BIOS facts leave unknown
 - [ ] Exact memory timing
 - [ ] Games
 

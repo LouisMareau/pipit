@@ -1,5 +1,5 @@
 // Pipit's own turning 3D model for PlayStation, for the web check and for
-// screenshots, made without a compiler (ps1-assembler.mjs). `ps1Cube()` returns
+// screenshots, made without a compiler (ps1-asm.mjs). `ps1Cube()` returns
 // the bytes of a program file.
 //
 // A cut gem with a small stone circling it, all of flat triangles in three
@@ -12,7 +12,7 @@ import {
   AMBIENT, AVSZ3, cross, dot, fixed, leaning, LIGHT_COLORS, LIGHTS, MAC0, minus, MOVE, NCCS, NCLIP, OFFSET_X, OFFSET_Y, OTZ, packed, pieces, PLANE,
   RGB2, RGBC, ROTATION, RTPT, SXY0, times, unit, VXY, VZ, ZSF3,
 } from "./ps1-3d.mjs";
-import { Assembler, at, color } from "./ps1-assembler.mjs";
+import { Assembler, at, color, programFile } from "./ps1-asm.mjs";
 
 /** Angles in a full turn, and how many pass in a frame: one turn in 256 frames. */
 const TURN = 1024;
@@ -77,7 +77,7 @@ function stone() {
 
 /**
  * The program: 60 pictures a second (NTSC), 320 x 240. With `stopAfter` it calls,
- * once that many pictures were shown, a BIOS function no console has.
+ * once that many pictures were shown, a BIOS function that is none (fact PSF-1961).
  */
 export function ps1Cube({ stopAfter = 0 } = {}) {
   const faces = [...gem(), ...stone()];
@@ -193,14 +193,11 @@ export function ps1Cube({ stopAfter = 0 } = {}) {
   // The last picture stays for a whole frame first.
   blank("last");
   blank("after");
-  a.addiu(T1, ZERO, 0xff);
-  a.li(T0, 0xa0);
-  a.jr(T0);
+  a.bios(0xb0, 0x5e);
 
   // For each of the two pictures: the command that shows it, then its backdrop.
   for (const [name, y] of [["even", 0], ["odd", 240]]) {
-    a.label(name);
-    a.data([
+    a.data(name, [
       0x05000000 | (y << 10),
       (12 << 24) | ((TABLE + (ENTRIES - 1) * 4) & 0xffffff),
       0xe1000200, // smooth colours are dithered
@@ -213,9 +210,7 @@ export function ps1Cube({ stopAfter = 0 } = {}) {
       ]),
     ]);
   }
-  a.label("faces");
-  a.data(faces);
-  a.label("sines");
-  a.data(Array.from({ length: TURN }, (_, i) => fixed(Math.sin((i * 2 * Math.PI) / TURN))));
-  return a.finish();
+  a.data("faces", faces);
+  a.data("sines", Array.from({ length: TURN }, (_, i) => fixed(Math.sin((i * 2 * Math.PI) / TURN))));
+  return programFile(a.finish());
 }

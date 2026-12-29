@@ -12,7 +12,7 @@ import {
   AMBIENT, AVSZ3, FAR_COLOR, fixed, FOG_SLOPE, FOG_START, leaning, LIGHT_COLORS, LIGHTS, MAC0, minus, MOVE, NCDT, NCLIP, OFFSET_X, OFFSET_Y, OTZ, cross, dot,
   packed, pieces, PLANE, RGB0, RGBC, ROTATION, RTPT, SXY0, times, unit, VXY, VZ, ZSF3,
 } from "./ps1-3d.mjs";
-import { Assembler, at, color } from "./ps1-assembler.mjs";
+import { Assembler, at, color, programFile } from "./ps1-asm.mjs";
 
 /**
  * `sum` is that of the program's bytes (`sumOf`). When they change, raise the
@@ -363,29 +363,25 @@ export function ps1Scene() {
   const last = PICTURES.map(([order]) => (order + (ENTRIES - 1) * 4) & 0xffffff);
   for (const [i, name] of ["even", "odd"].entries()) {
     const y = i * 240;
-    a.label(name);
-    a.data([...PICTURES[i], 0x05000000 | ((240 - y) << 10)]);
+    a.data(name, [...PICTURES[i], 0x05000000 | ((240 - y) << 10)]);
     a.address(["odd", "even"][i]);
-    a.data([(6 << 24) | last[i], 0xe1000200, 0xe2000000, 0xe3000000 | (y << 10), 0xe4000000 | 319 | ((y + 239) << 10), 0xe5000000 | (y << 11), 0xe6000000]);
+    a.numbers([(6 << 24) | last[i], 0xe1000200, 0xe2000000, 0xe3000000 | (y << 10), 0xe4000000 | 319 | ((y + 239) << 10), 0xe5000000 | (y << 11), 0xe6000000]);
   }
   a.label("objects");
   for (const { name, words, faces, angle: first } of objects) {
-    a.data(words);
+    a.numbers(words);
     a.address(name);
-    a.data([faces, first]);
+    a.numbers([faces, first]);
   }
   for (const [name, faces] of Object.entries(meshes)) {
-    a.label(name);
-    a.data(faces);
+    a.data(name, faces);
   }
-  a.label("sines");
-  a.data(Array.from({ length: TURN }, (_, i) => fixed(sin(i / TURN))));
-  a.label("things");
-  a.data(Array.from({ length: THINGS }, (_, i) => [i * 4001, ((i * 37) % 200) - 100, i * 2654435 + 1, 0]).flat());
+  a.data("sines", Array.from({ length: TURN }, (_, i) => fixed(sin(i / TURN))));
+  a.data("things", Array.from({ length: THINGS }, (_, i) => [i * 4001, ((i * 37) % 200) - 100, i * 2654435 + 1, 0]).flat());
   a.label("textures");
   for (const words of [upload(CLOTH, 16, 64, cloth()), upload(WALL, 64, 64, stones()), upload(COLORS, 16, 1, colorTable(false)), upload(GLASS, 16, 1, colorTable(true))]) {
-    a.data([words.length, ...words]);
+    a.numbers([words.length, ...words]);
   }
-  a.data([0]);
-  return a.finish();
+  a.numbers([0]);
+  return programFile(a.finish());
 }

@@ -15,6 +15,8 @@ const SELECTORS: Record<ControlId, string> = {
   abpad: ".abpad",
   l: ".touch-left .tbtn-shoulder",
   r: ".touch-right .tbtn-shoulder",
+  l2: ".touch-left .tbtn-trigger",
+  r2: ".touch-right .tbtn-trigger",
   select: ".tbtn-select",
   start: ".tbtn-start",
 };
@@ -101,6 +103,8 @@ export class LayoutEditor {
     const out = {} as CustomLayout;
     for (const id of CONTROL_IDS) {
       const el = this.element(id, MEASURE_SELECTORS) ?? this.element(id);
+      // Only the PlayStation shows these two.
+      if ((id === "l2" || id === "r2") && !el?.getClientRects().length) continue;
       const r = el?.getBoundingClientRect() ?? s;
       out[id] = {
         x: (r.left - s.left) / s.width,
@@ -118,8 +122,8 @@ export class LayoutEditor {
     const H = this.stage.clientHeight;
     for (const id of CONTROL_IDS) {
       const el = this.element(id);
-      if (!el) continue;
       const b = layout[id];
+      if (!el || !b) continue;
       el.style.left = `${b.x * W}px`;
       el.style.top = `${b.y * H}px`;
       el.style.width = `${b.w * W}px`;
@@ -153,12 +157,13 @@ export class LayoutEditor {
     this.layer.replaceChildren();
     this.boxes.clear();
     for (const id of CONTROL_IDS) {
+      if (!initial[id]) continue;
       const box = document.createElement("div");
       box.className = "edit-box";
       box.dataset["id"] = id;
       if (ASPECT[id] === 1) box.classList.add("round");
       box.innerHTML = `<span class="edit-label"></span><span class="edit-grip" aria-hidden="true"></span>`;
-      box.querySelector(".edit-label")!.textContent = LABELS[id] ?? "";
+      box.querySelector(".edit-label")!.textContent = (id === "abpad" && initial.l2 ? "Buttons" : LABELS[id]) ?? "";
       this.attach(id, box);
       this.layer.append(box);
       this.boxes.set(id, box);
@@ -184,7 +189,7 @@ export class LayoutEditor {
     const W = this.stage.clientWidth;
     const H = this.stage.clientHeight;
     for (const [id, box] of this.boxes) {
-      const b = this.layout[id];
+      const b = this.layout[id]!;
       box.style.left = `${b.x * W}px`;
       box.style.top = `${b.y * H}px`;
       box.style.width = `${b.w * W}px`;
@@ -206,7 +211,7 @@ export class LayoutEditor {
       mode = m;
       startX = e.clientX;
       startY = e.clientY;
-      start = { ...this.layout[id] };
+      start = { ...this.layout[id]! };
       box.setPointerCapture(e.pointerId);
       box.classList.add("dragging");
     };

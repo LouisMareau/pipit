@@ -51,7 +51,7 @@ crates/   Rust workspace — the emulator
   gbc/    pipit-gbc   the Game Boy / Game Boy Color core
   nds/    pipit-nds   the Nintendo DS core: both CPUs, the 2D and 3D engines, sound, touch, clock, saves, wireless
   mips/   pipit-mips  the MIPS R3000A interpreter, the PlayStation's processor, with its 3D unit
-  ps1/    pipit-ps1   the PlayStation core, still early: small programs that draw, no discs or sound
+  ps1/    pipit-ps1   the PlayStation core, still early: small programs with a controller and memory cards, no discs or sound
   common/ pipit-common  what the cores share: the save state file format, recorded test results
   wasm/   pipit-wasm  WebAssembly bindings for the web app
   cli/    pipit-cli   headless runner: tests, screenshots, benchmarks
@@ -68,7 +68,27 @@ user sees lives in `web/`, and nothing is written outside `build/` when building
 
 ## PlayStation: add a program and watch it draw
 
-Pipit can run a small PlayStation program and show what it draws, 3D included, in the web app. Pipit is not connected to, affiliated with or endorsed by Sony. The app comes with no programs, games or BIOS: you add a program file yourself.
+Pipit can run a small PlayStation program in the web app, 3D included, with a controller and a memory card. Pipit is not connected to, affiliated with or endorsed by Sony. It comes with no programs or games. Programs start on Pipit's own BIOS, so no BIOS file is needed.
+
+### Try the controller and the memory card
+
+Pipit has a small program of its own for this. It shows a white square, lights up each button you hold, and saves the square's place on the memory card.
+
+1. Make the program. From the project folder, run `node scripts/make-ps1-programs.mjs`. It writes `build/ps1-programs/pipit-controller-card.exe`.
+2. Start the app: `cd web`, then `npm install` and `npm run dev` (the [web app page](../web/README.md#running) lists what this needs). Open the address it prints, usually `http://localhost:5173`.
+3. Choose the **PS1** tab, press **Add a program (.exe)** and pick the file. No BIOS file is asked for.
+4. Click **pipit-controller-card** in the list. The first time, it says **NO SAVE ON THE CARD YET**.
+5. Move the square:
+   - **Keyboard:** the arrow keys.
+   - **Controller:** the D-pad or the left stick. Press any button once first, to wake it.
+   - **Touch:** the D-pad on the screen. On a computer, tick **⋯ > Always show touch controls** to see it.
+6. Save with **Cross**: the X key, the bottom button of a controller, or the cross on the screen. The text changes to **SAVED ON THE CARD** and an orange mark stays where the square was.
+7. Move the square away. Press the back arrow to return to the library, then reload the page.
+8. Choose **PS1** and start the program again. It says **A SAVE WAS FOUND ON THE CARD**, and the square is back on the mark.
+
+The keys for the other buttons are: Circle Z, Square Q, Triangle W, L1 A, R1 S, L2 E, R2 D, Start Enter, Select Backspace. You can change them under **⋯ > Change key bindings**.
+
+**On a phone,** use a published copy of Pipit that has this version. Put the `.exe` file on the phone, then follow steps 3 to 8.
 
 ### The free 3D demo: a spinning cube
 
@@ -111,14 +131,17 @@ Then follow steps 3 to 5 above with `tests/roms/ps1/demo/spinning-cube.ps-exe`. 
 
 ### While a program runs
 
-You can pause, fast-forward, use three save states, take a screenshot and go full screen. Save states made by an earlier version of Pipit are refused.
+You can pause, fast-forward, use three save states (Shift+F1 to F3 saves, F1 to F3 loads), take a screenshot and go full screen. Save states made by an earlier version of Pipit are refused. The PlayStation has its own keys, controller buttons and touch layout, so changing them leaves the other consoles' as they were. On a controller, fast-forward is pressing the left stick. The memory card is kept in the browser like any other save. The list under a program shows its cards, and each can be exported and imported as a file of 128 KB (`.mcr`).
+
+**A BIOS file of your own** is an option and never needed. Under **BIOS** on the PS1 tab you can set one and remove it again. It has to be exactly 512 KB. It stays in the browser: Pipit never sends or exports it. A save state made with it can hold parts of it, and a state made with one BIOS does not load with another. It has been tried with made-up files only.
 
 If something goes wrong:
 
 - **The file is refused.** Only PlayStation program files are taken: they start with `PS-X EXE` and are about 2 MB at most. A Windows program or a disc image is not one.
 - **"This program stopped: it needs something Pipit does not do yet".** The program asked for a part that is not built. The words in brackets name it.
+- **A program goes wrong.** **⋯ > Unknown BIOS requests…** lists what it asked for that Pipit's BIOS does not know, how often, and with what values. It can be copied into a report.
 
-What Pipit does not do yet: controllers, memory cards, discs, sound and videos. There is no BIOS either: Pipit answers only the few BIOS calls its test programs make. So games do not run. PlayStation programs have no save files, link play, sending to another device or "Does this game work?" answer. How long drawing takes is an estimate of ours, not a measurement. What the tests show and do not show is in [tests/README.md](../tests/README.md#playstation).
+What Pipit does not do yet: discs, sound and videos, so games do not run. The controller is the digital one, without sticks, and there is one of them. A program that reads the interrupted program's values from its own error routine does not work on Pipit's BIOS. PlayStation programs have no link play, sending to another device or "Does this game work?" answer. How long drawing takes is an estimate of ours, not a measurement. What the tests show and do not show is in [tests/README.md](../tests/README.md#playstation).
 
 **Speed on a phone.** A heavy test scene of Pipit's own was too slow by the project's limit on the one phone measured, a Samsung Galaxy S24 Ultra in Brave: [the figures and what follows](../tests/README.md#measure-the-speed).
 

@@ -15,6 +15,7 @@ A blank form. Copy it to `<routine>.md` in this folder and fill in every field. 
 | Other words given to the writer | the item's text, or `none` |
 | Files supplied | every file or folder given, the processor manual with its edition |
 | Fact numbers | |
+| Own choices | each point a fact leaves `unknown`, with its number and what the code does there, or `none` |
 | Test | |
 | Commit | filled in by whoever starts the check, once the change is in the project's history |
 | Rules broken or material seen that should have been kept out | or `none known` |

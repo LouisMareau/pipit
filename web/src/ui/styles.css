@@ -1150,6 +1150,7 @@ body[data-chrome="drawer"] .toast {
 .player.touch-on .stage.custom .screen-box,
 .player.touch-on .stage.custom .pad,
 .player.touch-on .stage.custom .tbtn-shoulder,
+.player.touch-on .stage.custom .tbtn-trigger,
 .player.touch-on .stage.custom .tbtn-pill {
   position: absolute;
   margin: 0;
@@ -1157,6 +1158,7 @@ body[data-chrome="drawer"] .toast {
 
 .player.touch-on .stage.custom .pad,
 .player.touch-on .stage.custom .tbtn-shoulder,
+.player.touch-on .stage.custom .tbtn-trigger,
 .player.touch-on .stage.custom .tbtn-pill {
   pointer-events: auto;
 }
@@ -1708,7 +1710,8 @@ body[data-chrome="drawer"] .toast {
 }
 
 /* DS games: the bottom half of the picture is the touch screen, and X and Y
-   join the A/B disc as a diamond (X top, Y left, A right, B bottom). */
+   join the A/B disc as a diamond (X top, Y left, A right, B bottom). The
+   PlayStation's four sit the same way. */
 .player[data-system="nds"] .screen {
   touch-action: none;
   cursor: crosshair;
@@ -1721,41 +1724,41 @@ body[data-chrome="drawer"] .toast {
   border-radius: 50%;
 }
 
-.player[data-system="nds"] .tbtn-x,
-.player[data-system="nds"] .tbtn-y {
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-x,
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-y {
   display: block;
 }
 
-.player[data-system="nds"] .tbtn-a,
-.player[data-system="nds"] .tbtn-b,
-.player[data-system="nds"] .tbtn-x,
-.player[data-system="nds"] .tbtn-y {
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-a,
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-b,
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-x,
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-y {
   width: 34%;
   height: 34%;
   font-size: calc(var(--pad-size) * 0.12);
 }
 
-.player[data-system="nds"] .tbtn-a {
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-a {
   right: 3%;
   top: 33%;
 }
 
-.player[data-system="nds"] .tbtn-b {
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-b {
   left: 33%;
   bottom: 3%;
 }
 
-.player[data-system="nds"] .tbtn-x {
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-x {
   left: 33%;
   top: 3%;
 }
 
-.player[data-system="nds"] .tbtn-y {
+.player:is([data-system="nds"], [data-system="ps1"]) .tbtn-y {
   left: 3%;
   top: 33%;
 }
 
-.player[data-system="nds"] .abpad .pad-dot {
+.player:is([data-system="nds"], [data-system="ps1"]) .abpad .pad-dot {
   display: none;
 }
 
@@ -1764,11 +1767,87 @@ body[data-chrome="drawer"] .toast {
   display: none;
 }
 
-/* What would do nothing for a PlayStation program: it has no link, sound,
-   controller or memory card yet, and its colours are as on a television. */
+/* What would do nothing for a PlayStation program: it has no link or sound yet,
+   and its colours are as on a television. The other way round, what only it has. */
 .player[data-system="ps1"] [data-not="ps1"],
-.library[data-tab="ps1"] .game-key {
+.ps1-only:not(.player[data-system="ps1"] *) {
   display: none;
+}
+
+/* PlayStation games: the DS's four round buttons with other pictures on them. L2
+   and R2 share the row, or the column's width, with L1 and R1, on the inner side. */
+.tbtn .ps1-only svg {
+  display: block;
+  width: 52%;
+  height: 52%;
+  margin: auto;
+}
+
+.tbtn-trigger {
+  height: var(--shoulder-height);
+}
+
+.player.touch-on[data-system="ps1"] .stage:not(.custom) :is(.tbtn-shoulder, .tbtn-trigger) {
+  width: calc(var(--pad-size) * 0.5 - 4px);
+}
+
+.player.touch-on[data-layout="gbasp"] .touch-left .tbtn-trigger {
+  grid-area: l;
+  justify-self: end;
+  margin-right: 5px;
+}
+
+.player.touch-on[data-layout="gbasp"] .touch-right .tbtn-trigger {
+  grid-area: r;
+  justify-self: start;
+  margin-left: 5px;
+}
+
+.player.touch-on[data-layout="gba"][data-system="ps1"] :is(.tbtn-shoulder, .tbtn-trigger) {
+  grid-area: 1 / 1;
+}
+
+.player.touch-on[data-layout="gba"][data-system="ps1"] .touch-left .tbtn-shoulder,
+.player.touch-on[data-layout="gba"] .touch-right .tbtn-trigger {
+  justify-self: start;
+}
+
+.player.touch-on[data-layout="gba"][data-system="ps1"] .touch-right .tbtn-shoulder,
+.player.touch-on[data-layout="gba"] .touch-left .tbtn-trigger {
+  justify-self: end;
+}
+
+/* The option to use a BIOS file of one's own, in the library. */
+.bios-setting {
+  margin: 0 0 8px;
+}
+
+.bios-setting summary {
+  cursor: pointer;
+}
+
+.bios-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.request-log pre {
+  max-height: 50vh;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  background: var(--bg);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+  font-size: 12px;
+}
+
+.mapping-key svg,
+.key-action svg {
+  vertical-align: -3px;
 }
 
 .section-note {

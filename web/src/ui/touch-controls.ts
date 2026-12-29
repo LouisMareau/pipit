@@ -10,10 +10,11 @@
 // Select and Start hugging the inner bottom corners (GBA layout), or below the
 // screen with Select/Start side by side at the bottom (GBA SP layout); `fit`
 // sizes the discs to fill the space the layout gives them. The layout editor can
-// override all of this with absolute positions (see `layout-editor.ts`).
+// override all of this with absolute positions (see `layout-editor.ts`). For the
+// PlayStation the round buttons show its shapes, and L2 and R2 join (see the CSS).
 
-import { Key } from "../types";
-import { chevron } from "./icons";
+import { Key, PS1_SCHEME } from "../types";
+import { chevron, icon, PS1_BUTTON_ICONS } from "./icons";
 
 export class TouchControls {
   readonly element: HTMLDivElement;
@@ -32,7 +33,8 @@ export class TouchControls {
     this.element.className = "touch";
     this.element.innerHTML = `
       <div class="touch-left">
-        <button class="tbtn tbtn-shoulder" data-key="${Key.L}">L</button>
+        <button class="tbtn tbtn-shoulder" data-key="${Key.L}">L<span class="ps1-only">1</span></button>
+        <button class="tbtn tbtn-trigger ps1-only" data-key="${Key.L2}">L2</button>
         <div class="pad dpad" data-dpad>
           <span class="dpad-btn dpad-up">${chevron("up")}</span>
           <span class="dpad-btn dpad-down">${chevron("down")}</span>
@@ -46,12 +48,13 @@ export class TouchControls {
         <button class="tbtn tbtn-pill tbtn-select" data-key="${Key.Select}">select</button>
       </div>
       <div class="touch-right">
-        <button class="tbtn tbtn-shoulder" data-key="${Key.R}">R</button>
+        <button class="tbtn tbtn-shoulder" data-key="${Key.R}">R<span class="ps1-only">1</span></button>
+        <button class="tbtn tbtn-trigger ps1-only" data-key="${Key.R2}">R2</button>
         <div class="pad abpad">
-          <button class="tbtn tbtn-b" data-key="${Key.B}">B</button>
-          <button class="tbtn tbtn-a" data-key="${Key.A}">A</button>
-          <button class="tbtn tbtn-x" data-key="${Key.X}">X</button>
-          <button class="tbtn tbtn-y" data-key="${Key.Y}">Y</button>
+          <button class="tbtn tbtn-b" data-key="${Key.B}"><span data-not="ps1">B</span><span class="ps1-only" aria-label="${PS1_SCHEME.labels.B}">${icon(PS1_BUTTON_ICONS.B)}</span></button>
+          <button class="tbtn tbtn-a" data-key="${Key.A}"><span data-not="ps1">A</span><span class="ps1-only" aria-label="${PS1_SCHEME.labels.A}">${icon(PS1_BUTTON_ICONS.A)}</span></button>
+          <button class="tbtn tbtn-x" data-key="${Key.X}"><span data-not="ps1">X</span><span class="ps1-only" aria-label="${PS1_SCHEME.labels.X}">${icon(PS1_BUTTON_ICONS.X)}</span></button>
+          <button class="tbtn tbtn-y" data-key="${Key.Y}"><span data-not="ps1">Y</span><span class="ps1-only" aria-label="${PS1_SCHEME.labels.Y}">${icon(PS1_BUTTON_ICONS.Y)}</span></button>
           <span class="pad-dot pad-dot-nw"></span>
           <span class="pad-dot pad-dot-se"></span>
         </div>

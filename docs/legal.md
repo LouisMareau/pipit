@@ -17,7 +17,7 @@ Not everything comes from public documentation. Every source found for the emula
 
 ## BIOS
 
-- **Pipit contains no Nintendo BIOS.** It ships its own replacement.
+- **Pipit contains no Nintendo or Sony BIOS.** It ships its own replacements. The PlayStation's is described [below](#how-the-bios-was-made).
 - **GBA:** the BIOS functions are written in Rust. A small built-in image holds the exception vectors, a reset stub, the interrupt dispatcher and one data word that games can read back. The code explains each word of the dispatcher by what software can observe, by compatibility, or as Pipit's own choice. Where the documented behaviour leaves only one possible instruction, a BIOS that games work with has that instruction too.
 - **DS:** the stand-ins are built by the code, and their functions are written in Rust.
 - **Your own GBA BIOS:** the app has no way to load one. The command-line tool accepts one, from your own console, with `--bios`.
@@ -34,20 +34,27 @@ This is what the code does, from reading it. No legal conclusion is drawn, and n
 
 ## PlayStation (in progress)
 
-The processor, memory transfers, timers and drawing exist, enough to run small programs from the web app or the command line. Games do not run.
+The processor, memory transfers, timers, drawing, the controller port, memory cards and a BIOS of Pipit's own exist, enough to run small programs from the web app or the command line. Games do not run.
 
-- **No BIOS.** The few BIOS calls the test programs make are answered by test scaffolding, which the web app uses too. It is not a BIOS, and the writer of the BIOS is not to read it.
+- **No BIOS file needed.** Programs start on Pipit's own BIOS. You may set a BIOS file of your own instead. Pipit never requires, includes or links to one. In the web app it stays in your browser's storage and is in no export. A save state made with it can hold parts of it. This option has been tried with made-up files only, never with a real BIOS.
 - **No programs included in the app.** You add your own. The published site also offers one free demo as a separate download, a spinning cube (MIT, with its licences beside it), built from its author's source when the site is published. A second demo that the [build page](getting-started.md#playstation-add-a-program-and-watch-it-draw) names states no licence that was seen, so Pipit does not include or offer it.
 - **Documentation:** the main source is psx-spx. It says itself that part of it comes from Sony's confidential material. Pipit takes facts from it, never its text.
+- **Test scaffolding:** some test programs still run on a stand-in that answers a few BIOS calls. It is not the BIOS, the web app does not use it, and the BIOS's writers were told not to read it.
 
-The rest of this section is the plan for the BIOS.
+### How the BIOS was made
 
-- **The BIOS** will be independently written, by three separate roles, each filled by an AI model:
-  - A **describer** writes down numbered facts in its own words, each with its source. No code.
-  - A **writer**, starting fresh, works from those facts, the processor's manual and Pipit's own code. It is not given Sony's BIOS, a disassembly of it or the source of another BIOS.
-  - A **checker** compares the result with other BIOS replacements and emulators, and answers only whether it is fine or too similar somewhere.
-- **A limit:** what an AI model saw during its training cannot be checked. These rules control what each role is given, not what it may remember.
-- **Records:** what was used for each routine, the prompts and the decisions people made will be kept in [provenance/](provenance/README.md).
+Pipit's PlayStation BIOS was **independently written, with recorded sources**, by three separate roles, each filled by AI models:
+
+- A **describer** wrote numbered facts in its own words, each with its source ([the fact files](ps1-bios/README.md#the-facts)). No code. None of the facts is confirmed on a console yet.
+- **Writers** wrote the code from those facts, the processor's manual and Pipit's own code, several of them one after another, each new to the BIOS. None was given Sony's BIOS, a disassembly of it or the source of another BIOS. Where a fact says `unknown`, the writer chose the plainest harmless behaviour, and the code and the record mark it as Pipit's own choice.
+- **Checkers** that had written no facts and no BIOS code compared the result with OpenBIOS, PCSX-Redux, Mednafen (with Beetle PSX) and DuckStation. The answer was `fine`: for each of the 166 routine records, and in the two checks of other PlayStation files recorded in [provenance/ps1-checks.md](provenance/ps1-checks.md).
+
+What this does and does not show:
+
+- **The writers were kept apart by instructions, not by a technical barrier.** The tool that runs them handed each writer shared material it was meant not to have, such as the task card's notes and results, note titles and team chat, and some writers saw the titles of recent changes. Each [record](provenance/ps1-bios/) says what was seen and that none of it was acted on.
+- **A `fine` is one checker's answer on one version.** It is not proof and not a legal conclusion. The first check was on commit `bd47c7e29e735501e751d7389f61f01b9689deaf`. The second, on commit `20cec77670f967f5b1ddf053b7bea9c4df41cdca`, covered files that include the web app's PlayStation parts and test programs. Each check covers only the files it lists, as they were at that commit.
+- **Training:** what an AI model saw during its training cannot be checked. The rules controlled what each role was given, not what it may remember.
+- **Records:** [the rules](ps1-bios/rules.md), the record of each routine, the prompts and [the decisions people made](provenance/decisions.md) are in [provenance/](provenance/README.md).
 
 ## Your games and files
 

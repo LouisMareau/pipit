@@ -54,20 +54,20 @@ The Rust tests (`tests/unanswered.rs` in `crates/gba`, `crates/gbc` and `crates/
 
 ## PlayStation
 
-Free test programs check the processor, its 3D unit, memory transfers, timers and drawing. The core plays no sound, reads no discs and runs no games. To add a program in the web app, see [getting-started.md](../docs/getting-started.md#playstation-add-a-program-and-watch-it-draw).
+Free test programs check the processor, its 3D unit, memory transfers, timers, drawing, the controller port, memory cards and the BIOS. The core plays no sound, reads no discs and runs no games. To add a program in the web app, see [getting-started.md](../docs/getting-started.md#playstation-add-a-program-and-watch-it-draw).
 
 ### Get the test files
 
 Run these from the repository root. Nothing they fetch is committed.
 
-**The nugget programs** (processor, 3D unit, transfer, timer and drawing tests) have to be built, on Linux or in WSL, with `git`, `make` and Ubuntu's `g++-mipsel-linux-gnu`. From a Windows terminal with WSL Ubuntu:
+**The nugget programs** (processor, 3D unit, transfer, timer, drawing, controller port and BIOS tests) have to be built, on Linux or in WSL, with `git`, `make` and Ubuntu's `g++-mipsel-linux-gnu`. From a Windows terminal with WSL Ubuntu:
 
 ```bash
 wsl sudo apt-get install g++-mipsel-linux-gnu make git   # once
 wsl sh scripts/build-ps1-tests.sh
 ```
 
-On Linux, or inside WSL, leave out the `wsl`. The programs land in `tests/roms/ps1/nugget/`: the processor ones there, the others in `gte/`, `dma/`, `timers/` and `raster/` under it. CI also keeps the ones it built: the `ps1-tests` download on a run's page, to be unpacked into `tests/roms/ps1/`. In a git worktree made by Windows, the script builds the programs under WSL but its last check stops with a git error.
+On Linux, or inside WSL, leave out the `wsl`. The programs land in `tests/roms/ps1/nugget/`: the processor ones there, the others in `gte/`, `dma/`, `timers/`, `raster/`, `sio/` and `bios/` under it. **The programs of the last two are run and their sources never read** ([why](../docs/ps1-bios/rules.md)). CI also keeps the ones it built: the `ps1-tests` download on a run's page, to be unpacked into `tests/roms/ps1/`. In a git worktree made by Windows, the script builds the programs under WSL but its last check stops with a git error.
 
 nugget's repository also holds the source of a BIOS, which must never reach this folder. The script therefore checks out only the files it needs, outside the project, and copies in only the finished programs. Never clone nugget inside the project. `sh scripts/check-no-bios-source.sh` checks the folder, and both scripts run it at the end.
 
@@ -106,6 +106,12 @@ It prints the program's own text, then one line with the result: exit code 0 for
 | `gte/write-to-use` (prints a grid of letters; recorded as the number of differences) | 88 of 1,084 results differ | mostly one delay per register where a console reads its parts at different times |
 | `timers/timers`, `timers/irq-modes` | 33 of 33, 22 of 22 | |
 | `raster/*` (28 programs) | all cases | |
+| `sio/card-commands`, also in slot 2 | 7 of 7 each | |
+| `sio/pad-config`, also in port 2 | 8 of 10 each | a pad with a configuration mode |
+| `sio/txen-latch` | 2 of 7 | when a byte takes over the "send" switch, which no fact says |
+| `sio/card-write` | 0 of 7 | it turns Pipit's card down as one it may not write to, so it tries nothing |
+| `sio/memcard*` (4 programs), `sio/reset`, `sio/ds2-buttons` | no summary | sound, the second serial port, and a pad with pressure-sensitive buttons |
+| `bios/*` (18 programs) | no summary | what a program's own routine for exceptions receives, which the facts leave unknown (`PSF-2104`, `PSF-2302`); `bootstate` only prints values |
 
 Every failing case has its reason in `expectations/ps1.txt`.
 
@@ -123,7 +129,7 @@ The 1,150 cases of `gte/test-all` (the registers and each of the 22 commands, 50
 cargo test --release -p pipit-ps1 --test geometry -- --nocapture
 ```
 
-Options: `--frames N` (stop after N frames), `--vram-png PATH` (all of video memory, 1024 x 512, at the end), `--screenshot PATH` (the picture on the screen at the end), `--max-instructions N` (default 300,000,000), `--raw` (keep the colour codes in the text), `--regs` (registers at the end), `--trace N` with `--trace-skip M` (print instructions as they run).
+Options: `--frames N` (stop after N frames), `--vram-png PATH` (all of video memory, 1024 x 512, at the end), `--screenshot PATH` (the picture on the screen at the end), `--max-instructions N` (default 300,000,000), `--raw` (keep the colour codes in the text), `--regs` (registers at the end), `--trace N` with `--trace-skip M` (print instructions as they run), `--card PATH` (the memory card in the first slot: made if there is none, and written back when the program changed it), `--pipit-bios` (start on Pipit's own BIOS instead of the test scaffolding), `--bios PATH` (start on a BIOS file of your own). Requests that Pipit's BIOS does not know are listed at the end.
 
 ### Run the tests
 
@@ -131,7 +137,9 @@ Options: `--frames N` (stop after N frames), `--vram-png PATH` (all of video mem
 cargo test --release -p pipit-mips -p pipit-ps1
 ```
 
-A test whose files are missing is skipped. With `PIPIT_REQUIRE_PS1_TESTS=1`, as in CI, it fails instead.
+A test whose files are missing is skipped. With `PIPIT_REQUIRE_PS1_TESTS=1`, as in CI, it fails instead. The `bios` programs always run on Pipit's own BIOS. With `PIPIT_PS1_BIOS=1` the other nugget programs do too, and are compared with the same results. Many stop there today (44 of the 68 tests, when last tried), for the same reason as the `bios` programs: they install an error routine of their own.
+
+The BIOS needs no build step: the tests assemble it. `cargo test -p pipit-ps1 --lib bios` runs its own tests, each tied to fact numbers, among them a file saved to a card and read back after a restart. The controller port, the card, the request log and a player's own BIOS file (made-up images only) are tested by the unit tests and `console.rs`.
 
 | Test | What it checks |
 |------|----------------|
@@ -146,7 +154,7 @@ A test whose files are missing is skipped. With `PIPIT_REQUIRE_PS1_TESTS=1`, as 
 | `crates/ps1/tests/compare.rs` | That two runs can be compared step by step and the first difference is named |
 | unit tests in `crates/ps1/src/` | Parts of the core on their own |
 
-The web app's side is checked by `scripts/smoke-web.mjs` (see [CONTRIBUTING.md](../CONTRIBUTING.md#before-you-push)) with two programs of Pipit's own, written on the spot: a small drawing program (`scripts/lib/ps1-demo.mjs`, at 60 and 50 frames a second) and a turning 3D model (`scripts/lib/ps1-cube.mjs`), whose picture has to change and to match a recorded one at a fixed frame. It needs none of the files above. Use Chrome or Edge: Brave changes canvas pixels slightly, which fails the picture checks. Its screenshots land in `smoke-ps1/` beside the smoke test's screenshot.
+The web app's side is checked by `scripts/smoke-web.mjs` (see [CONTRIBUTING.md](../CONTRIBUTING.md#before-you-push)) with programs of Pipit's own, written on the spot: a drawing one at 60 and 50 frames a second (`scripts/lib/ps1-demo.mjs`), a turning 3D model (`ps1-cube.mjs`), whose picture has to change and to match a recorded one at a fixed frame, and one for the controller and the memory card (`ps1-save-demo.mjs`). The second part (`ps1-control-check.mjs`) covers keyboard, touch and a simulated gamepad, a save that is found after a reload, save states, card export and import, the request log, and setting and removing a made-up BIOS file. It needs none of the files above. Use Chrome or Edge: Brave changes canvas pixels slightly, which fails the picture checks. Its screenshots land in `smoke-ps1/` beside the smoke test's screenshot.
 
 ### The recorded results
 
@@ -203,7 +211,7 @@ Each result's first line is its figure: the slower of "flat out" and "paced" (on
 - **Nothing was run on a console by this project.** The nugget programs expect what their authors measured on consoles, and only for the cases they contain.
 - **Timing is not proven.** Some memory costs in `crates/ps1/src/memory.rs` are placeholders, and the drawing times in `gpu/cost.rs` are estimates: no source states them.
 - **The 3D unit is not proven in every corner.** `gte/test-all` does not say whether its expected values come from a console. A write to an input while a command runs is not modelled. That an interrupt in a branch's delay slot also lets the command run is an assumption, and no test read so far settles one overflow flag in the far-colour form of `MVMVA`.
-- **Some hardware is missing.** Sound, the video decoder, the disc drive, controllers and memory cards are not built; where a program touches them it gets a fixed stand-in. The few BIOS calls the programs make are answered by test scaffolding (`crates/ps1/src/standin.rs`), not by a BIOS.
+- **Some hardware is missing.** Sound, the video decoder, the disc drive and any controller but the digital pad are not built; where a program touches them it gets a fixed stand-in. The few BIOS calls most of the programs make are answered by test scaffolding (`crates/ps1/src/standin.rs`), not by a BIOS; only the controller port and BIOS programs run on Pipit's own.
 - **The pictures are not all console-checked.** ps1-tests does not say where its pictures came from. Three differ: `clut-cache`, `lines` and `transparency`, with the reasons in the results file.
 - **Some drawing rules are assumed or not modelled:** overlapping copies wider than 16 pixels, mirrored rectangles with an odd texture start, and drawing to the displayed field in interlaced mode.
 - **The comparison of two runs has no second backend yet.** It is tested with the interpreter against itself and against a deliberately faulty copy.

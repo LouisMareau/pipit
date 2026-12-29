@@ -1,34 +1,18 @@
 // Keyboard settings: a modal for rebinding keys, opened from the player menu.
 //
-// Lists the GBA keys and the emulator actions (fast-forward, pause);
+// Lists the keys of the console and the emulator actions (fast-forward, pause);
 // "Change" waits for the next key press. A key can drive only one action.
 
 import type { Capture } from "../platform/input";
 import { keyLabel } from "../platform/input";
-import type { KeyboardAction, KeyboardMapping } from "../types";
-import { DEFAULT_KEYBOARD, KEYBOARD_ACTIONS } from "../types";
-import { icon } from "./icons";
-
-const LABELS: Record<KeyboardAction, string> = {
-  A: "A",
-  B: "B",
-  X: "X",
-  Y: "Y",
-  L: "L",
-  R: "R",
-  Start: "Start",
-  Select: "Select",
-  Up: "D-pad up",
-  Down: "D-pad down",
-  Left: "D-pad left",
-  Right: "D-pad right",
-  FastForward: "Fast-forward (hold)",
-  Pause: "Pause",
-};
+import type { ControlScheme, KeyboardAction, KeyboardMapping } from "../types";
+import { HANDHELD_SCHEME } from "../types";
+import { actionLabel, icon } from "./icons";
 
 export class KeyboardSettings {
   readonly element: HTMLDivElement;
-  private mapping: KeyboardMapping = DEFAULT_KEYBOARD;
+  private scheme: ControlScheme = HANDHELD_SCHEME;
+  private mapping: KeyboardMapping = HANDHELD_SCHEME.keyboard;
   private capture: Capture<string> | null = null;
   private capturing: KeyboardAction | null = null;
   onChange: (mapping: KeyboardMapping) => void = () => {};
@@ -66,7 +50,7 @@ export class KeyboardSettings {
           break;
         case "reset":
           this.cancelCapture();
-          this.mapping = { ...DEFAULT_KEYBOARD };
+          this.mapping = { ...this.scheme.keyboard };
           this.onChange(this.mapping);
           this.render();
           break;
@@ -87,7 +71,8 @@ export class KeyboardSettings {
     });
   }
 
-  open(mapping: KeyboardMapping) {
+  open(mapping: KeyboardMapping, scheme: ControlScheme) {
+    this.scheme = scheme;
     this.mapping = { ...mapping };
     this.render();
     this.element.classList.remove("hidden");
@@ -111,7 +96,7 @@ export class KeyboardSettings {
     if (code !== null) {
       const mapping = { ...this.mapping };
       // One key per action: take it away from whatever used it.
-      for (const other of KEYBOARD_ACTIONS) if (mapping[other] === code) mapping[other] = "";
+      for (const other of this.scheme.actions) if (mapping[other] === code) mapping[other] = "";
       mapping[action] = code;
       this.mapping = mapping;
       this.onChange(this.mapping);
@@ -128,7 +113,7 @@ export class KeyboardSettings {
   private render() {
     const list = this.element.querySelector<HTMLDivElement>(".mapping")!;
     list.replaceChildren();
-    for (const action of KEYBOARD_ACTIONS) {
+    for (const action of this.scheme.actions) {
       const row = document.createElement("div");
       row.className = "mapping-row";
       if (this.capturing === action) {
@@ -145,7 +130,7 @@ export class KeyboardSettings {
         row.querySelector(".mapping-value")!.textContent = keyLabel(this.mapping[action]);
         row.querySelector<HTMLElement>("[data-action=change]")!.dataset["key"] = action;
       }
-      row.querySelector(".mapping-key")!.textContent = LABELS[action];
+      row.querySelector(".mapping-key")!.innerHTML = actionLabel(this.scheme, action);
       list.append(row);
     }
   }

@@ -117,7 +117,8 @@ pub struct Emulator {
 impl Emulator {
     /// Creates an emulator for the ROM bytes: `system` 0 is a Game Boy Advance
     /// (with an optional BIOS image), 1 a Game Boy (Color), 2 a DS, 3 a PlayStation,
-    /// whose program is refused with an error when it cannot run.
+    /// which starts on Pipit's BIOS unless it is given an image of the player's own.
+    /// Its program or that image is refused with an error when it cannot run.
     #[wasm_bindgen(constructor)]
     pub fn new(rom: &[u8], bios: Option<Vec<u8>>, system: u8) -> Result<Emulator, JsError> {
         Self::linked(rom, 1, 0, bios, system, false, None)
@@ -143,8 +144,13 @@ impl Emulator {
             let link = pipit_nds::Link::new(nodes);
             (Core::Nds(link), pipit_nds::SCREEN_WIDTH, pipit_nds::SCREEN_HEIGHT * 2)
         } else if system == SYSTEM_PS1 {
-            let console = Ps1::with_parts(rom, Interpreter, Switched::default())
-                .map_err(|e| JsError::new(&e.to_string()))?;
+            let console = match &bios {
+                Some(image) => Ps1::with_own_bios(rom, image),
+                None => Ps1::with_bios(rom),
+            };
+            let console = console
+                .map_err(|e| JsError::new(&e.to_string()))?
+                .with_renderer(Switched::default());
             let (width, height) = (console.picture().width, console.picture().height);
             (Core::Ps1(console), width as usize, height as usize)
         } else if system == SYSTEM_GBC {
@@ -324,7 +330,9 @@ impl Emulator {
     /// Sets the keys held on any console of the link. For a DS the value may
     /// carry the pen too, as the web app packs it for play over a network:
     /// bit 30 says it does, bit 28 that the pen is down, bits 12–19 and 20–27
-    /// where it is (x, y).
+    /// where it is (x, y). For a PlayStation they are the pad's sixteen buttons in
+    /// the console's own order: Select, L3, R3, Start, up, right, down, left, L2,
+    /// R2, L1, R1, triangle, circle, cross, square.
     pub fn set_player_keys(&mut self, player: usize, keys: u32) {
         match &mut self.core {
             Core::Gba(link) => link.nodes_mut()[player].set_keys(Keys(keys as u16 & 0x3FF)),
@@ -338,8 +346,7 @@ impl Emulator {
                     node.set_touch(down.then_some(((keys >> 12) as u8, (keys >> 20) as u8)));
                 }
             }
-            // No controller yet.
-            Core::Ps1(_) => {}
+            Core::Ps1(console) => console.set_keys(0, keys as u16),
         }
     }
 
@@ -543,23 +550,27 @@ impl Emulator {
             Core::Gba(link) => link.nodes()[self.local].save_data().map(<[u8]>::to_vec),
             Core::Gbc(link) => link.nodes()[self.local].save_data(),
             Core::Nds(link) => link.nodes()[self.local].save_data().map(<[u8]>::to_vec),
-            // No memory card yet.
-            Core::Ps1(_) => None,
+            // The memory card in the first slot.
+            Core::Ps1(console) => console.save_data().map(<[u8]>::to_vec),
         }
     }
 
-    pub fn load_save_data(&mut self, data: &[u8]) {
-        self.load_player_save_data(self.local, data);
+    /// False when the data was not put in (see `load_player_save_data`).
+    pub fn load_save_data(&mut self, data: &[u8]) -> bool {
+        self.load_player_save_data(self.local, data)
     }
 
     /// Restores another console's backup memory (a partner's save, on a link).
-    pub fn load_player_save_data(&mut self, player: usize, data: &[u8]) {
+    /// False, with nothing changed, when it is for a PlayStation and has not the
+    /// size of a memory card.
+    pub fn load_player_save_data(&mut self, player: usize, data: &[u8]) -> bool {
         match &mut self.core {
             Core::Gba(link) => link.nodes_mut()[player].load_save_data(data),
             Core::Gbc(link) => link.nodes_mut()[player].load_save_data(data),
             Core::Nds(link) => link.nodes_mut()[player].load_save_data(data),
-            Core::Ps1(_) => {}
+            Core::Ps1(console) => return console.load_save_data(data),
         }
+        true
     }
 
     pub fn take_save_dirty(&mut self) -> bool {
@@ -567,7 +578,7 @@ impl Emulator {
             Core::Gba(link) => link.nodes_mut()[self.local].take_save_dirty(),
             Core::Gbc(link) => link.nodes_mut()[self.local].take_save_dirty(),
             Core::Nds(link) => link.nodes_mut()[self.local].take_save_dirty(),
-            Core::Ps1(_) => false,
+            Core::Ps1(console) => console.take_save_dirty(),
         }
     }
 
@@ -593,6 +604,15 @@ impl Emulator {
         // The state is of a program that ran; one that had stopped says so again.
         self.stopped = None;
         Ok(())
+    }
+
+    /// The requests a PlayStation's BIOS did not know, as text for a report. Empty
+    /// for the other consoles.
+    pub fn unknown_requests(&self) -> String {
+        match &self.core {
+            Core::Ps1(console) => console.unknown_requests().to_string(),
+            _ => String::new(),
+        }
     }
 
     /// How much the in-game link has done since the start: cable transfers,

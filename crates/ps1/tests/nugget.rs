@@ -1,17 +1,24 @@
-//! Runs nugget's processor, transfer, timer, drawing and geometry test programs and compares
-//! every case with the recorded results. The programs are not part of the repository:
+//! Runs nugget's test programs and compares every case with the recorded
+//! results. The programs are not part of the repository:
 //! `scripts/build-ps1-tests.sh` builds them.
+//!
+//! Those in `bios` run on Pipit's own BIOS, which is what they test. The others
+//! run on the test scaffolding, or with `PIPIT_PS1_BIOS=1` also on Pipit's BIOS,
+//! to see whether it does as well.
 
 #[path = "../../../tests/expectations/ps1.rs"]
 mod expectations;
 
 use pipit_common::expectations::Score;
 use pipit_ps1::report::{Outcome, Report};
-use pipit_ps1::{Ps1, Stop};
+use pipit_ps1::{Card, Ps1, Stop};
 use std::sync::Mutex;
 
 /// Most programs need fewer than 150 million.
 const MAX_INSTRUCTIONS: u64 = 300_000_000;
+/// For programs that wait for something Pipit does not have yet, so that they do
+/// not wait long.
+const NEVER_ENDS: u64 = 30_000_000;
 
 /// The programs run side by side, but only one may write to the record at a time.
 static RECORD: Mutex<()> = Mutex::new(());
@@ -46,7 +53,15 @@ fn check(suite: &str, file: &str, max_instructions: u64) {
 fn run(file: &str, max_instructions: u64) -> Option<(Stop, Vec<u8>)> {
     let path = format!("nugget/{file}.ps-exe");
     let path = expectations::test_file(&path, "build-ps1-tests.sh")?;
-    let mut console = Ps1::new(&std::fs::read(path).unwrap()).unwrap();
+    let program = std::fs::read(path).unwrap();
+    let on_bios = file.starts_with("bios/") || expectations::switched_on("PIPIT_PS1_BIOS");
+    let new = if on_bios { Ps1::with_bios } else { Ps1::new };
+    let mut console = new(&program).unwrap();
+    if file.starts_with("sio/") || file.ends_with("-slot2") {
+        // Some of these use the second slot, which is empty otherwise.
+        console.plug_pad(1, true);
+        console.insert_card(1, Some(Card::formatted()));
+    }
     let stop = console.run(max_instructions);
     let text = console.take_text();
     println!("{}", String::from_utf8_lossy(&text));
@@ -158,4 +173,36 @@ programs! {
     raster_texture_window_8_15: "raster-texture-window-8-15", "raster/texture-window-8-15", MAX_INSTRUCTIONS;
     raster_uv_boundary: "raster-uv-boundary", "raster/uv-boundary", MAX_INSTRUCTIONS;
     raster_uv_overflow: "raster-uv-overflow", "raster/uv-overflow", MAX_INSTRUCTIONS;
+    // The sources of these are not read (docs/ps1-bios/rules.md).
+    sio_card_commands: "sio-card-commands", "sio/card-commands", MAX_INSTRUCTIONS;
+    sio_card_commands_slot2: "sio-card-commands-slot2", "sio/card-commands-slot2", MAX_INSTRUCTIONS;
+    sio_card_write: "sio-card-write", "sio/card-write", MAX_INSTRUCTIONS;
+    sio_memcard: "sio-memcard", "sio/memcard", NEVER_ENDS;
+    sio_memcard_slot2: "sio-memcard-slot2", "sio/memcard-slot2", NEVER_ENDS;
+    sio_memcard_pad: "sio-memcard-pad", "sio/memcard-pad", NEVER_ENDS;
+    sio_memcard_pad_slot2: "sio-memcard-pad-slot2", "sio/memcard-pad-slot2", NEVER_ENDS;
+    sio_reset: "sio-reset", "sio/reset", MAX_INSTRUCTIONS;
+    sio_txen_latch: "sio-txen-latch", "sio/txen-latch", MAX_INSTRUCTIONS;
+    sio_pad_config: "sio-pad-config", "sio/pad-config", MAX_INSTRUCTIONS;
+    sio_pad_config_port2: "sio-pad-config-port2", "sio/pad-config-port2", MAX_INSTRUCTIONS;
+    sio_ds2_buttons: "sio-ds2-buttons", "sio/ds2-buttons", NEVER_ENDS;
+    // Nor are the sources of these.
+    bios_bootstate: "bios-bootstate", "bios/bootstate", MAX_INSTRUCTIONS;
+    bios_format_no_card: "bios-format-no-card", "bios/format-no-card", MAX_INSTRUCTIONS;
+    bios_kernel_calls: "bios-kernel-calls", "bios/kernel-calls", MAX_INSTRUCTIONS;
+    bios_kernel_conformance: "bios-kernel-conformance", "bios/kernel-conformance", MAX_INSTRUCTIONS;
+    bios_kernel_exceptions: "bios-kernel-exceptions", "bios/kernel-exceptions", MAX_INSTRUCTIONS;
+    bios_kernel_heap: "bios-kernel-heap", "bios/kernel-heap", MAX_INSTRUCTIONS;
+    bios_kernel_lib: "bios-kernel-lib", "bios/kernel-lib", MAX_INSTRUCTIONS;
+    bios_kernel_objects: "bios-kernel-objects", "bios/kernel-objects", MAX_INSTRUCTIONS;
+    bios_kernel_printf_strcmp: "bios-kernel-printf-strcmp", "bios/kernel-printf-strcmp", MAX_INSTRUCTIONS;
+    bios_kernel_setconf: "bios-kernel-setconf", "bios/kernel-setconf", MAX_INSTRUCTIONS;
+    bios_libc_conformance: "bios-libc-conformance", "bios/libc-conformance", MAX_INSTRUCTIONS;
+    bios_loadexe: "bios-loadexe", "bios/loadexe", MAX_INSTRUCTIONS;
+    bios_memcard_bios: "bios-memcard-bios", "bios/memcard-bios", MAX_INSTRUCTIONS;
+    bios_memcard_bios_slot2: "bios-memcard-bios-slot2", "bios/memcard-bios-slot2", MAX_INSTRUCTIONS;
+    bios_pad_timeout: "bios-pad-timeout", "bios/pad-timeout", MAX_INSTRUCTIONS;
+    bios_rom_speed: "bios-rom-speed", "bios/rom-speed", MAX_INSTRUCTIONS;
+    bios_setmem: "bios-setmem", "bios/setmem", MAX_INSTRUCTIONS;
+    bios_tty_circ: "bios-tty-circ", "bios/tty-circ", MAX_INSTRUCTIONS;
 }

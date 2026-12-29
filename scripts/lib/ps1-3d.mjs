@@ -2,7 +2,7 @@
 // ps1-scene.mjs): the numbers of the 3D unit's registers and commands, matrices
 // in its form, and pieces of program. Numbers are psx-spx's.
 
-import { at } from "./ps1-assembler.mjs";
+import { at } from "./ps1-asm.mjs";
 
 export const ONE = 4096; // 1.0 in the 3D unit's matrices and normals
 

@@ -1,10 +1,15 @@
 //! The memory map and what each access costs.
 
+use crate::bios;
+use crate::card::Card;
 use crate::dma::Dma;
 use crate::events::{self, Due};
+use crate::exe::Program;
 use crate::gpu::{Gpu, Vram};
 use crate::irq::Irq;
 use crate::placeholders;
+use crate::requests::Requests;
+use crate::sio::{Cards, Port};
 use crate::standin::{self, Interrupts, Stop};
 use crate::timers::Timers;
 use crate::video::Video;
@@ -12,6 +17,8 @@ use pipit_common::snapshot;
 use pipit_mips::{BusError, Cpu};
 use serde::{Deserialize, Serialize};
 
+// Sizes from psx-spx, "Memory Map" (docs/sources.md): 2048K of main RAM, 1K of
+// scratchpad, 512K of BIOS ROM.
 pub const RAM_SIZE: usize = 2 << 20;
 pub const SCRATCHPAD_SIZE: usize = 1 << 10;
 pub const ROM_SIZE: usize = 512 << 10;
@@ -55,6 +62,19 @@ const RAM_CONTROL: u32 = 0x0000_0B88;
 /// With these set there are two banks of 8 MB (nugget `list-end-window`).
 const SECOND_BANK: u32 = 0xF << 8;
 
+/// Whose program is in the ROM, and so who answers a `break` with a number of
+/// Pipit's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Bios {
+    /// There is none, but the test scaffolding.
+    #[default]
+    None,
+    /// Pipit's own, which calls into Rust.
+    Pipit,
+    /// The player's file. Nobody answers: such a `break` is an exception.
+    Player,
+}
+
 /// Everything the processor reaches. The arrays never move: see [`crate::Ps1`].
 #[derive(Serialize, Deserialize)]
 pub struct Bus {
@@ -62,15 +82,26 @@ pub struct Bus {
     pub ram: Box<[u8; RAM_SIZE]>,
     #[serde(with = "snapshot::bytes_box")]
     pub scratchpad: Box<[u8; SCRATCHPAD_SIZE]>,
-    /// The same in every console, so it is not saved.
+    /// Not saved: a state is refused where the BIOS is another (`Ps1::program_id`).
     #[serde(skip, default = "placeholders::rom")]
     pub rom: Box<[u8; ROM_SIZE]>,
+    /// Goes with the ROM.
+    #[serde(skip)]
+    pub(crate) bios: Bios,
+    /// What the BIOS is to start. Goes with the ROM too.
+    #[serde(skip)]
+    pub(crate) program: Option<Program>,
+    /// The player's BIOS has still to come to where programs begin. `program` is
+    /// put in place then.
+    pub(crate) program_due: bool,
     pub irq: Irq,
     pub dma: Dma<7>,
     pub timers: Timers<3>,
     pub video: Video,
     pub gpu: Gpu,
     pub vram: Vram,
+    pub(crate) port: Port,
+    pub(crate) cards: Cards,
     pub(crate) due: Due,
     pub(crate) memory_control: [u32; 9],
     pub(crate) ram_control: u32,
@@ -81,6 +112,9 @@ pub struct Bus {
     /// is not part of a state.
     #[serde(skip)]
     pub(crate) text: Vec<u8>,
+    /// What the BIOS did not know. Not part of a state either.
+    #[serde(skip)]
+    pub(crate) unknown: Requests,
 }
 
 /// Zeros built on the heap: a large array on the stack is too much for WebAssembly.
@@ -162,23 +196,35 @@ fn store(memory: &mut [u8], at: usize, width: u32, value: u32) {
 impl Bus {
     pub(crate) fn new() -> Self {
         let video = Video::default();
-        let due = Due { video: video.next_event(), timers: u64::MAX, dma: u64::MAX };
+        let port = Port::default();
+        let due = Due {
+            video: video.next_event(),
+            timers: u64::MAX,
+            dma: u64::MAX,
+            port: port.next_event(),
+        };
         Self {
             ram: zeroed(),
             scratchpad: zeroed(),
             rom: placeholders::rom(),
+            bios: Bios::None,
+            program: None,
+            program_due: false,
             irq: Irq::default(),
             dma: events::new_dma(),
             timers: Timers::default(),
             video,
             gpu: Gpu::default(),
             vram: Vram::default(),
+            port,
+            cards: [Some(Card::formatted()), None],
             due,
             memory_control: MEMORY_CONTROL,
             ram_control: RAM_CONTROL,
             interrupts: Interrupts::default(),
             stop: None,
             text: Vec::new(),
+            unknown: Requests::default(),
         }
     }
 
@@ -189,19 +235,26 @@ impl Bus {
             ram,
             scratchpad,
             rom: _,
+            bios: _,
+            program: _,
+            program_due,
             irq,
             dma,
             timers,
             video,
             gpu,
             vram,
+            port,
+            cards,
             due,
             memory_control,
             ram_control,
             interrupts,
             stop,
             text: _,
+            unknown: _,
         } = from;
+        self.program_due = program_due;
         self.ram.copy_from_slice(&ram[..]);
         self.scratchpad.copy_from_slice(&scratchpad[..]);
         self.irq = irq;
@@ -210,6 +263,10 @@ impl Bus {
         self.video = video;
         self.gpu = gpu;
         self.vram.restore(&vram);
+        self.port = port;
+        for (now, saved) in self.cards.iter_mut().zip(cards) {
+            *now = saved.map(|card| card.instead_of(now.as_ref()));
+        }
         self.due = due;
         self.memory_control = memory_control;
         self.ram_control = ram_control;
@@ -268,6 +325,7 @@ impl Bus {
         self.catch_up(clock);
         match offset {
             0x000..=0x023 => self.memory_control[offset as usize / 4],
+            0x040..=0x04F => self.port.read(clock, offset - 0x040),
             0x060 => self.ram_control,
             0x070 | 0x074 => self.irq.read(offset == 0x074),
             0x080..=0x0FF => self.dma.read(offset - 0x080),
@@ -279,20 +337,21 @@ impl Bus {
 
     /// These registers take the whole word whatever the width of the store, moved
     /// up by the byte it starts at (psx-spx, "I/O Write Datasize"). The DMA counts
-    /// are the exception.
+    /// and the controller port, whose registers are narrower, are the exceptions.
     fn write_io(&mut self, clock: &mut u64, offset: u32, width: u32, value: u32) {
         self.catch_up(*clock);
         let lane = 8 * (offset & 3);
         let offset = offset & !3;
         let word = value << lane;
+        let written = u32::MAX >> (32 - 8 * width) << lane;
         match offset {
             0x000..=0x023 => self.memory_control[offset as usize / 4] = word,
+            0x040..=0x04F => self.write_port(*clock, offset - 0x040, written, word),
             0x060 => self.ram_control = word,
             0x070 | 0x074 => self.irq.write(offset == 0x074, word),
             0x080..=0x0FF => {
                 let offset = offset - 0x080;
                 let word = if offset & 0xC == 4 && offset < 0x70 {
-                    let written = u32::MAX >> (32 - 8 * width) << lane;
                     self.dma.read(offset) & !written | word & written
                 } else {
                     word
@@ -397,7 +456,11 @@ impl pipit_mips::Bus for Bus {
     }
 
     fn breakpoint(&mut self, cpu: &mut Cpu, opcode: u32) -> bool {
-        standin::call(cpu, self, opcode)
+        match self.bios {
+            Bios::None => standin::call(cpu, self, opcode),
+            Bios::Pipit => bios::call(cpu, self, opcode),
+            Bios::Player => false,
+        }
     }
 }
 
@@ -482,6 +545,26 @@ mod tests {
         bus.write(&mut 0, 0x1F80_1084, 4, 0x1111_1111).unwrap();
         bus.write(&mut 0, 0x1F80_1086, 2, 0xAAAA_2222).unwrap();
         assert_eq!(read(&mut bus, 0x1F80_1084, 4), Ok(0x2222_1111));
+    }
+
+    /// PSF-3002 to PSF-3006, by the widths programs use.
+    #[test]
+    fn a_store_to_the_controller_port_writes_only_the_register_it_names() {
+        let mut bus = Bus::new();
+        let registers = [(0x1F80_104E, 0x88), (0x1F80_1048, 0x0D), (0x1F80_104A, 0x1003)];
+        for (addr, value) in registers {
+            bus.write(&mut 0, addr, 2, value).unwrap();
+        }
+        for (addr, value) in registers {
+            assert_eq!(read(&mut bus, addr, 2), Ok(value), "{addr:08X}");
+        }
+        bus.write(&mut 0, 0x1F80_1040, 1, 0xFFFF_FF01).unwrap();
+        // The interrupt, 1500 cycles later, and the answer.
+        assert_eq!(bus.read(&mut 1499, 0x1F80_1070, 4), Ok(0));
+        let mut clock = 1500;
+        assert_eq!(bus.read(&mut clock, 0x1F80_1070, 4), Ok(1 << 7));
+        assert_eq!(bus.read(&mut clock, 0x1F80_1040, 1), Ok(0xFF));
+        assert_eq!(bus.read(&mut clock, 0x1F80_1044, 4).unwrap() & 2, 0, "it was taken");
     }
 
     #[test]

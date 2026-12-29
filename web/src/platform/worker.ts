@@ -23,6 +23,7 @@ const CRASH_TITLE = "PIPIT CRASH";
 const CRASH_FRAMES = 120;
 
 let emulator: Emulator | null = null;
+let system: System = "gba";
 let memory: WebAssembly.Memory | null = null;
 let running = false;
 let fastForward = false;
@@ -179,8 +180,15 @@ async function handle(msg: ToWorker) {
       }
       break;
     case "requestSave":
-      sendSave();
+      // A memory card is always there: one that nothing was put on is no save.
+      if (system !== "ps1" || lastSave || emulator?.take_save_dirty()) sendSave();
       break;
+    case "requestLog": {
+      const text = emulator?.unknown_requests() ?? "";
+      // The first line names the game; alone, it means that nothing was unknown.
+      post({ type: "requestLog", text: text.trim().includes("\n") ? text.trim() : "" });
+      break;
+    }
     case "saveState": {
       const data = emulator?.save_state();
       if (data) post({ type: "state", slot: msg.slot, data: data.buffer as ArrayBuffer }, [data.buffer as ArrayBuffer]);
@@ -195,7 +203,9 @@ async function handle(msg: ToWorker) {
         if (fastForward && running) startFastForward();
       } catch (error) {
         if (isCrash(error)) throw error;
-        post({ type: "error", message: String(error) });
+        // A PlayStation's state belongs to one BIOS too, which its own message cannot say plainly.
+        const other = system === "ps1" && /save state is for/.test(String(error));
+        post({ type: "error", message: other ? "This state was made with another BIOS, so it does not load with this one" : String(error) });
       }
       break;
     case "returnFrame":
@@ -214,7 +224,7 @@ async function load(
   save: ArrayBuffer | null,
   bios: ArrayBuffer | null,
   unixSeconds: number,
-  system: System,
+  console: System,
   link?: LinkLoad,
   slot2?: Slot2Load,
   firmware?: ArrayBuffer | null,
@@ -233,6 +243,7 @@ async function load(
   // Nothing may use the freed one when the new game is refused below.
   emulator = null;
   lastSave = save;
+  system = console;
   // Frame buffers are sized for the console; the pool may hold the other size.
   spareBuffers.length = 0;
   states.clear();
@@ -264,8 +275,13 @@ async function load(
     link.saves.forEach((data, i) => {
       if (data) emulator?.load_player_save_data(i, new Uint8Array(data));
     });
-  } else if (save) {
-    emulator.load_save_data(new Uint8Array(save));
+  } else if (save && !emulator.load_save_data(new Uint8Array(save))) {
+    // Not started on an empty card: the program would write over the save.
+    emulator.free();
+    emulator = null;
+    recordPtr = recordLen = 0;
+    refused(new Error("its save is not a PlayStation memory card"));
+    return;
   }
   emulator.set_time(unixSeconds);
   applySlot2(slot2);
@@ -370,7 +386,8 @@ function step() {
   }
 
   postFrame();
-  if (frameCounter % SAVE_CHECK_FRAMES === 0) {
+  // A program that has just stopped gets no later look at what it saved last.
+  if (frameCounter % SAVE_CHECK_FRAMES === 0 || emulator.stopped() !== undefined) {
     if (emulator.take_save_dirty()) sendSave();
     if (emulator.take_slot2_save_dirty()) sendSlot2Save();
     if (emulator.take_firmware_dirty()) sendFirmware();

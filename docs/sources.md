@@ -92,8 +92,10 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Maker:** the psx-spx group; its text is an edition of Martin "nocash" Korth's PlayStation specifications
 - **Licence:** none. Its README says the rights to republish the original were never properly obtained. No licence file was seen, though the file list read was cut short.
 - **Learned:** delays, exception codes and vectors, system registers, multiply and divide times, and the instruction cache with its control register, from the pages on the CPU, the memory map and memory control. For the console around it: which registers exist and how wide a store to them is, the interrupt controller, and the header of a program file, from the pages on the I/O map, interrupts, unpredictable things and CD-ROM file formats. For transfers, counters and the screen clock: the DMA registers, transfer modes and cycles per word (`dmachannels.md`), the counters' modes, clocks and gates (`timers.md`), and the video clocks, lines per field, dot widths, display settings, status bits and the length of each command (`graphicsprocessingunitgpu.md`). For drawing, from the same page: what each command draws, texture pages, windows and colour tables, blending, the dither table, the mask bit, and copies to, from and inside video memory. For the timing and the shown picture, from the same page: the queue of 16 words, when each ready bit is on, the size and place of the picture in each mode, 24-bit pixels and the field rates. It states no drawing times: those in `crates/ps1/src/gpu/cost.rs` are Pipit's own estimates. From `kernelbios.md`: the two calls with which a program takes interrupts (`B0h:19h`, `B0h:17h`). Facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console.
+- **For the controller port, the digital pad and memory cards** (`crates/ps1/src/sio.rs` and `card.rs`): only what the numbered facts named in the next point say. The pages were not opened again.
 - **Also used for:** the [BIOS facts on start-up and ordinary calls](ps1-bios/facts-calls.md), from `kernelbios.md` and `cdromfileformats.md`, and the [BIOS facts on interrupts, events, threads and timers](ps1-bios/facts-events.md), from `kernelbios.md`, `interrupts.md` and `timers.md`, and the [BIOS facts on the controller port and memory cards](ps1-bios/facts-pad-card.md), from `controllersandmemorycards.md`, `serialinterfacessio.md` and `kernelbios.md`, read on 2026-12-27 through a page-fetching tool.
 - **Also used for:** the geometry coprocessor in `crates/mips/src/gte.rs`, from `geometrytransformationenginegte.md`: its registers and their odd forms, the steps, limits, flags and cycles of each command, and the formula of the division table. Read on 2026-12-28 for the [design](research/ps1-3d-design.md); the code is written from that design, not from the page. From `cpuspecifications.md`: that a command still runs when an interrupt comes in front of it.
+- **For the web app and Pipit's own programs** (`web/src/features/`, `scripts/lib/ps1-*.mjs`), read again on 2026-12-29 at the same commit: the size of the BIOS memory (`memorymap.md`), the graphics registers, commands and pixel formats (`graphicsprocessingunitgpu.md`), where the four round buttons sit, and that `.mcr` and `.mcd` files are plain card images (`controllersandmemorycards.md`)
 - **Will also be used for:** the rest of the console, under the same rule
 - **Public:** openly published. Its README also says that much of it was taken or reworded from material Sony kept confidential, and warns that work built on it cannot claim to be free of that origin.
 
@@ -138,6 +140,16 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Read:** 2026-12-27
 - **Learned, measured on consoles, mostly model SCPH-5501:** which pixels a triangle, a line and a rectangle cover; how colours and texture coordinates change across them and how they are rounded; which edges are too long; how coordinates repeat and meet the drawing area (`cull-disambiguation`); that dithering comes before blending (`dither-semi`)
 - **Used for:** `scripts/build-ps1-tests.sh` builds all 28 programs, and `crates/ps1/tests/nugget.rs` checks every case. None of it is in the repository.
+- **Not taken:** any code
+- **Public:** an open repository
+
+### nugget, controller port and BIOS tests
+
+- **Link:** <https://github.com/pcsx-redux/nugget/tree/8c5f24f27c648ca947f102cf0ec603de82d72a15/tests/sio> and [`tests/bios`](https://github.com/pcsx-redux/nugget/tree/8c5f24f27c648ca947f102cf0ec603de82d72a15/tests/bios)
+- **Maker:** PCSX-Redux authors
+- **Licence:** MIT
+- **Read:** not read, on purpose: only the names of the programs were listed, on 2026-12-28 ([why](ps1-bios/building.md#test-programs))
+- **Used for:** `scripts/build-ps1-tests.sh` builds twelve programs of `tests/sio` and eighteen of `tests/bios`: those that need no disc, start screen or emulator script, and no file of nugget's own BIOS. Some are built with nugget's `psyqo` library (MIT) and with [EASTL](https://github.com/electronicarts/EASTL) and [EABase](https://github.com/electronicarts/EABase) (Electronic Arts, BSD 3-Clause), as nugget holds them. `crates/ps1/tests/nugget.rs` runs all thirty. None of it is in the repository.
 - **Not taken:** any code
 - **Public:** an open repository
 
@@ -210,6 +222,17 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Used for:** a cross-check, downloaded by `scripts/fetch-ps1-tests.sh` and run by `crates/mips/tests/r3000.rs`: 1,000 cases for each of 55 instructions. **Not measured on a console:** they were generated from the ares emulator. 5,468 of them are exceptions, although its README says there are none.
 - **Learned:** what the undocumented values of the `rt` field do in the "branch on less than zero" group
 - **Public:** an open repository
+
+## Compared against by the PlayStation checker
+
+Nothing is taken from these. Only [the two checkers](ps1-bios/checking.md) read their source, on 2026-12-29, to answer whether Pipit's code is too similar. The copies were downloaded outside the project and are never shipped; whoever describes or writes Pipit's BIOS does not read them. Licences marked "unconfirmed" come from an earlier project note and were not read from the projects themselves.
+
+| Project | Version compared | Licence |
+|---------|------------------|---------|
+| [OpenBIOS](https://github.com/pcsx-redux/nugget/blob/main/openbios/README.md), in nugget. Its README says it was rewritten from reverse engineering a dump of a retail BIOS. | nugget `8ef38900f8a4e1b717d082f67cc7c7f6711c4bca`, as recorded | MIT for the repository; the OpenBIOS README has no licence section |
+| PCSX-Redux | `94515442160b9c9415f5dda1a146a3f79e65c171` | GPL-2.0, unconfirmed |
+| Mednafen, and Beetle PSX | 1.32.1, and `1f313ad6c72f971ce76676c34e273a29b5d74443` | GPL-2.0, unconfirmed |
+| DuckStation | `562fce1068c47c074f3523b4fd4cbd9a0a26cf37` in the first check, `cd07dfb12f76de5ffb3d6f8f4b7f1a4adea7badb` in the second, as [recorded](provenance/ps1-checks.md) | CC BY-NC-ND 4.0, some files PolyForm Strict, unconfirmed |
 
 ## Test programs
 
@@ -295,13 +318,23 @@ These are other programs' behaviour or code, or have no named origin. They are l
 - **Learned:** which save chip each listed game has (`crates/nds/src/savedb.rs`)
 - **Public:** `unknown`. The file says the list holds games whose chip is public knowledge, and cannot be traced further from the repository.
 
+## Pipit's own pictures, letters and programs
+
+No outside source: these were drawn and written for Pipit, and show no logo.
+
+- **Button pictures:** cross, circle, square and triangle in `web/src/ui/icons.ts`, plain shapes made of lines. The console maker's artwork was not looked at.
+- **The other icons in that file:** older, and where they come from was not recorded
+- **Letters and button pictures in the test program:** the 5 by 7 letters and the shapes in `scripts/lib/ps1-save-demo.mjs`
+- **PlayStation programs:** `scripts/lib/ps1-demo.mjs`, `ps1-save-demo.mjs`, `ps1-cube.mjs` and `ps1-scene.mjs`, put together by `ps1-asm.mjs`. Encodings are from the [IDT instruction reference](#idt-instruction-reference), those of the 3D unit from [psx-spx](#psx-spx-stable-branch), and BIOS services, the pad and the memory card from the numbered [BIOS facts](ps1-bios/README.md). The graphics registers, commands, shown area and pixel formats are from [psx-spx](#psx-spx-stable-branch).
+- **The BIOS image in the web check:** made by `scripts/lib/ps1-control-check.mjs`, and it only fills the screen with one colour, with registers and commands from the same page. No real BIOS file was used for any check.
+
 ## Games used by hand
 
 Retail games are also run to compare behaviour. Use your own games. No game is part of the repository, and no text or code is taken from them into it.
 
 ## Planned for PlayStation 1
 
-Only the processor, its memory, a program loader, memory transfers, counters, the screen clock, drawing, the shown picture and the BIOS fact lists exist so far, and [their sources](#used-by-the-playstation-core) are listed apart. Everything in this section is **planned use**. All pages were read on 2026-12-26.
+Only the processor with its 3D unit, its memory, a program loader, memory transfers, counters, the screen clock, drawing, the shown picture, the controller port, memory cards, the BIOS and its fact lists exist so far, and [their sources](#used-by-the-playstation-core) are listed apart. Everything in this section is **planned use**. All pages were read on 2026-12-26.
 
 ### Test programs and references
 
@@ -311,14 +344,6 @@ Only the processor, its memory, a program loader, memory transfers, counters, th
 | [ps1-tests](https://github.com/JaCzekanski/ps1-tests) | Jakub Czekański | MIT | proof for the geometry, video decoding and disc stages | not stated |
 
 Each is public as an open repository under the MIT licence.
-
-### OpenBIOS, for comparison only
-
-- **Link:** <https://github.com/pcsx-redux/nugget/blob/main/openbios/README.md>
-- **Maker:** PCSX-Redux authors
-- **Licence:** MIT for the repository; the OpenBIOS README has no licence section of its own
-- **Will be used for:** comparison by the checker only. It is never shipped, and whoever describes or writes Pipit's BIOS does not read it.
-- **Public:** an open repository. Its README says it was rewritten from reverse engineering a dump of a retail BIOS.
 
 ### Results measured by Pipit
 
@@ -339,7 +364,7 @@ Each is public as an open repository under the MIT licence.
 
 ## Records of how Pipit is made
 
-The blank record form and the writer's prompt exist. **No routine has a record yet:** the PlayStation BIOS card fills them in as routines are written. The records live in [provenance/](provenance/README.md) and are tracked in git, because the project's `.vault` folder is not.
+Every routine of the PlayStation BIOS has a record. The records live in [provenance/](provenance/README.md) and are tracked in git, because the project's `.vault` folder is not.
 
 - **Each BIOS routine,** in `docs/provenance/ps1-bios/`: the model and version, the prompts and files it was given, the numbers of the facts used, the commit, and the result of the check.
 - **Prompts,** in `docs/provenance/prompts/`.
