@@ -8,7 +8,8 @@ Thanks for looking! A few conventions keep the project easy to navigate.
 |-------------------|-----------|
 | How the GBA is emulated (CPU, memory, video, audio, saves, BIOS) | `crates/gba/src/<subsystem>/` |
 | How the PlayStation is emulated | the processor in `crates/mips/src/`, the console around it in `crates/ps1/src/` (transfers in `dma.rs`, counters in `timers.rs`, the screen clock in `video.rs`, drawing in `gpu/`, the shown picture in `screen.rs`) |
-| The homemade PlayStation program the web check plays | `scripts/lib/ps1-demo.mjs`, checked by `scripts/lib/ps1-web-check.mjs` |
+| The homemade PlayStation programs the web check plays | `scripts/lib/ps1-demo.mjs` and `ps1-cube.mjs` (3D), checked by `scripts/lib/ps1-web-check.mjs` |
+| The PlayStation speed measurement | the scene in `scripts/lib/ps1-scene.mjs`, the page in `web/bench.html` and `web/src/bench.ts`, `pipit bench` in `crates/cli/src/bench.rs` ([how to run it](tests/README.md#measure-the-speed)) |
 | The recorded PlayStation test results | `tests/expectations/ps1.txt` (rules in [tests/README.md](tests/README.md#the-recorded-results)) |
 | What JavaScript can call | `crates/wasm/` |
 | Command-line tooling, test harness glue | `crates/cli/` |
@@ -65,6 +66,7 @@ Run what CI runs (`.github/workflows/ci.yml`), from the repository root. Changin
 ```bash
 sh scripts/fetch-test-roms.sh   # a test whose ROM is missing is skipped, not failed
 sh scripts/build-ps1-tests.sh   # Linux or WSL; see tests/README.md
+sh scripts/build-ps1-demo.sh    # Linux or WSL
 sh scripts/fetch-ps1-tests.sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -82,6 +84,12 @@ node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:
 ```
 
 CI also checks the public game list page; after changing it or the lists, run [its browser check](web/README.md#the-game-lists).
+
+CI also checks that the speed page works on the built app (it does not judge how fast the machine is):
+
+```bash
+node scripts/bench-web.mjs
+```
 
 After changing "Does this game work?" or how entries are sent, also run its browser check on the built app. CI does not run it. It blocks every outside address, so no entry is ever sent.
 

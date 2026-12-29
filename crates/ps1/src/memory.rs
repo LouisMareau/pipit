@@ -4,7 +4,7 @@ use crate::dma::Dma;
 use crate::events::{self, Due};
 use crate::gpu::{Gpu, Vram};
 use crate::irq::Irq;
-use crate::placeholders::{self, Cop2};
+use crate::placeholders;
 use crate::standin::{self, Interrupts, Stop};
 use crate::timers::Timers;
 use crate::video::Video;
@@ -74,7 +74,6 @@ pub struct Bus {
     pub(crate) due: Due,
     pub(crate) memory_control: [u32; 9],
     pub(crate) ram_control: u32,
-    pub(crate) cop2: Cop2,
     pub(crate) interrupts: Interrupts,
     /// Why the program stopped, if it did.
     pub(crate) stop: Option<Stop>,
@@ -177,7 +176,6 @@ impl Bus {
             due,
             memory_control: MEMORY_CONTROL,
             ram_control: RAM_CONTROL,
-            cop2: Cop2::default(),
             interrupts: Interrupts::default(),
             stop: None,
             text: Vec::new(),
@@ -200,7 +198,6 @@ impl Bus {
             due,
             memory_control,
             ram_control,
-            cop2,
             interrupts,
             stop,
             text: _,
@@ -216,7 +213,6 @@ impl Bus {
         self.due = due;
         self.memory_control = memory_control;
         self.ram_control = ram_control;
-        self.cop2 = cop2;
         self.interrupts = interrupts;
         self.stop = stop;
     }
@@ -402,14 +398,6 @@ impl pipit_mips::Bus for Bus {
 
     fn breakpoint(&mut self, cpu: &mut Cpu, opcode: u32) -> bool {
         standin::call(cpu, self, opcode)
-    }
-
-    fn cop2_read(&mut self, _: &mut u64, reg: u32, control: bool) -> u32 {
-        *self.cop2.register(reg, control)
-    }
-
-    fn cop2_write(&mut self, _: &mut u64, reg: u32, control: bool, value: u32) {
-        *self.cop2.register(reg, control) = value;
     }
 }
 

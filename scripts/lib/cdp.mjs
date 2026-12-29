@@ -24,8 +24,9 @@ const CANDIDATES = [
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// `mute` silences the browser's sound output (checks that run games).
-export async function launch(url, { width = 900, height = 700, mute = false } = {}) {
+// `mute` silences the browser's sound output (checks that run games);
+// `hosts` are more rules for where names lead, as in `MAP name.test 127.0.0.1`.
+export async function launch(url, { width = 900, height = 700, mute = false, hosts = [] } = {}) {
   const browser = CANDIDATES.find((p) => existsSync(p));
   if (!browser) {
     console.error("no Chrome or Edge found; set PIPIT_BROWSER to a browser executable");
@@ -49,7 +50,8 @@ export async function launch(url, { width = 900, height = 700, mute = false } = 
       "--disable-gpu",
       // The desktop app reads the game lists there, so a check that fakes its
       // shell would too. No check may depend on, or call, the real site.
-      "--host-resolver-rules=MAP louismareau.github.io ~NOTFOUND",
+      // One option for all rules: the browser takes only the last of several.
+      `--host-resolver-rules=${["MAP louismareau.github.io ~NOTFOUND", ...hosts].join(",")}`,
       ...(mute ? ["--mute-audio"] : []),
       "about:blank",
     ],

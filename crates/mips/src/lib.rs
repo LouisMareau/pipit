@@ -1,7 +1,8 @@
 //! The MIPS R3000A as the PlayStation has it: registers, branch and load
 //! delays, the system coprocessor with its exceptions, the instruction cache,
-//! and the time multiplication and division take. Memory with its costs, the
-//! interrupt line and coprocessor 2 come through the [`Bus`] trait.
+//! the time multiplication and division take, and as an option the geometry
+//! coprocessor ([`gte`]). Memory with its costs and the interrupt line come
+//! through the [`Bus`] trait.
 //!
 //! The model is one instruction at a time. `Cpu::pc` is the instruction about
 //! to run and `Cpu::next_pc` the one after it; a branch only changes `next_pc`,
@@ -15,10 +16,12 @@
 //! (what its processor tests measured on consoles, or expect).
 
 mod cop0;
+pub mod gte;
 mod icache;
 mod interpreter;
 
 pub use cop0::{cause, code, sr};
+pub use gte::Gte;
 pub use icache::ICache;
 pub use interpreter::{ends_block, Interpreter, Step};
 
@@ -33,13 +36,14 @@ pub struct Config {
     pub clock_hz: u32,
     /// What the processor revision register reads.
     pub prid: u32,
-    /// Whether something answers as coprocessor 2.
-    pub cop2: bool,
+    /// Whether the geometry coprocessor ([`Gte`]) is there, as coprocessor 2. Without
+    /// it every use of that coprocessor is refused.
+    pub gte: bool,
 }
 
 impl Config {
     /// 44,100 Hz x 300h cycles per second, and revision 2 (both psx-spx).
-    pub const PLAYSTATION: Config = Config { clock_hz: 33_868_800, prid: 2, cop2: true };
+    pub const PLAYSTATION: Config = Config { clock_hz: 33_868_800, prid: 2, gte: true };
 }
 
 /// Nothing answered at the address.
@@ -62,6 +66,7 @@ pub trait Bus {
         -> Result<(), BusError>;
     /// Reads up to `want` words of code from `addr` and returns how many came,
     /// at least 1. Fewer than `want` when that memory does not fill whole lines.
+    /// It must change nothing but `clock`: the processor also uses it to look ahead.
     fn fetch(
         &mut self,
         clock: &mut u64,
@@ -83,19 +88,6 @@ pub trait Bus {
     fn breakpoint(&mut self, cpu: &mut Cpu, opcode: u32) -> bool {
         let _ = (cpu, opcode);
         false
-    }
-    /// Reads a data or control register of coprocessor 2.
-    fn cop2_read(&mut self, clock: &mut u64, reg: u32, control: bool) -> u32 {
-        let _ = (clock, reg, control);
-        0
-    }
-    /// Writes a data or control register of coprocessor 2.
-    fn cop2_write(&mut self, clock: &mut u64, reg: u32, control: bool, value: u32) {
-        let _ = (clock, reg, control, value);
-    }
-    /// Runs a coprocessor 2 command, the low 25 bits of its opcode.
-    fn cop2_command(&mut self, clock: &mut u64, command: u32) {
-        let _ = (clock, command);
     }
 }
 
@@ -158,9 +150,12 @@ pub struct Cpu {
     pub clock: u64,
     /// The clock at which HI and LO can be read.
     pub muldiv_ready: u64,
-    /// Instructions run since power-on (statistics; not timing).
+    /// Instructions run since power-on. Besides statistics, it tells the geometry
+    /// coprocessor which instruction comes right behind a write.
     pub instructions: u64,
     pub icache: ICache,
+    /// The geometry coprocessor, unused without [`Config::gte`].
+    pub gte: Gte,
 }
 
 /// The address of the cache control register, inside the processor.
@@ -217,6 +212,7 @@ impl Cpu {
             muldiv_ready: 0,
             instructions: 0,
             icache: ICache::default(),
+            gte: Gte::new(),
         }
     }
 

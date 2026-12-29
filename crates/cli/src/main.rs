@@ -16,6 +16,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use pipit_gba::Keys;
 
+mod bench;
 mod exe;
 mod machine;
 use machine::{AnyLink, Machine};
@@ -94,9 +95,11 @@ enum Command {
     },
     /// Measure emulation speed over a number of frames.
     Bench {
+        /// A game, or a PlayStation program: `node scripts/ps1-scene.mjs` writes one.
         rom: PathBuf,
-        #[arg(long, default_value_t = 1800)]
-        frames: u32,
+        /// 1800 if not given, 600 for a PlayStation program.
+        #[arg(long)]
+        frames: Option<u32>,
     },
     /// Run a PlayStation test program, and print its text and whether it passed.
     ///
@@ -286,6 +289,10 @@ fn main() -> Result<()> {
         }
         Command::Bench { rom, frames } => {
             let rom_data = fs::read(&rom)?;
+            if rom_data.starts_with(b"PS-X EXE") {
+                return bench::run(&rom_data, frames.unwrap_or(600));
+            }
+            let frames = frames.unwrap_or(1800);
             let mut machine = Machine::open(&rom, rom_data, None, None);
             let start = Instant::now();
             for _ in 0..frames {

@@ -1,15 +1,22 @@
 // The PlayStation part of the web check (scripts/smoke-web.mjs), played with
-// Pipit's own program (ps1-demo.mjs): adding it as a player would, both frame
-// rates, a save state, what is hidden, a refused file and a program that stops.
+// Pipit's own programs (ps1-demo.mjs, ps1-cube.mjs): adding them as a player
+// would, both frame rates, a save state, what is hidden, a turning 3D model, a
+// refused file and a program that stops.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { sleep } from "./cdp.mjs";
+import { ps1Cube } from "./ps1-cube.mjs";
 import { ps1Demo, RATE_BLOCK, SQUARE } from "./ps1-demo.mjs";
 
 /** How far the measured pace may be from the console's. */
 const TOLERANCE = 0.02;
 const RATES = { 60: 59.83, 50: 49.76 };
+/**
+ * The 3D model after this many pictures, and that picture as `PICTURE` sums it up.
+ * To record a new one, look at `smoke-ps1-cube.png` first: is it drawn right?
+ */
+const MODEL = { pictures: 100, sum: 3852900604 };
 
 /** In the page: the left edge of the moving square, -1 when it is not on the screen. */
 const SQUARE_X = `(() => {
@@ -80,11 +87,12 @@ export async function checkPs1(page, folder) {
     return false;
   };
   const shot = async (name) => writeFileSync(join(folder, name), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
-  const run = async (name) => {
+  /** Starts a program and waits until `drawing`, by default the moving square, is true in the page. */
+  const run = async (name, drawing = `${SQUARE_X} >= 0`) => {
     // The canvas keeps the last game's picture until the next one draws: wipe it.
     await evaluate("(() => { const c = document.querySelector('.screen'); c.getContext('2d').fillRect(0, 0, c.width, c.height); })()");
     await evaluate(`Array.from(document.querySelectorAll('.rom-list[data-system=ps1] .rom')).find((li) => li.querySelector('.rom-name').textContent === '${name}').querySelector('.rom-main').click(); true`);
-    return until("document.querySelector('.player').dataset.system === 'ps1' && document.querySelector('.menu-title').textContent === '" + name + `' && ${SQUARE_X} >= 0`);
+    return until("document.querySelector('.player').dataset.system === 'ps1' && document.querySelector('.menu-title').textContent === '" + name + `' && ${drawing}`);
   };
   const click = (selector) => evaluate(`document.querySelector('${selector}').click(); true`);
   const toLibrary = async () => {
@@ -105,6 +113,8 @@ export async function checkPs1(page, folder) {
     write("pipit-demo-60.exe", ps1Demo()),
     write("pipit-demo-50.psexe", ps1Demo({ hz: 50 })),
     write("pipit-demo-stops.exe", ps1Demo({ stopAfter: 30 })),
+    write("pipit-cube.exe", ps1Cube()),
+    write("pipit-cube-stops.exe", ps1Cube({ stopAfter: MODEL.pictures })),
     write("windows.exe", windows),
   ];
 
@@ -112,14 +122,14 @@ export async function checkPs1(page, folder) {
   const { root } = await send("DOM.getDocument", { depth: 1 });
   const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-panel=ps1] input[type=file]" });
   await send("DOM.setFileInputFiles", { nodeId, files });
-  await until("document.querySelectorAll('.rom-list[data-system=ps1] .rom-main').length === 3");
+  await until("document.querySelectorAll('.rom-list[data-system=ps1] .rom-main').length === 5");
   const panel = await evaluate(`(() => {
     const panel = document.querySelector('[data-panel=ps1]');
     return { text: panel.innerText, images: panel.querySelectorAll('img').length, error: panel.querySelector('.program-error').textContent,
       saves: panel.querySelectorAll('.has-saves').length, asks: panel.querySelectorAll('.rom-ask').length, gameKeys: Array.from(document.querySelectorAll('.game-key')).some((e) => e.getClientRects().length > 0),
       overflow: document.documentElement.scrollWidth - innerWidth, entries: panel.querySelectorAll('.rom-main').length };
   })()`);
-  check("three programs added, without save files or \"Does this game work?\"", panel.entries === 3 && panel.saves === 0 && panel.asks === 0);
+  check("five programs added, without save files or \"Does this game work?\"", panel.entries === 5 && panel.saves === 0 && panel.asks === 0);
   check("a Windows program is refused with the reason", /windows\.exe is not a PlayStation program/.test(panel.error), panel.error);
   check("the panel says whose games, and that Pipit is not Sony's", /Your own games and programs\. Pipit is not connected to, affiliated with or endorsed by Sony\./.test(panel.text) && panel.images === 0);
   check("the library shows no game keys, and fits", !panel.gameKeys && panel.overflow <= 0);
@@ -178,23 +188,64 @@ export async function checkPs1(page, folder) {
     check("fast-forward is faster", fast > 75, fast);
 
     // A phone on its side: a touch screen, for which other consoles hide the toolbar.
-    await send("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
+    const phone = await onPhone(844, 390);
+    check("on a phone: the toolbar, no touch controls, the picture large", !phone.touch && phone.toolbar && !phone.menuDisc && Math.abs(phone.shape - 4 / 3) < 0.01 && phone.height > 250 && phone.overflow <= 0, phone);
+    await shot("smoke-ps1-phone.png");
+    await offPhone();
+    await toLibrary();
+  }
+
+  // The 3D model: it turns, and one exact picture of it is as recorded.
+  const DRAWN = `(() => { const c = document.querySelector('.screen'), p = c.getContext('2d').getImageData(c.width / 2, 100, 1, 1).data; return p[0] + p[1] + p[2] > 0; })()`;
+  check("3D: the model draws", await run("pipit-cube", DRAWN));
+  check("3D: it turns", await turning());
+  await shot("smoke-ps1-cube-turning.png");
+  // Upright and on its side.
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    const phone = await onPhone(width, height);
+    // As wide as an upright phone, or nearly as high as one on its side.
+    const large = width < height ? phone.width > width * 0.9 : phone.height > 250;
+    check(`3D: on a phone, ${width} x ${height}: whole, large and turning`, !phone.touch && phone.toolbar && Math.abs(phone.shape - 4 / 3) < 0.01 && large && phone.inside && phone.overflow <= 0 && (await turning()), phone);
+    await shot(`smoke-ps1-cube-${width < height ? "upright" : "side"}.png`);
+  }
+  await offPhone();
+  await toLibrary();
+  await run("pipit-cube-stops", DRAWN);
+  await until("!document.querySelector('.stopped-line').classList.contains('hidden')");
+  const sum = await evaluate(PICTURE);
+  check(`3D: picture ${MODEL.pictures} is the recorded one`, sum === MODEL.sum, sum);
+  await shot("smoke-ps1-cube.png");
+  await toLibrary();
+
+  /** Whether four looks at the running program, a fifth of a second apart, see four pictures. */
+  async function turning() {
+    const seen = new Set();
+    for (let i = 0; i < 4; i++) {
+      seen.add(await evaluate(PICTURE));
+      await sleep(200);
+    }
+    return seen.size === 4;
+  }
+
+  /** Makes the page a phone's, and tells how the player looks there. */
+  async function onPhone(width, height) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
     await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await send("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
     await evaluate("window.dispatchEvent(new Event('resize')); true");
     await sleep(400);
-    const phone = await evaluate(`(() => {
+    return evaluate(`(() => {
       const shown = (s) => document.querySelector(s).getClientRects().length > 0;
       const box = document.querySelector('.screen').getBoundingClientRect();
-      return { touch: shown('.touch'), toolbar: shown('.toolbar'), menuDisc: shown('.menu-fab'), shape: box.width / box.height, height: box.height, overflow: document.documentElement.scrollWidth - innerWidth };
+      return { touch: shown('.touch'), toolbar: shown('.toolbar'), menuDisc: shown('.menu-fab'), shape: box.width / box.height, width: box.width, height: box.height,
+        inside: box.left >= -1 && box.top >= -1 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1, overflow: document.documentElement.scrollWidth - innerWidth };
     })()`);
-    check("on a phone: the toolbar, no touch controls, the picture large", !phone.touch && phone.toolbar && !phone.menuDisc && Math.abs(phone.shape - 4 / 3) < 0.01 && phone.height > 250 && phone.overflow <= 0, phone);
-    await shot("smoke-ps1-phone.png");
+  }
+  async function offPhone() {
     await send("Emulation.clearDeviceMetricsOverride");
     await send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await send("Emulation.setEmulatedMedia", { features: [] });
     await evaluate("window.dispatchEvent(new Event('resize')); true");
-    await toLibrary();
   }
 
   await run("pipit-demo-stops");

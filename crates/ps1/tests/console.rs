@@ -275,6 +275,11 @@ fn a_state_that_does_not_fit_changes_nothing() {
     assert_eq!(console.load_state(&state[..state.len() - 1]), Err(StateError::Corrupt));
     assert_eq!(console.load_state(&state[..state.len() / 2]), Err(StateError::Corrupt));
     assert_eq!(console.load_state(b"PIPD"), Err(StateError::NotAState));
+    // The version is behind the four letters. 2 had no geometry coprocessor.
+    let mut older = state.clone();
+    assert_eq!(older[4], 3);
+    older[4] = 2;
+    assert_eq!(console.load_state(&older), Err(StateError::UnsupportedVersion(2)));
     assert_eq!(console.state_hash(), hash);
 }
 
@@ -675,6 +680,101 @@ fn an_interrupt_goes_to_the_program_and_back() {
     let gpr = &console.machine.cpu.gpr;
     assert_eq!((gpr[16], gpr[29], gpr[12]), (gpr[17], stack, 0x8001_0000));
     assert!(gpr[16] > 1000, "{}", gpr[16]);
+}
+
+/// Gives the geometry coprocessor writes and four commands in each of `rounds` rounds
+/// while counter 2 interrupts every 300 to 363 cycles. The results add up in r16.
+fn geometry_program(rounds: i16) -> Vec<u8> {
+    const BLOCK: u32 = 0x2000;
+    let main = [
+        &[lui(8, DEVICES), lui(12, 0x8001), addu(18, 31, 0)][..],
+        &put_words(BLOCK, &[LOAD + 0x800, 0x8001_8000]),
+        &[ori(4, 12, BLOCK), addiu(10, 0, 0xB0)],
+        &[0x0140_F809, addiu(9, 0, 0x19)], // jalr r10
+        &set_register(0x1074, 1 << 6),
+        &set_register(0x1128, 300),
+        &set_register(0x1124, 1 << 3 | 1 << 4 | 1 << 6),
+        &[
+            addiu(17, 0, rounds),
+            0x4891_4800, // loop: MTC2 r17, IR1
+            0x4A00_0028, // SQR, which still sees the IR1 before
+            0x4891_5000, // MTC2 r17, IR2
+            0x4A00_0028, // SQR, three times: each waits for the one before, so
+            0x4A00_0028, // most interrupts come in front of one
+            0x4A00_0028,
+            0x480B_C800, // MFC2 r11, MAC1
+            0x480D_D000, // MFC2 r13, MAC2
+            addu(16, 16, 11),
+            addiu(17, 17, -1),
+            bne(17, 0, -11),
+            addu(16, 16, 13),
+            jr(18),
+            NOP,
+        ],
+    ]
+    .concat();
+    let handler = [
+        lui(8, DEVICES),
+        addiu(9, 0, !(1 << 6)),
+        sw(9, 8, I_STAT),
+        // Never the same time to the next one, or they all come at one place.
+        andi(9, 17, 63),
+        addiu(9, 9, 300),
+        sw(9, 8, 0x1128),
+        addiu(10, 0, 0xB0),
+        jr(10),
+        addiu(9, 0, 0x17),
+    ];
+    let mut code = main;
+    assert!(code.len() <= 0x200);
+    code.resize(0x200, NOP);
+    code.extend(handler);
+    program(&code)
+}
+
+#[test]
+fn a_command_that_is_interrupted_runs_once() {
+    let mut console = Ps1::new(&geometry_program(3000)).unwrap();
+    let mut on_a_command = 0;
+    let mut commands = 0;
+    loop {
+        let stop = console.step();
+        // An interrupt that let the command it came in front of run first.
+        let cpu = &console.machine.cpu;
+        let ran = cpu.gte.commands != commands;
+        commands = cpu.gte.commands;
+        on_a_command += u32::from(ran && cpu.pc == 0x8000_0080);
+        if let Some(stop) = stop {
+            assert_eq!(stop, Stop::Returned);
+            break;
+        }
+    }
+    assert!(on_a_command > 10, "{on_a_command}");
+    assert_eq!(commands, 4 * 3000);
+}
+
+#[test]
+fn a_run_restored_during_commands_and_writes_continues_the_same() {
+    let file = geometry_program(40);
+    let mut whole = Ps1::new(&file).unwrap();
+    assert_eq!(whole.run(PLENTY), Stop::Returned);
+    let end = whole.state_hash();
+
+    let mut console = Ps1::new(&file).unwrap();
+    let mut restored = Ps1::new(&file).unwrap();
+    let mut both = 0;
+    while console.step().is_none() {
+        let cpu = &console.machine.cpu;
+        let (written, busy) = (cpu.gte.pending_count > 0, cpu.gte.ready_at > cpu.clock);
+        if written || busy {
+            both += u32::from(written && busy);
+            restored.load_state(&console.save_state()).unwrap();
+            assert_eq!(restored.state_hash(), console.state_hash());
+            assert_eq!(restored.run(PLENTY), Stop::Returned);
+            assert_eq!(restored.state_hash(), end, "saved at {}", console.machine.cpu.clock);
+        }
+    }
+    assert!(both > 40, "{both}");
 }
 
 const WHOLE_AREA: u32 = 0xE400_0000 | 511 << 10 | 1023;

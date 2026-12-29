@@ -2,8 +2,6 @@
 //! them goes on instead of getting a bus error or waiting for ever. Each has a
 //! card that replaces it, and none may be adjusted to make a test pass.
 
-use serde::{Deserialize, Serialize};
-
 /// Reads a word of a device that is not built. Writes to them are ignored.
 ///
 /// Controller and serial ports, 1F801040h; CD-ROM, 1F801800h; video decoder,
@@ -19,19 +17,4 @@ pub(crate) fn rom() -> Box<[u8; crate::memory::ROM_SIZE]> {
     let mut rom = crate::memory::zeroed();
     rom[0x1_0000..0x1_0004].copy_from_slice(&0x03E0_0008u32.to_le_bytes());
     rom
-}
-
-/// Coprocessor 2: its registers keep what is written, all 32 bits, and commands
-/// do nothing. The card for the geometry coprocessor replaces it.
-#[derive(Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Cop2 {
-    pub(crate) data: [u32; 32],
-    pub(crate) control: [u32; 32],
-}
-
-impl Cop2 {
-    pub(crate) fn register(&mut self, reg: u32, control: bool) -> &mut u32 {
-        let bank = if control { &mut self.control } else { &mut self.data };
-        &mut bank[reg as usize & 31]
-    }
 }

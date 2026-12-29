@@ -233,14 +233,9 @@ fn triangle(vram: &mut Vram, corners: &[Corner; 3], shaded: bool, paint: &Paint)
         slopes[4] = slope(&|corner| corner.texel[1]);
     }
 
-    let mut sorted = [a, b, c];
-    sorted.sort_by_key(|corner| corner.y);
-    let [top, middle, bottom] = sorted;
-    for (y, row) in rows(top.y, bottom.y, &paint.area) {
-        let long = crossing(&top, &bottom, y);
-        let short =
-            if y < middle.y { crossing(&top, &middle, y) } else { crossing(&middle, &bottom, y) };
-        let (first, end) = (long.min(short), long.max(short));
+    let sorted = by_height(corners);
+    for (y, row) in rows(sorted[0].y, sorted[2].y, &paint.area) {
+        let (first, end) = span(&sorted, y);
         for (first, end, turn) in parts(first, end, paint.area.left, paint.area.right) {
             let (dx, dy) = (i64::from(first - a.x), i64::from(y - a.y));
             let mut values = slopes.map(|s| s.start + dx * s.across + dy * s.down);
@@ -254,6 +249,33 @@ fn triangle(vram: &mut Vram, corners: &[Corner; 3], shaded: bool, paint: &Paint)
             }
         }
     }
+}
+
+/// From the top one down.
+fn by_height(corners: &[Corner; 3]) -> [Corner; 3] {
+    let mut sorted = *corners;
+    sorted.sort_by_key(|corner| corner.y);
+    sorted
+}
+
+/// The pixels of row `y` in a triangle with corners sorted by height: the first,
+/// and the one after the last.
+#[inline]
+fn span([top, middle, bottom]: &[Corner; 3], y: i32) -> (i32, i32) {
+    let long = crossing(top, bottom, y);
+    let short = if y < middle.y { crossing(top, middle, y) } else { crossing(middle, bottom, y) };
+    (long.min(short), long.max(short))
+}
+
+/// How many pixels of a triangle lie in the area.
+pub(crate) fn covered(corners: &[Corner; 3], area: &Area) -> u64 {
+    let sorted = by_height(corners);
+    rows(sorted[0].y, sorted[2].y, area)
+        .flat_map(|(y, _)| {
+            let (first, end) = span(&sorted, y);
+            parts(first, end, area.left, area.right).map(|(first, end, _)| (end - first) as u64)
+        })
+        .sum()
 }
 
 /// The first pixel of row `y` on or to the right of the edge from `from` down to

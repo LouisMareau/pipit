@@ -50,7 +50,7 @@ crates/   Rust workspace — the emulator
   gba/    pipit-gba   the GBA core: memory/ video/ audio/ cartridge/ bios/ …
   gbc/    pipit-gbc   the Game Boy / Game Boy Color core
   nds/    pipit-nds   the Nintendo DS core: both CPUs, the 2D and 3D engines, sound, touch, clock, saves, wireless
-  mips/   pipit-mips  the MIPS R3000A interpreter, the PlayStation's processor
+  mips/   pipit-mips  the MIPS R3000A interpreter, the PlayStation's processor, with its 3D unit
   ps1/    pipit-ps1   the PlayStation core, still early: small programs that draw, no discs or sound
   common/ pipit-common  what the cores share: the save state file format, recorded test results
   wasm/   pipit-wasm  WebAssembly bindings for the web app
@@ -68,24 +68,59 @@ user sees lives in `web/`, and nothing is written outside `build/` when building
 
 ## PlayStation: add a program and watch it draw
 
-Pipit can run a small PlayStation program and show what it draws, in the web app. Pipit is not connected to, affiliated with or endorsed by Sony. It comes with no programs, games or BIOS.
+Pipit can run a small PlayStation program and show what it draws, 3D included, in the web app. Pipit is not connected to, affiliated with or endorsed by Sony. The app comes with no programs, games or BIOS: you add a program file yourself.
 
-A free demo to try is `RenderPolygon16BPP.exe`, from Peter Lemon's public `PSX` repository on GitHub, in the folder `GPU/16BPP/RenderPolygon`. No licence was seen there, so Pipit does not include it: you get the one file yourself. **Nobody on this project has run it in Pipit yet.** It was picked because it asks the least of the emulator: it draws shapes and needs no controller, sound, disc or BIOS.
+### The free 3D demo: a spinning cube
 
-1. Get `RenderPolygon16BPP.exe` from that folder.
-2. Open Pipit in the browser (from a copy of the source: `cd web && npm install && npm run dev`, see [web/README.md](../web/README.md#running)).
-3. Choose the **PS1** tab.
-4. Press **Add a program (.exe)** and pick the file.
-5. Click the program in the list. It should draw on the screen and go on until you leave.
+The demo is a cube that turns by itself, so no controller is needed. It is example `08_spinningCube` of spicyjpeg's [ps1-bare-metal](https://github.com/spicyjpeg/ps1-bare-metal/tree/8acb8d09e98b216e9a2e8d78d390f5c2da16b9a9/src/08_spinningCube) (MIT licence). It is not part of Pipit's source or of the app. The published site offers it as a separate download, with its licences in `demos/LICENSE-spinning-cube.txt`.
 
-While it runs you can pause, fast-forward, use three save states, take a screenshot and go full screen.
+The download appears once this version is pushed to GitHub and the site has been published.
+
+**On a computer**
+
+1. Open the published Pipit and copy its address.
+2. In the browser's address bar, open that address with `demos/spinning-cube.psexe` added to the end (`https://<user>.github.io/<repo>/demos/spinning-cube.psexe`). Save the file.
+3. Go back to Pipit and choose the **PS1** tab.
+4. Press **Add a program (.exe)** and pick `spinning-cube.psexe`.
+5. Click the program in the list. The cube appears and turns until you leave.
+
+**On a phone**
+
+1. Open the published Pipit in the phone's browser.
+2. Open the same address ending in `demos/spinning-cube.psexe`. The phone should save the file, usually to its Downloads folder.
+3. Go back to Pipit, tap the **PS1** tab, then **Add a program (.exe)**, and pick the file from Downloads.
+4. Tap the program in the list and watch it turn.
+
+**Nobody has tried these phone steps yet.** Use the published `https` address: over plain `http`, such as a page served from your PC to the phone, Pipit cannot add a program.
+
+**Before it is published (computer only).** Build the demo from the source, on Linux or in WSL. From a Windows terminal with WSL Ubuntu:
+
+```bash
+wsl sudo apt-get install g++-mipsel-linux-gnu git make python3   # once
+wsl sh scripts/build-ps1-demo.sh
+cd web
+npm install
+npm run dev
+```
+
+Then follow steps 3 to 5 above with `tests/roms/ps1/demo/spinning-cube.ps-exe`. Running the app from source also needs `wasm-bindgen-cli`, see [web/README.md](../web/README.md#running).
+
+### Another program to try
+
+`RenderPolygon16BPP.exe`, in the folder `GPU/16BPP/RenderPolygon` of Peter Lemon's public `PSX` repository on GitHub, draws flat shapes. No licence was seen there, so Pipit does not include it. Nobody on this project has run it in Pipit.
+
+### While a program runs
+
+You can pause, fast-forward, use three save states, take a screenshot and go full screen. Save states made by an earlier version of Pipit are refused.
 
 If something goes wrong:
 
 - **The file is refused.** Only PlayStation program files are taken: they start with `PS-X EXE` and are about 2 MB at most. A Windows program or a disc image is not one.
 - **"This program stopped: it needs something Pipit does not do yet".** The program asked for a part that is not built. The words in brackets name it.
 
-What Pipit does not do yet: 3D (the console's geometry processor), controllers, memory cards, discs, sound and videos. There is no BIOS either: Pipit answers only the few BIOS calls its test programs make. PlayStation programs have no save files, link play, sending to another device or "Does this game work?" answer. How long drawing takes is an estimate of ours, not a measurement. What the tests show and do not show is in [tests/README.md](../tests/README.md#playstation).
+What Pipit does not do yet: controllers, memory cards, discs, sound and videos. There is no BIOS either: Pipit answers only the few BIOS calls its test programs make. So games do not run. PlayStation programs have no save files, link play, sending to another device or "Does this game work?" answer. How long drawing takes is an estimate of ours, not a measurement. What the tests show and do not show is in [tests/README.md](../tests/README.md#playstation).
+
+**Speed on a phone.** A heavy test scene of Pipit's own was too slow by the project's limit on the one phone measured, a Samsung Galaxy S24 Ultra in Brave: [the figures and what follows](../tests/README.md#measure-the-speed).
 
 ## Status
 

@@ -50,8 +50,9 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     rollupOptions: {
-      // Two pages: the app, and the public game lists, which load nothing of the emulator.
-      input: ["index.html", "games/index.html"].map((page) => fileURLToPath(new URL(page, import.meta.url))),
+      // Three pages: the app, the public game lists, which load nothing of the emulator,
+      // and one that measures the speed of a device.
+      input: ["index.html", "games/index.html", "bench.html"].map((page) => fileURLToPath(new URL(page, import.meta.url))),
     },
   },
   worker: {
@@ -83,7 +84,8 @@ export default defineConfig({
         // The game lists are published beside the app and change without it, so
         // they are not stored, nor answered with the app when opened as a page.
         // Their page is stored like the app, and must not be answered with it.
-        navigateFallbackDenylist: [LIST_PATH, pagePath(base)],
+        // Nor must the downloads the deploy workflow puts in demos/.
+        navigateFallbackDenylist: [LIST_PATH, pagePath(base), /\/demos\//],
         // Without its last slash the page's address is not a stored one, and
         // offline no server adds the slash. Both functions are copied into the
         // service worker as text, so they can use nothing from this file.

@@ -2,8 +2,9 @@
 # Downloads PlayStation test files into tests/roms/ps1 (gitignored):
 # - the SingleStepTests r3000 processor test data (MIT);
 # - eleven drawing programs of ps1-tests (MIT) with the pictures of video memory
-#   they should leave. They are linked with PSn00bSDK; see docs/sources.md. They
-#   are only run, never part of Pipit.
+#   they should leave, its geometry program and its turning triangle. They are
+#   linked with PSn00bSDK; see docs/sources.md. They are only run, never part of
+#   Pipit.
 # `scripts/build-ps1-tests.sh` makes the other PlayStation test files. Run from
 # anywhere: `sh scripts/fetch-ps1-tests.sh`
 set -eu
@@ -31,7 +32,8 @@ if [ ! -d tests/roms/ps1/r3000 ]; then
   mv "$part" tests/roms/ps1/r3000
 fi
 
-if [ ! -d tests/roms/ps1/ps1-tests ]; then
+# A folder from before the last program was added is made again.
+if [ ! -d tests/roms/ps1/ps1-tests/animated-triangle ]; then
   rm -rf "$part"
   mkdir "$part"
   curl -fsSL --retry 3 "$PS1_TESTS" -o "$part/tests.zip"
@@ -48,8 +50,12 @@ if [ ! -d tests/roms/ps1/ps1-tests ]; then
       unzip -p tests.zip "gpu/$name/$name.exe" >"$name/$name.ps-exe"
       unzip -p tests.zip "gpu/$name/vram.png" >"$name/vram.png"
     done
+    mkdir test-all animated-triangle
+    unzip -p tests.zip gte/test-all/test-all.exe >test-all/test-all.ps-exe
+    unzip -p tests.zip gpu/animated-triangle/animated-triangle.exe >animated-triangle/animated-triangle.ps-exe
     rm tests.zip
   )
+  rm -rf tests/roms/ps1/ps1-tests
   mv "$part" tests/roms/ps1/ps1-tests
 fi
 sh scripts/check-no-bios-source.sh

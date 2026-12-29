@@ -10,7 +10,8 @@
 use pipit_gba::{Gba, Keys, Unanswered};
 use pipit_gbc::Gbc;
 use pipit_nds::{Nds, Slot2};
-use pipit_ps1::{Ps1, Stop};
+use pipit_ps1::speed::{Drawing, Switched};
+use pipit_ps1::{Interpreter, Ps1, Stop};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -56,7 +57,8 @@ enum Core {
     Gba(pipit_gba::Link),
     Gbc(pipit_gbc::Link),
     Nds(pipit_nds::Link),
-    Ps1(Ps1),
+    /// Its drawing can be switched off, for the speed page.
+    Ps1(Ps1<Interpreter, Switched>),
 }
 
 /// A console's picture (the last console's, for a player index past the end).
@@ -141,7 +143,8 @@ impl Emulator {
             let link = pipit_nds::Link::new(nodes);
             (Core::Nds(link), pipit_nds::SCREEN_WIDTH, pipit_nds::SCREEN_HEIGHT * 2)
         } else if system == SYSTEM_PS1 {
-            let console = Ps1::new(rom).map_err(|e| JsError::new(&e.to_string()))?;
+            let console = Ps1::with_parts(rom, Interpreter, Switched::default())
+                .map_err(|e| JsError::new(&e.to_string()))?;
             let (width, height) = (console.picture().width, console.picture().height);
             (Core::Ps1(console), width as usize, height as usize)
         } else if system == SYSTEM_GBC {
@@ -204,6 +207,29 @@ impl Emulator {
     /// not have yet, or an empty text when it ended by itself.
     pub fn stopped(&self) -> Option<String> {
         self.stopped.clone()
+    }
+
+    /// For the speed page: whether a PlayStation's drawing commands are carried out
+    /// (0), left out (1) or counted instead (2).
+    pub fn set_drawing(&mut self, mode: u8) {
+        if let Core::Ps1(console) = &mut self.core {
+            console.renderer.drawing = match mode {
+                0 => Drawing::On,
+                1 => Drawing::Off,
+                _ => Drawing::Counted,
+            };
+        }
+    }
+
+    /// What a PlayStation did so far: instructions, commands of the 3D unit, and of
+    /// the drawing that was counted the triangles, their pixels, and those of them
+    /// that let through what is behind. Empty for other consoles.
+    pub fn work(&self) -> Vec<f64> {
+        let Core::Ps1(console) = &self.core else { return Vec::new() };
+        let (cpu, counts) = (&console.machine.cpu, &console.renderer.counts);
+        [cpu.instructions, cpu.gte.commands, counts.triangles, counts.pixels, counts.blended]
+            .map(|count| count as f64)
+            .to_vec()
     }
 
     /// Whether the game is a colour one (false for a classic Game Boy game).

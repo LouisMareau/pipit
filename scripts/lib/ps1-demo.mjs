@@ -7,7 +7,8 @@
 // (back to the left edge after 256), so the pace can be read off the picture.
 // It uses no BIOS and no interrupt handler. Registers and commands are psx-spx's.
 
-const LOAD = 0x80010000;
+import { Assembler, at, color } from "./ps1-assembler.mjs";
+
 /** The row the moving square starts at, and its size; nothing else is drawn on its rows. */
 export const SQUARE = { y: 200, size: 16, wrap: 256 };
 /** The block that tells the two rates apart: where a pixel of it is, and its colours (red, green, blue). */
@@ -17,70 +18,6 @@ export const RATE_BLOCK = { x: 280, y: 40, colors: { 60: [48, 200, 96], 50: [240
 const [ZERO, T0, T1, T2, T3, T4] = [0, 8, 9, 10, 11, 12];
 const [IO, LIST, X, FRAMES] = [16, 17, 18, 19]; // s0 to s3
 
-/** Encodes instructions one after another, with labels to jump to. */
-class Assembler {
-  words = [];
-  #labels = new Map();
-  #fixes = [];
-
-  label(name) {
-    this.#labels.set(name, this.words.length);
-  }
-  #immediate(op, rs, rt, value) {
-    this.words.push(((op << 26) | (rs << 21) | (rt << 16) | (value & 0xffff)) >>> 0);
-  }
-  nop() {
-    this.words.push(0);
-  }
-  /** Puts a 32-bit number in a register. */
-  li(rt, value) {
-    this.#immediate(0x0f, 0, rt, value >>> 16); // lui
-    this.#immediate(0x0d, rt, rt, value); // ori
-  }
-  addiu(rt, rs, value) {
-    this.#immediate(0x09, rs, rt, value);
-  }
-  andi(rt, rs, value) {
-    this.#immediate(0x0c, rs, rt, value);
-  }
-  and(rd, rs, rt) {
-    this.words.push(((rs << 21) | (rt << 16) | (rd << 11) | 0x24) >>> 0);
-  }
-  or(rd, rs, rt) {
-    this.words.push(((rs << 21) | (rt << 16) | (rd << 11) | 0x25) >>> 0);
-  }
-  /** Loads a word, and waits the one instruction it takes to arrive. */
-  lw(rt, offset, base) {
-    this.#immediate(0x23, base, rt, offset);
-    this.nop();
-  }
-  sw(rt, offset, base) {
-    this.#immediate(0x2b, base, rt, offset);
-  }
-  // Branches, each with nothing in the instruction after it, which runs too.
-  beq(rs, rt, label) {
-    this.#branch(0x04, rs, rt, label);
-  }
-  bne(rs, rt, label) {
-    this.#branch(0x05, rs, rt, label);
-  }
-  #branch(op, rs, rt, label) {
-    this.#fixes.push([this.words.length, label]);
-    this.#immediate(op, rs, rt, 0);
-    this.nop();
-  }
-  jr(rs) {
-    this.words.push(((rs << 21) | 0x08) >>> 0);
-    this.nop();
-  }
-  finish() {
-    for (const [at, label] of this.#fixes) this.words[at] |= (this.#labels.get(label) - at - 1) & 0xffff;
-    return this.words;
-  }
-}
-
-const color = ([red, green, blue]) => red | (green << 8) | (blue << 16);
-const at = (x, y) => (x | (y << 16)) >>> 0;
 const block = (rgb, x, y, width, height) => [(0x60000000 | color(rgb)) >>> 0, at(x, y), at(width, height)];
 
 /** The 16 x 16 pattern, 15 bits a pixel, two pixels a word: rings in two colours. */
@@ -133,9 +70,7 @@ export function ps1Demo({ hz = 60, stopAfter = 0 } = {}) {
 
   const a = new Assembler();
   a.li(IO, 0x1f801000);
-  // The lists follow the code, whose length is known once it is written.
-  const listAt = a.words.length;
-  a.li(LIST, 0);
+  a.la(LIST, "lists");
   a.label("control");
   a.lw(T0, 0, LIST);
   a.addiu(LIST, LIST, 4);
@@ -185,8 +120,7 @@ export function ps1Demo({ hz = 60, stopAfter = 0 } = {}) {
   a.beq(T0, ZERO, "wait");
   a.addiu(T0, ZERO, -2);
   a.sw(T0, 0x070, IO);
-  const sceneAt = a.words.length;
-  a.li(LIST, 0);
+  a.la(LIST, "scene");
   a.addiu(FRAMES, FRAMES, 1);
   a.li(T4, stopAfter || 0xffffffff);
   a.bne(FRAMES, T4, "packet");
@@ -194,26 +128,10 @@ export function ps1Demo({ hz = 60, stopAfter = 0 } = {}) {
   a.li(T0, 0xa0);
   a.jr(T0);
 
-  const code = a.finish();
   const packets = (list) => list.flatMap((words) => [words.length, ...words]);
-  const lists = [...control, ...packets(setup), ...packets(scene), 0];
-  const address = (index) => LOAD + (code.length + index) * 4;
-  const patch = (at, value) => {
-    code[at] |= value >>> 16;
-    code[at + 1] |= value & 0xffff;
-  };
-  patch(listAt, address(0));
-  patch(sceneAt, address(control.length + packets(setup).length));
-
-  const body = [...code, ...lists];
-  const size = Math.ceil((body.length * 4) / 2048) * 2048;
-  const file = new Uint8Array(2048 + size);
-  const view = new DataView(file.buffer);
-  file.set(new TextEncoder().encode("PS-X EXE"));
-  view.setUint32(0x10, LOAD, true); // where it starts
-  view.setUint32(0x18, LOAD, true); // where it is loaded
-  view.setUint32(0x1c, size, true);
-  view.setUint32(0x30, 0x801ffff0, true); // the stack
-  body.forEach((word, i) => view.setUint32(2048 + i * 4, word, true));
-  return file;
+  a.label("lists");
+  a.data([...control, ...packets(setup)]);
+  a.label("scene");
+  a.data([...packets(scene), 0]);
+  return a.finish();
 }

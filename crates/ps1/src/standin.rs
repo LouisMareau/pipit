@@ -9,7 +9,7 @@
 //! program has not put a handler of its own at the vector.
 
 use crate::memory::Bus;
-use pipit_mips::{cause, code, Cpu};
+use pipit_mips::{cause, code, Cpu, Gte};
 use serde::{Deserialize, Serialize};
 
 /// Why a program is not running any more.
@@ -121,7 +121,11 @@ fn exception(cpu: &mut Cpu, bus: &mut Bus) -> Option<Stop> {
             let word = |n: u32| bus.peek_word(block.wrapping_add(4 * n)).unwrap_or(0);
             let handler = word(0);
             let registers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(word);
-            let Cpu { gpr, hi, lo, sr, epc, .. } = *cpu;
+            let Cpu { gpr, hi, lo, sr, mut epc, .. } = *cpu;
+            // A command of the geometry coprocessor has run already (psx-spx).
+            if !in_slot && bus.peek_word(epc).is_some_and(Gte::is_command) {
+                epc = epc.wrapping_add(4);
+            }
             bus.interrupts = Interrupts { block, gpr, hi, lo, sr, epc };
             for (at, value) in BLOCK.into_iter().zip(registers) {
                 cpu.gpr[at] = value;
@@ -174,7 +178,7 @@ fn text_at(bus: &Bus, addr: u32) -> impl Iterator<Item = u8> + '_ {
     (0..PRINT_LIMIT as u32).map_while(move |i| bus.peek(addr.wrapping_add(i)).filter(|&b| b != 0))
 }
 
-/// Formats what the nugget tests use: `%s`, `%d`, `%x`, the last two also with
+/// Formats what the nugget tests use: `%c`, `%s`, `%d`, `%x`, the last two also with
 /// `l`, a width and a leading 0, `%-20s`, and `%%`. Anything else is printed as it stands.
 fn print(cpu: &Cpu, bus: &Bus) -> Vec<u8> {
     // Arguments 1 to 3 are in registers, the rest on the stack behind the room
@@ -225,6 +229,7 @@ fn print(cpu: &Cpu, bus: &Bus) -> Vec<u8> {
                 if zeros { format!("{value:0width$x}") } else { format!("{value:width$x}") }
                     .into_bytes()
             }
+            Some(b'c') if digits + long == 0 => vec![argument() as u8],
             Some(b'%') if digits + long == 0 => vec![b'%'],
             _ => {
                 out.push(b'%');
@@ -247,13 +252,16 @@ mod tests {
         let mut cpu = Cpu::new();
         let mut bus = Bus::new();
         let mut put = |at: usize, text: &[u8]| bus.ram[at..at + text.len()].copy_from_slice(text);
-        put(0x1000, b"%-6s|%d%% %08lx|%5ld|%lx %q %-5d 50%\0");
+        put(0x1000, b"%-6s|%d%% %08lx|%5ld|%lx %c %q %-5d 50%\0");
         put(0x2000, b"text\0");
-        put(0x3010, &[(-12i32).to_le_bytes(), 0xABCDi32.to_le_bytes()].concat());
+        put(
+            0x3010,
+            &[(-12i32).to_le_bytes(), 0xABCDi32.to_le_bytes(), 0x4Ei32.to_le_bytes()].concat(),
+        );
         cpu.gpr[A0..A0 + 4].copy_from_slice(&[0x1000, 0x2000, 50, 0x1F]);
         cpu.gpr[SP] = 0x3000;
         let text = String::from_utf8(print(&cpu, &bus)).unwrap();
-        assert_eq!(text, "text  |50% 0000001f|  -12|abcd %q %-5d 50%");
+        assert_eq!(text, "text  |50% 0000001f|  -12|abcd N %q %-5d 50%");
     }
 
     #[test]

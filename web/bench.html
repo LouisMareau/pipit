@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#14161c" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <title>Pipit speed check</title>
+    <style>
+      :root { color-scheme: dark; font: 1rem/1.5 system-ui, sans-serif; background: #14161c; color: #e8eaef; }
+      body { max-width: 40rem; margin: 0 auto; padding: 1.25rem; }
+      h1 { font-size: 1.4rem; margin: 0 0 0.5rem; }
+      button { font: inherit; font-weight: 600; min-height: 3rem; padding: 0 1.5rem; border: 0; border-radius: 8px; background: #5fd3bc; color: #0d1a17; }
+      button:disabled { opacity: 0.5; }
+      textarea { box-sizing: border-box; width: 100%; height: 24rem; margin-top: 0.75rem; padding: 0.75rem; border: 0; border-radius: 8px; background: #1d2027; color: inherit; font: 0.85rem/1.5 ui-monospace, monospace; }
+      small { color: #a5aaba; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Pipit speed check</h1>
+    <p>This runs a heavy PlayStation scene and times it. It takes about half a minute, longer on a slow device. Keep this page open and the screen on.</p>
+    <button id="start">Start</button>
+    <p id="status" role="status"></p>
+    <section id="done" hidden>
+      <button id="copy">Copy the result</button>
+      <textarea id="result" readonly aria-label="Result" spellcheck="false"></textarea>
+    </section>
+    <p><small>Timed for each frame: the processor, the 3D unit, the software picture, and copying the picture out. Not timed: showing it on the screen, and sound, which Pipit does not have for PlayStation yet. Nothing is sent anywhere.</small></p>
+    <script type="module" src="/src/bench.ts"></script>
+  </body>
+</html>

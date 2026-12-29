@@ -154,7 +154,7 @@ fn run(data: &[u8]) -> (u32, Option<String>) {
         let mut cpu = start.cpu();
         let mut bus =
             CaseBus { opcode, memory: reads, read: BTreeMap::new(), written: BTreeMap::new() };
-        let config = Config { cop2: false, ..Config::PLAYSTATION };
+        let config = Config { gte: false, ..Config::PLAYSTATION };
         Interpreter.run(&config, &mut cpu, &mut bus, 0, Grain::Instruction);
 
         let expected = end.cpu();

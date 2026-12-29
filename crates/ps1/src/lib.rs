@@ -1,12 +1,13 @@
-//! PlayStation emulation core, still being built: the processor (`pipit-mips`)
-//! with its memory, interrupts, DMA, counters, the clock of the screen and the
-//! graphics chip, running console programs that print text and draw into video
-//! memory, of which a part is shown. There is no sound, disc, controller or BIOS.
+//! PlayStation emulation core, still being built: the processor with its geometry
+//! coprocessor (`pipit-mips`), memory, interrupts, DMA, counters, the clock of the
+//! screen and the graphics chip, running console programs that print text and draw
+//! into video memory, of which a part is shown. There is no sound, disc, controller
+//! or BIOS.
 //!
-//! The design and its reasons are in `docs/research/ps1-core-design.md` and
-//! `docs/research/ps1-video-design.md`, the sources in `docs/sources.md`. Comments
-//! name them briefly: "psx-spx", and "nugget" for what its tests measured on
-//! consoles or expect.
+//! The design and its reasons are in `docs/research/ps1-core-design.md`,
+//! `ps1-video-design.md` and `ps1-3d-design.md` there, the sources in
+//! `docs/sources.md`. Comments name them briefly: "psx-spx", and "nugget" for what
+//! its tests measured on consoles or expect.
 
 pub mod compare;
 pub mod dma;
@@ -18,6 +19,7 @@ pub mod memory;
 mod placeholders;
 pub mod report;
 mod screen;
+pub mod speed;
 mod standin;
 pub mod timers;
 pub mod video;
@@ -33,7 +35,7 @@ pub use standin::Stop;
 use pipit_common::snapshot;
 use serde::{Deserialize, Serialize};
 
-const STATE_FORMAT: snapshot::Format = snapshot::Format { magic: *b"PIPS", version: 2 };
+const STATE_FORMAT: snapshot::Format = snapshot::Format { magic: *b"PIPS", version: 3 };
 
 /// Everything a save state holds. There is deliberately no place in it for a
 /// backend or a renderer: what they keep can always be made again.

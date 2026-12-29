@@ -1,4 +1,4 @@
-//! Runs nugget's processor, transfer, timer and drawing test programs and compares
+//! Runs nugget's processor, transfer, timer, drawing and geometry test programs and compares
 //! every case with the recorded results. The programs are not part of the repository:
 //! `scripts/build-ps1-tests.sh` builds them.
 
@@ -82,6 +82,29 @@ fn raster_cull_disambiguation() {
     compare("raster-cull-disambiguation", &measured.map(|(name, s)| (name.to_string(), s)));
 }
 
+/// This one prints a letter per command, input and distance between write and use,
+/// and counts those that are not what six consoles gave.
+#[test]
+fn gte_write_to_use() {
+    let Some((stop, text)) = run("gte/write-to-use", MAX_INSTRUCTIONS) else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&text);
+    let mismatches = ["GWU-PASS mismatches=", "GWU-FAIL mismatches="]
+        .iter()
+        .find_map(|name| text.rsplit_once(name)?.1.lines().next()?.trim().parse().ok());
+    let finishes = text.contains("GWU-DONE cells=271 blind=0 ") && matches!(stop, Stop::Exited(_));
+    let mut measured = Vec::new();
+    match mismatches {
+        Some(count) if finishes => {
+            measured.push(("finishes".to_string(), Score::Pass));
+            measured.push(("mismatches".to_string(), Score::Differ(count)));
+        }
+        _ => measured.push(("finishes".to_string(), Score::Fail)),
+    }
+    compare("gte-write-to-use", &measured);
+}
+
 macro_rules! programs {
     ($($name:ident: $suite:literal, $file:literal, $max:expr;)*) => {
         $(#[test]
@@ -104,6 +127,10 @@ programs! {
     dma_edges: "dma-edges", "dma/edges", 4_000_000_000;
     timers: "timers-timers", "timers/timers", MAX_INSTRUCTIONS;
     timers_irq_modes: "timers-irq-modes", "timers/irq-modes", MAX_INSTRUCTIONS;
+    gte: "gte-gte", "gte/gte", MAX_INSTRUCTIONS;
+    gte_read_delay: "gte-read-delay", "gte/read-delay", MAX_INSTRUCTIONS;
+    gte_store_delay_branch: "gte-store-delay-branch", "gte/store-delay-branch", MAX_INSTRUCTIONS;
+    gte_store_results: "gte-store-results", "gte/store-results", MAX_INSTRUCTIONS;
     raster_abr_matrix: "raster-abr-matrix", "raster/abr-matrix", MAX_INSTRUCTIONS;
     raster_affine: "raster-affine", "raster/affine", MAX_INSTRUCTIONS;
     raster_cross_primitive_mask: "raster-cross-primitive-mask", "raster/cross-primitive-mask", MAX_INSTRUCTIONS;

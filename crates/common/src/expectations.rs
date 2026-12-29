@@ -17,7 +17,8 @@ pub enum Score {
     Pass,
     /// How many of a test's 1,000 cases passed.
     Count(u32),
-    /// How many pixels of a picture are wrong, written `d12`. Fewer is better.
+    /// How many pixels of a picture, or cases of a program that only counts them, are
+    /// wrong, written `d12`. Fewer is better.
     Differ(u32),
 }
 

@@ -3,8 +3,9 @@
 //! few opcodes written in the test.
 
 use core::mem::{offset_of, size_of};
+use pipit_mips::gte::MOST_PENDING;
 use pipit_mips::{
-    cause, code, sr, Backend, Bus, BusError, Config, Cpu, Grain, ICache, Interpreter, BCC,
+    cause, code, sr, Backend, Bus, BusError, Config, Cpu, Grain, Gte, ICache, Interpreter, BCC,
 };
 
 const START: u32 = 0x1000;
@@ -20,8 +21,8 @@ struct TestBus {
     fetches: Vec<(u32, u32)>,
     accesses: u32,
     handle_breaks: bool,
-    cop2: Vec<(u32, bool, u32)>,
-    commands: Vec<u32>,
+    /// Cycles a fetch takes beyond the instruction's own.
+    fetch_cost: u64,
 }
 
 impl TestBus {
@@ -62,12 +63,13 @@ impl Bus for TestBus {
 
     fn fetch(
         &mut self,
-        _: &mut u64,
+        clock: &mut u64,
         addr: u32,
         want: u32,
         out: &mut [u32; 4],
     ) -> Result<u32, BusError> {
         self.fetches.push((addr, want));
+        *clock += self.fetch_cost;
         let count = want.min(self.burst);
         for i in 0..count {
             out[i as usize] = self.word(physical(addr)? + 4 * i);
@@ -84,18 +86,6 @@ impl Bus for TestBus {
             cpu.jump(cpu.gpr[2]);
         }
         self.handle_breaks
-    }
-
-    fn cop2_read(&mut self, _: &mut u64, reg: u32, control: bool) -> u32 {
-        0x200 + reg + if control { 0x100 } else { 0 }
-    }
-
-    fn cop2_write(&mut self, _: &mut u64, reg: u32, control: bool, value: u32) {
-        self.cop2.push((reg, control, value));
-    }
-
-    fn cop2_command(&mut self, _: &mut u64, command: u32) {
-        self.commands.push(command);
     }
 }
 
@@ -118,8 +108,7 @@ fn machine(program: &[u32]) -> Machine {
         fetches: Vec::new(),
         accesses: 0,
         handle_breaks: false,
-        cop2: Vec::new(),
-        commands: Vec::new(),
+        fetch_cost: 0,
     };
     let mut m = Machine { config: Config::PLAYSTATION, cpu, bus };
     m.put(START, program);
@@ -613,39 +602,231 @@ fn a_coprocessor_that_is_off_says_which_one() {
     }
 }
 
+const GTE_ON: u32 = sr::CU0 << 2;
+const IR1: u32 = 9;
+const MAC1: u32 = 25;
+/// Takes 5 cycles and squares IR1 to IR3 into MAC1 to MAC3.
+const SQR: u32 = 0x4A00_0028;
+
+fn mfc2(rt: u32, reg: u32) -> u32 {
+    0x4800_0000 | rt << 16 | reg << 11
+}
+fn cfc2(rt: u32, reg: u32) -> u32 {
+    0x4840_0000 | rt << 16 | reg << 11
+}
+fn mtc2(rt: u32, reg: u32) -> u32 {
+    0x4880_0000 | rt << 16 | reg << 11
+}
+fn ctc2(rt: u32, reg: u32) -> u32 {
+    0x48C0_0000 | rt << 16 | reg << 11
+}
+fn lwc2(reg: u32, offset: u32) -> u32 {
+    i(0x32, 0, reg, offset)
+}
+fn swc2(reg: u32, offset: u32) -> u32 {
+    i(0x3A, 0, reg, offset)
+}
+
+/// `before`, then `gap` times no operation, then `after`, with coprocessor 2 on.
+fn with_gap(before: &[u32], gap: usize, after: &[u32]) -> Machine {
+    let mut m = machine(&[before, &vec![NOP; gap], after].concat());
+    m.cpu.sr = GTE_ON;
+    m
+}
+
 #[test]
 fn coprocessor_2_needs_the_status_bit_and_the_configuration() {
-    let on = sr::CU0 << 2;
     let program = [
-        0x4802_1800,           // MFC2 r2, 3
-        0x4844_2800,           // CFC2 r4, 5
-        0x4886_3800,           // MTC2 r6, 7
-        0x48C6_4000,           // CTC2 r6, 8
-        0x4A18_0001,           // command 180001h
-        i(0x32, 0, 9, 0x100),  // LWC2 9
-        i(0x3A, 0, 10, 0x104), // SWC2 10
+        mtc2(6, 30),
+        ctc2(6, 5),
+        lwc2(0, 0x100),
+        SQR,
+        mfc2(2, 30),
+        cfc2(4, 5),
+        swc2(0, 0x104),
+        NOP,
     ];
     let mut m = machine(&program);
-    m.cpu.sr = on;
+    m.cpu.sr = GTE_ON;
     m.cpu.gpr[6] = 66;
     m.bus.set_word(0x100, 99);
-    m.steps(7);
-    assert_eq!((m.cpu.gpr[2], m.cpu.gpr[4]), (0x203, 0x305));
-    assert_eq!(m.bus.cop2, [(7, false, 66), (8, true, 66), (9, false, 99)]);
-    assert_eq!(m.bus.commands, [0x18_0001]);
-    assert_eq!(m.bus.word(0x104), 0x20A);
+    m.steps(8);
+    assert_eq!((m.cpu.gpr[2], m.cpu.gpr[4], m.bus.word(0x104)), (66, 66, 99));
+    assert_eq!(m.cpu.gte.commands, 1);
 
-    for opcode in program {
-        for (status, cop2) in [(0, true), (on, false)] {
-            let mut m = machine(&[opcode]);
-            m.config.cop2 = cop2;
+    for opcode in &program[..7] {
+        for (status, gte) in [(0, true), (GTE_ON, false)] {
+            let mut m = machine(&[*opcode]);
+            m.config.gte = gte;
             m.cpu.sr = status;
             m.steps(1);
             m.raised(code::COPROCESSOR, START);
             assert_eq!(m.cpu.cause >> 28 & 3, 2);
-            assert!(m.bus.cop2.is_empty() && m.bus.commands.is_empty());
+            assert!(m.cpu.gte == Gte::new() && m.bus.accesses == 0);
         }
     }
+}
+
+// The delays below are nugget's measurements, as `gte/delays.rs` names them.
+
+#[test]
+fn a_coprocessor_2_register_is_new_after_two_instructions() {
+    // Data register 0 and control register 5 are plain 32-bit registers.
+    let data = [mfc2(2, 0), swc2(0, 0x104)];
+    let writes = [(mtc2(6, 0), data), (lwc2(0, 0x100), data), (ctc2(6, 5), [cfc2(2, 5); 2])];
+    for (write, reads) in writes {
+        for read in reads {
+            for gap in 0..4 {
+                let mut m = with_gap(&[write], gap, &[read, NOP]);
+                m.cpu.gte.write(0, false, 2);
+                m.cpu.gte.write(5, true, 2);
+                m.cpu.gpr[6] = 3;
+                m.bus.set_word(0x100, 3);
+                m.steps(gap as u32 + 3);
+                let seen = m.cpu.gpr[2] | m.bus.word(0x104);
+                let expected = if gap < 2 { 2 } else { 3 };
+                assert_eq!(seen, expected, "{write:08X}, {gap} between, {read:08X}");
+                assert_eq!(m.cpu.clock, u64::from(gap as u32) + 3, "no access waits");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_branch_and_its_slot_count_between_a_write_and_its_use() {
+    for (gap, expected) in [(0, 2), (1, 2), (2, 3)] {
+        let mut m = with_gap(&[j(0x2000), mtc2(6, IR1)], 0, &[]);
+        let target = [vec![NOP; gap], vec![mfc2(2, IR1), NOP]].concat();
+        m.put(0x2000, &target);
+        m.cpu.gte.write(IR1, false, 2);
+        m.cpu.gpr[6] = 3;
+        m.steps(gap as u32 + 4);
+        assert_eq!(m.cpu.gpr[2], expected, "written in the slot, {gap} between");
+    }
+    let mut m = with_gap(&[mtc2(6, IR1), j(0x2000), mfc2(2, IR1)], 0, &[]);
+    m.cpu.gte.write(IR1, false, 2);
+    m.cpu.gpr[6] = 3;
+    m.steps(4);
+    assert_eq!(m.cpu.gpr[2], 2, "read in the slot");
+}
+
+#[test]
+fn the_colour_register_reaches_ir3_before_ir1_and_ir2() {
+    for (reg, needs) in [(IR1, 3), (IR1 + 1, 3), (IR1 + 2, 2)] {
+        for gap in 0..5 {
+            let mut m = with_gap(&[mtc2(6, 28)], gap, &[mfc2(2, reg), NOP]);
+            m.cpu.gpr[6] = 0x7FFF;
+            m.steps(gap as u32 + 3);
+            let expected = if gap < needs { 0 } else { 0xF80 };
+            assert_eq!(m.cpu.gpr[2], expected, "register {reg}, {gap} between");
+        }
+    }
+}
+
+#[test]
+fn slow_code_leaves_only_the_next_instruction_behind() {
+    for (gap, expected) in [(0, 2), (1, 3)] {
+        for (read, reg) in [(mfc2(2, IR1), None), (SQR, Some(MAC1))] {
+            let mut m = with_gap(&[mtc2(6, IR1)], gap, &[read, NOP]);
+            m.bus.fetch_cost = 5;
+            m.cpu.gte.write(IR1, false, 2);
+            m.cpu.gpr[6] = 3;
+            m.steps(gap as u32 + 3);
+            match reg {
+                None => assert_eq!(m.cpu.gpr[2], expected, "{gap} between"),
+                Some(reg) => assert_eq!(m.cpu.gte.read(reg, false), expected * expected),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_command_needs_some_inputs_earlier_than_others() {
+    for (i, needs) in [(0, 2), (1, 1), (2, 0)] {
+        for gap in 0..4 {
+            let mut m = with_gap(&[mtc2(6, IR1 + i)], gap, &[SQR, mfc2(2, IR1 + i), NOP]);
+            m.cpu.gte.write(IR1 + i, false, 2);
+            m.cpu.gpr[6] = 3;
+            m.steps(gap as u32 + 4);
+            let expected = if gap < needs { 4 } else { 9 };
+            assert_eq!(m.cpu.gte.read(MAC1 + i, false), expected, "IR{}, {gap} between", i + 1);
+            // A write the command did not wait for lands on top of its result.
+            let left = if gap < needs { 3 } else { 9 };
+            assert_eq!(m.cpu.gpr[2], left, "IR{}, {gap} between", i + 1);
+        }
+    }
+}
+
+#[test]
+fn many_writes_in_a_row_all_arrive() {
+    let writes = [mtc2(6, 28), mtc2(7, 28), mtc2(6, 28), mtc2(7, 28), mtc2(6, 28), mtc2(7, 15)];
+    let mut m = with_gap(&writes, 3, &[mfc2(2, 29), mfc2(3, 15), NOP]);
+    m.cpu.gpr[6] = 0x1234;
+    m.cpu.gpr[7] = 0x4321;
+    m.steps(12);
+    assert_eq!((m.cpu.gpr[2], m.cpu.gpr[3]), (0x1234, 0x4321));
+    assert_eq!(m.cpu.gte.pending_count, 0);
+}
+
+#[test]
+fn what_needs_a_command_finished_waits_for_it() {
+    // SQR takes 5 cycles; with one left nothing waits any more.
+    for (gap, wait) in [(0, 5), (1, 4), (2, 3), (3, 2), (4, 0), (5, 0), (6, 0)] {
+        for waits in [mfc2(2, 0), cfc2(2, 0), swc2(0, 0x100), SQR] {
+            let mut m = with_gap(&[SQR], gap, &[waits]);
+            m.steps(gap as u32 + 2);
+            assert_eq!(m.cpu.clock, gap as u64 + 2 + wait, "{waits:08X}, {gap} between");
+        }
+        for goes_on in [mtc2(2, 0), ctc2(2, 0), lwc2(0, 0x100), NOP] {
+            let mut m = with_gap(&[SQR], gap, &[goes_on]);
+            m.steps(gap as u32 + 2);
+            assert_eq!(m.cpu.clock, gap as u64 + 2, "{goes_on:08X}, {gap} between");
+        }
+    }
+}
+
+#[test]
+fn an_interrupt_in_front_of_a_command_lets_it_run() {
+    let interrupted = |program: &[u32], steps: u32, status: u32| {
+        let mut m = machine(program);
+        m.cpu.sr = LINE_ON | status;
+        m.steps(steps);
+        m.bus.line = true;
+        m.steps(1);
+        m
+    };
+    let m = interrupted(&[SQR, NOP], 0, GTE_ON);
+    m.raised(code::INTERRUPT, START);
+    assert_eq!((m.cpu.gte.commands, m.cpu.instructions, m.cpu.clock), (1, 1, 1));
+
+    // In a delay slot as well, although the branch will run again.
+    let m = interrupted(&[j(0x2000), SQR], 1, GTE_ON);
+    assert_eq!((m.cpu.epc, m.cpu.cause & cause::BD, m.cpu.gte.commands), (START, cause::BD, 1));
+
+    // Not a move, and not a command that would be refused.
+    for (opcode, status) in [(mtc2(2, 0), GTE_ON), (SQR, 0)] {
+        let m = interrupted(&[opcode], 0, status);
+        m.raised(code::INTERRUPT, START);
+        assert_eq!((m.cpu.gte.commands, m.cpu.instructions), (0, 0));
+    }
+}
+
+#[test]
+fn a_state_saved_during_a_command_and_a_write_continues_the_same() {
+    let program = [mtc2(6, IR1), SQR, mtc2(7, IR1 + 1), mfc2(2, MAC1), mfc2(3, IR1), mfc2(4, 10)];
+    let mut m = with_gap(&program, 0, &[]);
+    m.cpu.gte.write(IR1, false, 2);
+    (m.cpu.gpr[6], m.cpu.gpr[7]) = (3, 5);
+    m.steps(3);
+    assert!(m.cpu.gte.pending_count > 0 && m.cpu.gte.ready_at > m.cpu.clock);
+    let saved = bincode::serialize(&m.cpu).unwrap();
+
+    let mut again = with_gap(&program, 0, &[]);
+    again.cpu = bincode::deserialize(&saved).unwrap();
+    m.steps(5);
+    again.steps(5);
+    assert_eq!((m.cpu.gpr[2], m.cpu.gpr[3], m.cpu.gpr[4]), (4, 3, 5));
+    assert!(again.cpu == m.cpu);
 }
 
 #[test]
@@ -946,7 +1127,10 @@ fn the_layout_is_fixed() {
     assert_eq!(offset_of!(Cpu, instructions), 224);
     assert_eq!(offset_of!(Cpu, icache) + offset_of!(ICache, tags), 232);
     assert_eq!(offset_of!(Cpu, icache) + offset_of!(ICache, code), 1256);
-    assert_eq!(size_of::<Cpu>(), 5352);
+    assert_eq!(offset_of!(Cpu, gte), 5352);
+    assert_eq!(offset_of!(Gte, control), 128);
+    assert_eq!(offset_of!(Gte, pending), 256);
+    assert_eq!(size_of::<Cpu>(), 5352 + 256 + 32 * MOST_PENDING + 24);
 }
 
 #[test]

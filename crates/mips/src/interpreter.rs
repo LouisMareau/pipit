@@ -3,6 +3,7 @@
 //! Encodings are the MIPS I ones (IDT's instruction reference, table 3.2).
 
 use crate::cop0::{Place, Trap};
+use crate::gte::{Gte, Moment};
 use crate::{code, sr, Backend, Bus, BusError, Config, Cpu, Grain, ICache, BCC, BCC_MASK};
 
 /// Runs one instruction at a time and keeps no state of its own.
@@ -71,6 +72,7 @@ impl<B: Bus> Backend<B> for Interpreter {
 fn step<B: Bus>(config: &Config, cpu: &mut Cpu, bus: &mut B, interrupts: bool) -> Step {
     let place = Place::of(cpu);
     let mut step = Step { opcode: 0, in_slot: place.branch != 0, event: false };
+    let mut interrupt_behind = false;
     let fetched = if cpu.bus_error != 0 {
         // Consoles report a data bus error with the address after the access
         // (nugget `bus-boundary`, four models). An access in a delay slot was not
@@ -78,10 +80,15 @@ fn step<B: Bus>(config: &Config, cpu: &mut Cpu, bus: &mut B, interrupts: bool) -
         cpu.bus_error = 0;
         Err(Trap::new(code::BUS_DATA))
     } else if interrupts && cpu.interrupt_due(bus.irq_line()) {
-        // For the card that builds the geometry coprocessor: when the instruction
-        // here is one of its commands, the command must still run, although EPC
-        // points at it (psx-spx, "Interrupts vs GTE Commands").
-        Err(Trap::new(code::INTERRUPT))
+        // A command of the geometry coprocessor still runs, although EPC points at
+        // it (psx-spx, "Interrupts vs GTE Commands"), so handlers skip it when they
+        // return. That a delay slot is no exception to this is an assumption.
+        interrupt_behind = gte_command_next(config, cpu, bus);
+        if interrupt_behind {
+            fetch(cpu, bus)
+        } else {
+            Err(Trap::new(code::INTERRUPT))
+        }
     } else {
         fetch(cpu, bus)
     };
@@ -97,6 +104,10 @@ fn step<B: Bus>(config: &Config, cpu: &mut Cpu, bus: &mut B, interrupts: bool) -
         }
     };
     match result {
+        Ok(_) if interrupt_behind => {
+            cpu.raise(&place, Trap::new(code::INTERRUPT));
+            step.event = true;
+        }
         Ok(event) => step.event = event,
         Err(trap) => {
             cpu.raise(&place, trap);
@@ -107,6 +118,21 @@ fn step<B: Bus>(config: &Config, cpu: &mut Cpu, bus: &mut B, interrupts: bool) -
     // one is charged the same, which nobody measured.
     cpu.clock += 1;
     step
+}
+
+/// Whether the instruction about to run is a command the geometry coprocessor will
+/// take. Looks without fetching, so an interrupt costs the same as elsewhere.
+#[cold]
+fn gte_command_next<B: Bus>(config: &Config, cpu: &Cpu, bus: &mut B) -> bool {
+    let pc = cpu.pc;
+    if !config.gte || cpu.sr & sr::CU0 << 2 == 0 || pc & 3 != 0 || outside_user_area(cpu, pc) {
+        return false;
+    }
+    let opcode = cpu.icache.peek(pc, cpu.bcc).or_else(|| {
+        let mut words = [0; 4];
+        bus.fetch(&mut 0, pc, 1, &mut words).ok().map(|_| words[0])
+    });
+    opcode.is_some_and(Gte::is_command)
 }
 
 #[inline]
@@ -315,13 +341,16 @@ impl<B: Bus> Instruction<'_, B> {
                 self.need_cop2(config)?;
                 let addr = self.aligned(4, code::ADDRESS_LOAD)?;
                 if let Some(value) = self.read(addr, 4) {
-                    self.bus.cop2_write(&mut self.cpu.clock, to, false, value);
+                    let now = self.now();
+                    self.cpu.gte.write_at(now, to, false, value);
                 }
             }
             0x3A => {
                 self.need_cop2(config)?;
                 let addr = self.aligned(4, code::ADDRESS_STORE)?;
-                let value = self.bus.cop2_read(&mut self.cpu.clock, to, false);
+                self.wait_for_gte();
+                let now = self.now();
+                let value = self.cpu.gte.read_at(now, to, false);
                 return Ok(self.write(addr, 4, value));
             }
             // LWCz and SWCz of the coprocessors without data registers: refused
@@ -583,10 +612,23 @@ impl<B: Bus> Instruction<'_, B> {
     }
 
     fn need_cop2(&self, config: &Config) -> Result<(), Trap> {
-        if !config.cop2 {
+        if !config.gte {
             return Err(Trap::unusable(2));
         }
         self.need_enabled()
+    }
+
+    /// This instruction, for the geometry coprocessor.
+    #[inline]
+    fn now(&self) -> Moment {
+        Moment { clock: self.cpu.clock, instruction: self.cpu.instructions }
+    }
+
+    /// Reading from the geometry coprocessor or giving it a command waits until the
+    /// one before is over.
+    #[inline]
+    fn wait_for_gte(&mut self) {
+        self.cpu.clock = self.cpu.gte.free_at(self.cpu.clock);
     }
 
     /// `BCzF` and `BCzT`. No coprocessor drives its condition, which reads false:
@@ -640,15 +682,24 @@ impl<B: Bus> Instruction<'_, B> {
     fn cop2(&mut self, config: &Config) -> Result<(), Trap> {
         self.need_cop2(config)?;
         let reg = self.rd_field();
-        let clock = &mut self.cpu.clock;
         match self.opcode >> 21 & 31 {
             field @ (0 | 2) => {
-                let value = self.bus.cop2_read(clock, reg, field == 2);
+                self.wait_for_gte();
+                let now = self.now();
+                let value = self.cpu.gte.read_at(now, reg, field == 2);
                 self.start_load(value);
             }
-            field @ (4 | 6) => self.bus.cop2_write(clock, reg, field == 6, self.rt),
+            // A write waits for nothing.
+            field @ (4 | 6) => {
+                let now = self.now();
+                self.cpu.gte.write_at(now, reg, field == 6, self.rt);
+            }
             8 => self.cop_branch(),
-            16..=31 => self.bus.cop2_command(clock, self.opcode & 0x01FF_FFFF),
+            16..=31 => {
+                self.wait_for_gte();
+                let now = self.now();
+                self.cpu.gte.command_at(now, self.opcode);
+            }
             // No meaning is documented for the rest; they do nothing here.
             _ => {}
         }

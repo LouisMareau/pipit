@@ -93,6 +93,7 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Licence:** none. Its README says the rights to republish the original were never properly obtained. No licence file was seen, though the file list read was cut short.
 - **Learned:** delays, exception codes and vectors, system registers, multiply and divide times, and the instruction cache with its control register, from the pages on the CPU, the memory map and memory control. For the console around it: which registers exist and how wide a store to them is, the interrupt controller, and the header of a program file, from the pages on the I/O map, interrupts, unpredictable things and CD-ROM file formats. For transfers, counters and the screen clock: the DMA registers, transfer modes and cycles per word (`dmachannels.md`), the counters' modes, clocks and gates (`timers.md`), and the video clocks, lines per field, dot widths, display settings, status bits and the length of each command (`graphicsprocessingunitgpu.md`). For drawing, from the same page: what each command draws, texture pages, windows and colour tables, blending, the dither table, the mask bit, and copies to, from and inside video memory. For the timing and the shown picture, from the same page: the queue of 16 words, when each ready bit is on, the size and place of the picture in each mode, 24-bit pixels and the field rates. It states no drawing times: those in `crates/ps1/src/gpu/cost.rs` are Pipit's own estimates. From `kernelbios.md`: the two calls with which a program takes interrupts (`B0h:19h`, `B0h:17h`). Facts, restated in Pipit's own words. **Never its text.** Anything important is to be confirmed on a console.
 - **Also used for:** the [BIOS facts on start-up and ordinary calls](ps1-bios/facts-calls.md), from `kernelbios.md` and `cdromfileformats.md`, and the [BIOS facts on interrupts, events, threads and timers](ps1-bios/facts-events.md), from `kernelbios.md`, `interrupts.md` and `timers.md`, and the [BIOS facts on the controller port and memory cards](ps1-bios/facts-pad-card.md), from `controllersandmemorycards.md`, `serialinterfacessio.md` and `kernelbios.md`, read on 2026-12-27 through a page-fetching tool.
+- **Also used for:** the geometry coprocessor in `crates/mips/src/gte.rs`, from `geometrytransformationenginegte.md`: its registers and their odd forms, the steps, limits, flags and cycles of each command, and the formula of the division table. Read on 2026-12-28 for the [design](research/ps1-3d-design.md); the code is written from that design, not from the page. From `cpuspecifications.md`: that a command still runs when an interrupt comes in front of it.
 - **Will also be used for:** the rest of the console, under the same rule
 - **Public:** openly published. Its README also says that much of it was taken or reworded from material Sony kept confidential, and warns that work built on it cannot claim to be free of that origin.
 
@@ -105,6 +106,17 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Learned from what the tests expect:** nested delay slots (`cpu`), coprocessor branches (`cop-branch`), cache fills and shared lines (`icache`), the gaps between devices (`io-map`), and how a test prints, reports and ends, with the few BIOS calls it makes (`crates/ps1/src/standin.rs` and `report.rs`)
 - **Used for:** `pipit exe` runs its programs `cpu`, `load-delay` and `icache`. `scripts/build-ps1-tests.sh` builds them outside the project, with the test framework [libcester](https://github.com/pcsx-redux/libcester) (MIT) that nugget pins at `1875a92cb29822999642dfb7bfd881eb1247999a`. `crates/ps1/tests/nugget.rs` checks every case. None of it is in the repository.
 - **Not taken:** any code. The repository's `openbios/` folder was not opened.
+- **Public:** an open repository
+
+### nugget, geometry tests
+
+- **Link:** <https://github.com/pcsx-redux/nugget/tree/8c5f24f27c648ca947f102cf0ec603de82d72a15/tests/gte>
+- **Maker:** PCSX-Redux authors
+- **Licence:** MIT
+- **Read:** 2026-12-28, for the [design](research/ps1-3d-design.md)
+- **Learned:** that every addition is checked against 44 bits (`gte-precision.c`), what the far colour does in `MVMVA` (`gte-farcolor.c`), how registers read back (`gte-regio.c`), and, measured on two consoles, the cycles of each command and what waits for it (`timing`). For `crates/mips/src/gte/delays.rs`: when a write can be read back (`store-delay`, four consoles), which inputs a command needs earlier (the table in `write-to-use/RESULTS.md`, six consoles, whose numbers are restated in code), the delay of the colour register (`read-delay`), and that nothing waits for a last single cycle (`store-results`). The header of `gte.c` says its expectations were checked on a model SCPH-5501.
+- **Used for:** `scripts/build-ps1-tests.sh` builds `gte`, `read-delay`, `store-delay-branch`, `store-results` and `write-to-use`, and `crates/ps1/tests/nugget.rs` checks every case against `tests/expectations/ps1.txt`. The other programs were only read. None of it is in the repository.
+- **Not taken:** any code
 - **Public:** an open repository
 
 ### nugget, transfer and timer tests
@@ -140,6 +152,14 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Results from real hardware:** not stated. Where a picture and nugget disagree, nugget counts.
 - **Public:** an open repository
 
+### ps1-tests, geometry program
+
+- **Link:** `gte/test-all` in the archive of [ps1-tests, drawing programs](#ps1-tests-drawing-programs), with the same maker, licence and rule: linked with PSn00bSDK, so only run, never committed, bundled or shipped
+- **Read:** 2026-12-28
+- **Used for:** its 1,150 cases, 50 for the registers and 50 for each of the 22 commands, were read out of the program by a throwaway tool and compared with `crates/mips/src/gte.rs`. All agreed, FLAG included. `scripts/fetch-ps1-tests.sh` also downloads the program itself, and `crates/ps1/tests/geometry.rs` runs it in the whole console and records how many cases fail. No case is in the repository.
+- **Results from real hardware:** not stated
+- **Public:** an open repository
+
 ### PSn00bSDK
 
 - **Link:** <https://github.com/Lameguy64/PSn00bSDK>, at commit `b0659ad`
@@ -148,6 +168,26 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Read:** 2026-12-27
 - **Learned:** which BIOS calls the start of a program makes, for the stand-in in `crates/ps1/src/standin.rs`
 - **Not taken:** any code
+- **Public:** an open repository
+
+### ps1-tests, turning triangle
+
+- **Link:** `gpu/animated-triangle` in the archive of [ps1-tests, drawing programs](#ps1-tests-drawing-programs), with the same maker, licence and rule: linked with PSn00bSDK, so only run, never committed, bundled or shipped
+- **Read:** 2026-12-28 (run only; its source was not read)
+- **Used for:** `scripts/fetch-ps1-tests.sh` downloads it, and `crates/ps1/tests/models.rs` checks that it runs for 120 frames and that its picture changes
+- **Results from real hardware:** not stated
+- **Public:** an open repository
+
+### ps1-bare-metal, spinning cube
+
+- **Link:** <https://github.com/spicyjpeg/ps1-bare-metal/tree/8acb8d09e98b216e9a2e8d78d390f5c2da16b9a9/src/08_spinningCube>
+- **Maker:** spicyjpeg
+- **Licence:** MIT, "Copyright (c) 2023 spicyjpeg". It contains [printf](https://github.com/mpaland/printf) by Marco Paland (MIT) and arith64 (public domain).
+- **Read:** 2026-12-28: the example, its linker script, its compiler flags and the options of its converter
+- **Used for:** the free 3D demo. `scripts/build-ps1-demo.sh` builds it, unchanged, outside the project; `crates/ps1/tests/models.rs` runs it for 120 frames. The deploy workflow publishes it with its licences as a download beside the web app, `demos/spinning-cube.psexe`. It is not in the repository, not part of the app and not in a screenshot.
+- **Learned:** nothing for Pipit's own code. Pipit's own turning model (`scripts/lib/ps1-cube.mjs`) is another shape, written from psx-spx.
+- **Not taken:** any code. The compiler flags are repeated in the build script.
+- **Results from real hardware:** not stated
 - **Public:** an open repository
 
 ### PeterLemon/PSX, one demo

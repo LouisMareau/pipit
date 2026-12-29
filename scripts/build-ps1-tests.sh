@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Builds nugget's processor, transfer, timer and drawing test programs (MIT) into
+# Builds nugget's processor, transfer, timer, drawing and geometry test programs (MIT) into
 # tests/roms/ps1/nugget (gitignored). Needs Linux or WSL with git, make and Ubuntu's package
 # g++-mipsel-linux-gnu. Run from anywhere: `sh scripts/build-ps1-tests.sh`
 #
@@ -14,7 +14,8 @@ COMMIT=8c5f24f27c648ca947f102cf0ec603de82d72a15
 PREFIX=mipsel-linux-gnu
 TESTS="cpu/cpu cpu/load-delay cpu/icache
   dma/dma dma/list-end-window dma/rewrite2 dma/ram-edge dma/edges
-  timers/timers timers/irq-modes"
+  timers/timers timers/irq-modes
+  gte/gte gte/read-delay gte/store-delay-branch gte/store-results gte/write-to-use"
 RASTER="abr-matrix affine cross-primitive-mask cull-disambiguation cull-thresholds
   dither dither-classes dither-semi edge-walker-precision edge-walker-stress
   edges-clipping gouraud-color line-endpoints-mask-bit lines narrow-area quad-flat
@@ -61,6 +62,7 @@ esac
 /tests/timers/
 /tests/gpu/common/
 /tests/gpu/raster/
+/tests/gte/
 /third_party/libcester
 /common/crt0/args.c
 /common/crt0/crt0.inc

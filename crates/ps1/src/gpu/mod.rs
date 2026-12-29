@@ -15,6 +15,7 @@ mod software;
 mod vram;
 
 pub use command::{Area, Blend, Command, Corner, Depth, Mask, Paint, Texture};
+pub(crate) use software::covered;
 pub use software::Software;
 pub use vram::{Vram, HEIGHT, WIDTH};
 

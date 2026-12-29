@@ -14,7 +14,7 @@ use crate::gpu::Gpu;
 use crate::video::Video;
 use crate::{exe::ExeError, Backend, Bus, Config, Grain, Interpreter, Machine, Ps1};
 use crate::{StateError, Stop};
-use pipit_mips::Cpu;
+use pipit_mips::{Cpu, Gte};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug)]
@@ -304,25 +304,12 @@ fn parts(bus: &Bus) -> (impl PartialEq + '_, impl PartialEq + '_) {
         due,
         memory_control,
         ram_control,
-        cop2,
         interrupts,
         stop,
         text,
     } = bus;
-    let devices = (
-        irq,
-        dma,
-        timers,
-        video,
-        gpu,
-        due,
-        memory_control,
-        ram_control,
-        cop2,
-        interrupts,
-        stop,
-        text,
-    );
+    let devices =
+        (irq, dma, timers, video, gpu, due, memory_control, ram_control, interrupts, stop, text);
     (devices, (ram, scratchpad, vram))
 }
 
@@ -358,7 +345,9 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
         muldiv_ready,
         instructions,
         icache,
+        gte,
     } = &machine.cpu;
+    let Gte { data, control, pending, pending_count, ready_at, commands: gte_commands } = gte;
     let Bus {
         ram: _,
         scratchpad: _,
@@ -372,7 +361,6 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
         due,
         memory_control,
         ram_control,
-        cop2,
         interrupts,
         stop,
         text,
@@ -427,8 +415,8 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
     array("icache.tag[", "]", &icache.tags);
     array("icache.code[", "]", &icache.code);
     array("memory_control[", "]", memory_control);
-    array("cop2.data[", "]", &cop2.data);
-    array("cop2.control[", "]", &cop2.control);
+    array("gte.data[", "]", data);
+    array("gte.control[", "]", control);
     array("dma.address[", "]", &channels.map(|c| c.address));
     array("dma.count[", "]", &channels.map(|c| c.count));
     array("dma.control[", "]", &channels.map(|c| c.control));
@@ -473,6 +461,9 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
         ("clock", clock),
         ("muldiv_ready", muldiv_ready),
         ("instructions", instructions),
+        ("gte.pending_count", pending_count),
+        ("gte.ready_at", ready_at),
+        ("gte.commands", gte_commands),
         ("dma.free_at", free_at),
         ("video.clock", video_clock),
         ("video.phase", phase),
@@ -511,6 +502,9 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
     }
     for (n, counter) in timers.counters.iter().enumerate() {
         out.push((format!("timer[{n}]"), format!("{counter:X?}")));
+    }
+    for (n, write) in pending.iter().enumerate() {
+        out.push((format!("gte.pending[{n}]"), format!("{write:X?}")));
     }
     out.push(("gpu.done_at".into(), format!("{done_at:?}")));
     out.push(("gpu.queue".into(), format!("{queue:X?}")));

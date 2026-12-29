@@ -130,9 +130,9 @@ caches are not modelled: accesses outside the TCMs cost one bus cycle per
 
 ## The PlayStation core (`crates/mips`, `crates/ps1`)
 
-The core runs console programs (`PS-X EXE` files) that print text and draw. There are no sound, discs, controllers, memory cards, geometry processor, video decoder or BIOS, so games do not run. Its front-ends are the web app (the PS1 tab, which the desktop app wraps) and `pipit exe`.
+The core runs console programs (`PS-X EXE` files) that print text and draw, in 3D too. There are no sound, discs, controllers, memory cards, video decoder or BIOS, so games do not run. Its front-ends are the web app (the PS1 tab, which the desktop app wraps) and `pipit exe`.
 
-`crates/mips` is the processor alone, kept apart so that a PlayStation 2 core can use it later: clock speed, revision and the presence of coprocessor 2 are options (`Config`). Memory, its costs, the interrupt line and coprocessor 2 reach it through the `Bus` trait.
+`crates/mips` is the processor alone, kept apart so that a PlayStation 2 core can use it later: clock speed, revision and the presence of the 3D unit (the geometry coprocessor, coprocessor 2) are options (`Config`). Memory, its costs and the interrupt line reach it through the `Bus` trait. The 3D unit is part of the processor, not behind the bus.
 
 | Module | What it holds |
 |--------|---------------|
@@ -140,6 +140,8 @@ The core runs console programs (`PS-X EXE` files) that print text and draw. Ther
 | `mips/src/interpreter.rs` | The instructions, with branch and load delays and the time multiplication and division take |
 | `mips/src/cop0.rs` | Exceptions and interrupts |
 | `mips/src/icache.rs` | The instruction cache |
+| `mips/src/gte.rs` | The 3D unit: its registers and their odd read and write forms, its 22 commands, the limits, overflow flags and division, and how long each command takes |
+| `mips/src/gte/delays.rs` | When a write to the 3D unit takes effect, and what waits for a running command |
 | `ps1/src/memory.rs` | The memory map (RAM, scratchpad, ROM area, device registers) and what each access costs |
 | `ps1/src/irq.rs` | The interrupt controller |
 | `ps1/src/dma.rs` | The memory transfer channels, run in slices with the processor stopped. `Dma<N>` takes the channel count (7 here) and reaches devices through the `Host` trait |
@@ -151,6 +153,7 @@ The core runs console programs (`PS-X EXE` files) that print text and draw. Ther
 | `ps1/src/exe.rs` | Loads a `PS-X EXE` program file |
 | `ps1/src/report.rs` | Reads pass and fail out of what a test program prints |
 | `ps1/src/compare.rs` | Runs two consoles side by side and reports the first difference |
+| `ps1/src/speed.rs` | A renderer that can count its work or leave the drawing out, for the speed measurement; real play goes through it too |
 | `ps1/src/placeholders.rs` | Stand-ins for hardware not built yet |
 | `ps1/src/standin.rs` | Test scaffolding that answers the few BIOS calls the test programs make; not the start of a BIOS |
 
@@ -158,9 +161,21 @@ The core runs console programs (`PS-X EXE` files) that print text and draw. Ther
 
 **Time.** The processor's cycle count is the only clock. Each device says when something next happens in it, the processor runs up to the first of these, and what is due is handled at its own time.
 
+**The 3D unit.** It is switched on by `Config::gte`; without it every instruction for it is refused. Its timing follows what nugget's tests measured on consoles:
+
+- A value read from the unit reaches the processor's register one instruction later, like a load.
+- A value written to it lands late: the instruction right behind the write never sees it.
+- A command may still see the old value of an input written just before. How many instructions have to lie between depends on the command and the register (none, one or two).
+- A command takes a fixed number of cycles. Reading the unit, storing from it and giving it another command wait until it is over; writing to it does not.
+- An interrupt that is due in front of a command lets the command run once, with the return address pointing at it, so the handler has to skip it.
+
+A command takes all its inputs when it is issued. On a console some are read later, so a write while the command runs can change its result there and not here. The unit's registers, its pending writes and the running command are part of the processor's state, so a save state taken in the middle of either continues identically. PlayStation states are now format version 3, and older ones are refused. The reasons are in [research/ps1-3d-design.md](research/ps1-3d-design.md).
+
 **Drawing.** The graphics ports turn what a program writes into a list of plain `Command`s, and only that list reaches the renderer (the `Renderer` trait), so another renderer can replace the software one. Video memory belongs to the console. A command is drawn as soon as the chip takes it, and the chip then stays busy for an estimated time; further words wait in its queue, and a full queue makes the processor or the transfer wait.
 
 **In the web app.** `crates/wasm` runs it in the same worker as the other consoles. Each frame carries its size and rate: the screen keeps a 4:3 shape whatever the size, and the pacer follows 60 or 50 frames a second. Controls that would do nothing (link play, sound, controller, touch, save files, sending to another device) are hidden.
+
+**Measuring speed.** `web/bench.html` is a second page of the web build: it runs a fixed heavy 3D scene (`scripts/lib/ps1-scene.mjs`) in a worker of its own (`platform/bench-worker.ts`) and reports the time per frame (`features/speed.ts`). `pipit bench` runs the same scene natively. See [tests/README.md](../tests/README.md#measure-the-speed).
 
 **The interpreter is the reference.** Running code sits behind the `Backend` trait, so a translator to WebAssembly can be added later. `compare` starts two consoles from the same state and steps them by instruction or by block, checking the processor and devices at every step and the memories every 1,024 steps and at the end. A backend's own data is not part of a save state. There is no translator yet.
 

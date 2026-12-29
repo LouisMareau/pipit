@@ -36,13 +36,14 @@ Checked items are done and covered by tests.
 ## PlayStation core (`crates/mips`, `crates/ps1`, in progress)
 
 - [x] Stage 1, the processor running test programs: an R3000A interpreter with branch and load delays, exceptions, interrupts and the instruction cache; memory, the interrupt controller, DMA channel 6, a program loader and save states; `pipit exe` prints a test program's text and its result; two runs can be compared step by step. nugget's `cpu` passes 23 of 23 and `load-delay` 8 of 8; `icache` passes 20 of 24, the other four waiting for hardware that is not built ([how to run them](../tests/README.md#playstation))
-- [x] Stage 2, pictures, timers and memory transfers: transfers that run in slices, the three counters, the screen clock at about 60 and 50 frames a second, the graphics chip with an exact software renderer and estimated drawing times, and a PS1 tab in the web app with save states. nugget's `dma` (26 of 26), `timers` (33 of 33), `irq-modes` (22 of 22) and all 28 drawing programs pass; 8 of 11 ps1-tests pictures match to the pixel. No free demo made by someone else has been tried yet ([how to add one](getting-started.md#playstation-add-a-program-and-watch-it-draw))
-- [ ] The geometry coprocessor
-- [ ] Controllers
+- [x] Stage 2, pictures, timers and memory transfers: transfers that run in slices, the three counters, the screen clock at about 60 and 50 frames a second, the graphics chip with an exact software renderer and estimated drawing times, and a PS1 tab in the web app with save states. nugget's `dma` (26 of 26), `timers` (33 of 33), `irq-modes` (22 of 22) and all 28 drawing programs pass; 8 of 11 ps1-tests pictures match to the pixel. A free demo made by someone else came with stage 3
+- [x] Stage 3, the 3D unit: the geometry coprocessor as an option of the processor, with its 22 commands, its overflow flags, the delays of its registers and the time its commands take, all in save states. nugget's `gte` passes 167 of 167 and ps1-tests `gte/test-all` 1,150 of 1,150; nugget's `write-to-use` differs in 88 of 1,084 results, for the reasons in `tests/expectations/ps1.txt`. Pipit's own turning model and a free spinning cube made by someone else draw in the web app ([how to add the cube](getting-started.md#the-free-3d-demo-a-spinning-cube))
+- [x] Speed check on a phone: a heavy scene took 15.50 ms in a slow frame on a Samsung Galaxy S24 Ultra in Brave, **over the 10 ms limit**. One phone and one scene ([details](../tests/README.md#measure-the-speed))
+- [ ] Translation to WebAssembly (the interpreter stays the reference), planned before discs because of that figure
+- [ ] Controllers and memory cards
 - [ ] Sound, video decoding and discs
 - [ ] A BIOS of Pipit's own (see [legal.md](legal.md))
 - [ ] Exact memory timing
-- [ ] Translation to WebAssembly (the interpreter stays the reference)
 - [ ] Games
 
 ## Game Boy / Game Boy Color core
