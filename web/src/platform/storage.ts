@@ -230,6 +230,7 @@ function dropGame(t: IDBTransaction, id: string) {
   t.objectStore("states").delete(gameRange(id));
   t.objectStore("settings").delete(lastRunKey(id));
   t.objectStore("settings").delete(stoppedRunKey(id));
+  t.objectStore("settings").delete(replacedKey(id));
 }
 
 // What is remembered of a game's runs, for a problem report: its last one, and the
@@ -392,6 +393,63 @@ export async function setActiveSave(romId: string, saveId: string) {
   });
 }
 
+/**
+ * Where an updated game went: its new entry, and the id each of its saves has
+ * there. Another window may still be running the old build (`writeRunningSave`).
+ */
+interface Replaced {
+  key: string;
+  newId: string;
+  saveIds: Record<string, string>;
+}
+
+const replacedKey = (oldId: string) => `replaced:${oldId}`;
+
+/**
+ * The library entry a running game has now, and the id its save has there:
+ * another window may have updated the game to another build since it started.
+ * Null when it is no longer in the library. `t` covers `roms` and `settings`.
+ */
+async function follow(t: IDBTransaction, romId: string, saveId: string | null): Promise<{ entry: RomEntry; saveId: string | null } | null> {
+  const seen = new Set<string>();
+  for (;;) {
+    const entry = await request<RomEntry | undefined>(t.objectStore("roms").get(romId));
+    if (entry) return { entry, saveId };
+    seen.add(romId);
+    const moved = await request<Replaced | undefined>(t.objectStore("settings").get(replacedKey(romId)));
+    if (!moved || seen.has(moved.newId)) return null;
+    romId = moved.newId;
+    saveId = (saveId && moved.saveIds[saveId]) || null;
+  }
+}
+
+/** Where a running game and its save are in the library now (see `follow`), without writing anything. */
+export async function findRunningGame(romId: string, saveId: string | null): Promise<{ entry: RomEntry; saveId: string | null } | null> {
+  return follow((await open()).transaction(["roms", "settings"], "readonly"), romId, saveId);
+}
+
+/**
+ * Writes the save of a running game, which another window may have changed
+ * since it started. A game updated to another build is followed to its new
+ * entry; a game without a save, or whose save was deleted, starts a new one
+ * rather than losing what it wrote. Returns where the save went, or null, with
+ * nothing written, when the game is no longer in the library.
+ */
+export async function writeRunningSave(romId: string, saveId: string | null, data: ArrayBuffer): Promise<{ romId: string; saveId: string } | null> {
+  return change(["roms", "saveFiles", "settings"], async (t) => {
+    const store = t.objectStore("saveFiles");
+    const running = await follow(t, romId, saveId);
+    if (!running) return null;
+    const { entry } = running;
+    const files = await request<SaveFile[]>(store.getAll(gameRange(entry.id)));
+    const file = files.find((f) => f.saveId === running.saveId) ?? newSaveFile(entry.id, `Save ${files.length + 1}`, null, files);
+    const now = Date.now();
+    store.put({ ...file, data, updatedAt: now });
+    t.objectStore("roms").put({ ...entry, savedAt: now });
+    return { romId: entry.id, saveId: file.saveId };
+  });
+}
+
 /** The picked save's data; null when the game has no save, or the picked one is still empty. */
 export async function getSave(romId: string): Promise<ArrayBuffer | null> {
   return withSaves("readonly", romId, (files, entry) => picked(files, entry)?.data ?? null);
@@ -412,8 +470,8 @@ export async function putSave(romId: string, data: ArrayBuffer) {
 
 /**
  * A newer build of a game took the old one's place: its saves, states and
- * settings move over to the new entry, and the old entry goes: all of it, or
- * nothing when any of it fails.
+ * settings move over to the new entry, and the old entry goes, leaving a record
+ * of where to (`Replaced`): all of it, or nothing when any of it fails.
  */
 export async function replaceRom(oldId: string, newId: string) {
   if (oldId === newId) return;
@@ -430,6 +488,7 @@ export async function replaceRom(oldId: string, newId: string) {
     ]);
     if (!old || !entry) return;
     let activeSave = old.activeSave;
+    const saveIds: Replaced["saveIds"] = {};
     for (const file of oldFiles) {
       // The new entry may hold saves of its own: a clashing id gets a fresh one.
       let saveId = file.saveId;
@@ -437,6 +496,7 @@ export async function replaceRom(oldId: string, newId: string) {
         saveId = newSaveFile(newId, file.name, null, newFiles).saveId;
         if (activeSave === file.saveId) activeSave = saveId;
       }
+      saveIds[file.saveId] = saveId;
       const moved: SaveFile = { ...file, key: saveKey(newId, saveId), romId: newId, saveId };
       saveFiles.put(moved);
       newFiles.push(moved);
@@ -445,6 +505,8 @@ export async function replaceRom(oldId: string, newId: string) {
     const { id: _id, title: _title, gameCode: _code, header: _header, size: _size, activeSave: _active, ...kept } = old;
     roms.put({ ...entry, ...kept, ...(activeSave ? { activeSave } : {}), id: newId });
     dropGame(t, oldId);
+    const replaced: Replaced = { key: replacedKey(oldId), newId, saveIds };
+    t.objectStore("settings").put(replaced);
   });
 }
 
@@ -456,22 +518,36 @@ export interface StateEntry {
   savedAt: number;
 }
 
-export async function putState(romId: string, slot: number, data: ArrayBuffer) {
-  const entry: StateEntry = { key: `${romId}:${slot}`, romId, slot, data, savedAt: Date.now() };
-  await tx("states", "readwrite", (s) => s.put(entry));
+// States belong to the running game, which another window may have updated or
+// removed since it started: all three look under the entry it has now (`follow`).
+
+/** Stores a state; false, with nothing written, when the game is no longer in the library. */
+export async function putState(romId: string, slot: number, data: ArrayBuffer): Promise<boolean> {
+  return change(["roms", "settings", "states"], async (t) => {
+    const running = await follow(t, romId, null);
+    if (!running) return false;
+    const { id } = running.entry;
+    const state: StateEntry = { key: `${id}:${slot}`, romId: id, slot, data, savedAt: Date.now() };
+    t.objectStore("states").put(state);
+    return true;
+  });
 }
 
 export async function getState(romId: string, slot: number): Promise<StateEntry | null> {
-  const row = await tx<StateEntry | undefined>("states", "readonly", (s) => s.get(`${romId}:${slot}`));
-  return row ?? null;
+  return (await readStates<StateEntry | undefined>(romId, (states, id) => states.get(`${id}:${slot}`))) ?? null;
 }
 
 /** Every saved state of a game, without their data. */
 export async function listStates(romId: string): Promise<{ slot: number; savedAt: number }[]> {
-  const rows = await tx<StateEntry[]>("states", "readonly", (s) =>
-    s.getAll(gameRange(romId)),
-  );
-  return rows.map((r) => ({ slot: r.slot, savedAt: r.savedAt }));
+  const rows = await readStates<StateEntry[]>(romId, (states, id) => states.getAll(gameRange(id)));
+  return (rows ?? []).map((r) => ({ slot: r.slot, savedAt: r.savedAt }));
+}
+
+/** Reads from a game's states; null when the game is no longer in the library. */
+async function readStates<T>(romId: string, read: (states: IDBObjectStore, id: string) => IDBRequest<T>): Promise<T | null> {
+  const t = (await open()).transaction(["roms", "settings", "states"], "readonly");
+  const running = await follow(t, romId, null);
+  return running && request(read(t.objectStore("states"), running.entry.id));
 }
 
 export async function loadSettings(): Promise<Settings> {

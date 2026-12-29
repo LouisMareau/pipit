@@ -3,8 +3,10 @@
 // of an older library, the save list on a game card, a game loading and writing
 // back its picked save, sending a game with its picked save, deleting or
 // updating a game with all its saves, the name and number of games (older
-// libraries corrected, and games matched between new and older Pipits), and two
-// windows changing the same library entry at the same moment. Muted
+// libraries corrected, and games matched between new and older Pipits), two
+// windows changing the same library entry at the same moment, and a game that
+// another window updates or removes while it runs: its saves, save states and
+// imports follow it to the new build, or the player is told. Muted
 // headless Chrome over the DevTools protocol; each part runs on its own origin,
 // so on its own fresh library.
 //
@@ -101,7 +103,9 @@ const madeUpRom = (parts, size = 32768) => `(() => { const a = new Uint8Array(${
 // transaction over exactly `stores`, until `releaseReads`; the other window makes
 // its change meanwhile. A read in the transaction that also writes is never held.
 // `writes` counts the entry's stored changes made by the window (`writeId`'s, when another).
-const holdReads = (page, id, { stores = "roms", writeId = id } = {}) =>
+// With `store: "saveFiles"`, `id` is a save's key and the same goes for that save;
+// the first `skip` reads are counted in `reads` and let through.
+const holdReads = (page, id, { store = "roms", stores = store, writeId = id, skip = 0 } = {}) =>
   page.evaluate(`(() => {
     if (!window.readGap) {
       const gap = (window.readGap = { waiting: [] });
@@ -109,7 +113,8 @@ const holdReads = (page, id, { stores = "roms", writeId = id } = {}) =>
       IDBObjectStore.prototype.get = function (key) {
         const real = get.call(this, key);
         const { mode, objectStoreNames } = this.transaction;
-        if (!gap.on || this.name !== "roms" || key !== gap.id || mode !== "readonly" || Array.from(objectStoreNames).join() !== gap.stores) return real;
+        if (!gap.on || this.name !== gap.store || key !== gap.id || mode !== "readonly" || Array.from(objectStoreNames).join() !== gap.stores) return real;
+        if (gap.reads++ < gap.skip) return real;
         return {
           get result() { return real.result; },
           get error() { return real.error; },
@@ -118,11 +123,11 @@ const holdReads = (page, id, { stores = "roms", writeId = id } = {}) =>
         };
       };
       IDBObjectStore.prototype.put = function (value, ...rest) {
-        if (this.name === "roms" && value.id === gap.writeId) this.transaction.addEventListener("complete", () => gap.writes++);
+        if (this.name === gap.store && value[this.keyPath] === gap.writeId) this.transaction.addEventListener("complete", () => gap.writes++);
         return put.call(this, value, ...rest);
       };
     }
-    Object.assign(window.readGap, { on: true, id: ${JSON.stringify(id)}, writeId: ${JSON.stringify(writeId)}, stores: ${JSON.stringify(stores)}, held: 0, writes: 0 });
+    Object.assign(window.readGap, { on: true, id: ${JSON.stringify(id)}, writeId: ${JSON.stringify(writeId)}, store: ${JSON.stringify(store)}, stores: ${JSON.stringify(stores)}, skip: ${skip}, reads: 0, held: 0, writes: 0 });
     return true;
   })()`);
 const releaseReads = (page) => page.evaluate(`(() => { window.readGap.on = false; for (const f of window.readGap.waiting.splice(0)) f(); return true; })()`);
@@ -251,6 +256,66 @@ async function upgradeAndStorage() {
   await evaluate(`${P}.deleteRom("aaaa")`);
   const backupGone = await evaluate(`new Promise((res) => { const r = indexedDB.open("pipit"); r.onsuccess = () => { const g = r.result.transaction("saves").objectStore("saves").get("aaaa"); g.onsuccess = () => { res(g.result === undefined); r.result.close(); }; }; })`);
   check("deleting a game drops its backup row too", backupGone);
+
+  // The save of a running game, written by the ids it started with, whatever
+  // became of the game since. `gN` are games; a save shows as `name:bytes`.
+  part = "running save";
+  const game = (n) => evaluate(`${P}.addRom("Running ${n}.gba", ${fill(256, 100 + n)}).then((e) => e.id)`);
+  const write = (id, saveId, byte) => evaluate(`${P}.writeRunningSave(${JSON.stringify(id)}, ${JSON.stringify(saveId)}, new Uint8Array([${byte}]).buffer)`);
+  const update = (from, to) => evaluate(`${P}.replaceRom("${from}", "${to}")`);
+  const remove = (id) => evaluate(`${P}.deleteRom("${id}")`);
+  /** Runs `body` (code using the stores `roms`, `saveFiles` and `settings`) in one transaction; what it returns is a request, or nothing. */
+  const direct = (body) => evaluate(`new Promise((resolve, reject) => { const r = indexedDB.open("pipit"); r.onerror = () => reject(r.error); r.onsuccess = () => { const t = r.result.transaction(["roms", "saveFiles", "settings"], "readwrite"); const [roms, saveFiles, settings] = ["roms", "saveFiles", "settings"].map((n) => t.objectStore(n)); const q = (() => { ${body} })(); t.oncomplete = () => { r.result.close(); resolve(q?.result ?? null); }; t.onabort = () => reject(t.error); }; })`);
+  const savesOf = (id) => evaluate(`${P}.listSaves("${id}").then((l) => Promise.all(l.map(async (s) => s.name + ":" + new Uint8Array((await ${P}.getSaveFile("${id}", s.saveId)).data).join()))).then((l) => l.join(" "))`);
+  const savedAt = (id) => evaluate(`${P}.listRoms().then((l) => l.find((e) => e.id === "${id}")?.savedAt ?? null)`);
+  const wentTo = (to, id, saveId) => to?.romId === id && (saveId === undefined || to.saveId === saveId);
+
+  const g1 = await game(1);
+  let to = await write(g1, null, 1);
+  const s1 = to?.saveId;
+  check("a game without a save starts one", wentTo(to, g1) && (await savesOf(g1)) === "Save 1:1", await savesOf(g1));
+  const other = await evaluate(`${P}.createSave("${g1}", "Other", new Uint8Array([9]).buffer).then((s) => s.saveId)`);
+  await direct(`const g = roms.get("${g1}"); g.onsuccess = () => roms.put({ ...g.result, savedAt: 1 });`);
+  to = await write(g1, s1, 2);
+  check("a write goes into the game's save, and no other", wentTo(to, g1, s1) && (await savesOf(g1)) === "Save 1:2 Other:9", await savesOf(g1));
+  check("and is noted on the entry", (await savedAt(g1)) > 1);
+  await evaluate(`${P}.deleteSave("${g1}", "${s1}")`);
+  to = await write(g1, s1, 3);
+  check("a deleted save is replaced by a new one", wentTo(to, g1) && to.saveId !== s1 && (await savesOf(g1)) === "Other:9 Save 2:3", await savesOf(g1));
+
+  // Updated twice; the first new build already has a save under the same id.
+  const s2 = to.saveId;
+  const g2 = await game(2);
+  await direct(`saveFiles.put({ key: "${g2}:${s2}", romId: "${g2}", saveId: "${s2}", name: "Own", data: new Uint8Array([7]).buffer, createdAt: 1, updatedAt: 1 });`);
+  const beforeUpdate = await direct(`return settings.getAllKeys()`);
+  const recordFailed = await evaluate(`(async () => { const { put } = IDBObjectStore.prototype; IDBObjectStore.prototype.put = function (...args) { if (this.name === "settings") throw new Error("no room"); return put.apply(this, args); }; try { await ${P}.replaceRom("${g1}", "${g2}"); return "no error"; } catch (error) { return error.message; } finally { IDBObjectStore.prototype.put = put; } })()`);
+  check("an update that cannot note where the game went changes nothing", recordFailed === "no room" && (await savesOf(g1)) === "Other:9 Save 2:3" && (await savesOf(g2)) === "Own:7" && (await direct(`return settings.getAllKeys()`)).join() === beforeUpdate.join(), recordFailed);
+  await update(g1, g2);
+  to = await write(g1, s2, 4);
+  check("an updated game is followed, also where its save got another id", wentTo(to, g2) && to.saveId !== s2 && (await savesOf(g2)) === "Own:7 Other:9 Save 2:4", await savesOf(g2));
+  check("and nothing is written under its old id", (await savesOf(g1)) === "");
+  check("the new entry notes the write", (await savedAt(g2)) > 1);
+  const g3 = await game(3);
+  await update(g2, g3);
+  to = await write(g1, s2, 5);
+  check("a game updated twice is followed all the way", wentTo(to, g3) && (await savesOf(g3)) === "Own:7 Other:9 Save 2:5", await savesOf(g3));
+  await evaluate(`${P}.deleteSave("${g3}", "${to.saveId}")`);
+  to = await write(g1, s2, 6);
+  check("an updated game whose save was deleted since starts a new one", wentTo(to, g3) && (await savesOf(g3)) === "Own:7 Other:9 Save 3:6", await savesOf(g3));
+
+  // The old build is back in the library: it is the game again, until it is removed.
+  await game(1);
+  to = await write(g1, null, 8);
+  check("a game added again takes its own save, whatever it was updated to", wentTo(to, g1) && (await savesOf(g1)) === "Save 1:8" && (await savesOf(g3)) === "Own:7 Other:9 Save 3:6", await savesOf(g1));
+  await remove(g1);
+  to = await write(g1, null, 9);
+  check("once removed, it is gone: an earlier update no longer counts", to === null && (await savesOf(g1)) === "" && (await savesOf(g3)) === "Own:7 Other:9 Save 3:6", JSON.stringify(to));
+  await remove(g3);
+  to = await write(g2, null, 9);
+  check("an updated game whose new build was removed is gone too", to === null && (await savesOf(g2)) === "" && (await savesOf(g3)) === "", JSON.stringify(to));
+  await direct(`settings.put({ key: "replaced:x", newId: "y", saveIds: {} }); settings.put({ key: "replaced:y", newId: "x", saveIds: {} });`);
+  to = await write("x", "1", 9);
+  check("two games said to be updated to each other end the search", to === null && (await savesOf("x")) === "" && (await savesOf("y")) === "", JSON.stringify(to));
 }
 
 // 2. The save list on the game cards: fold, pick, add, rename, delete with a
@@ -792,6 +857,8 @@ async function matching() {
 
 // 7. Two windows on one library: what one changes on an entry while the other is
 // starting, adding again or updating that game stays (`updateRom` is in part 4).
+// Then what a running game saves once the other window removed or updated it, or
+// deleted its save: it is kept where the player finds it, or they are told.
 async function twoWindows() {
   part = "two windows";
   const sramRom = join(roms, "gba-tests", "save", "sram.gba");
@@ -800,6 +867,8 @@ async function twoWindows() {
     return;
   }
   const url = `${await freshOrigin()}/?link=local`;
+  // The page's workers, so that a crash can be reported in one's name.
+  await main.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.workers = []; window.Worker = class extends Worker { constructor(...args) { super(...args); window.workers.push(this); } };" });
   await main.send("Page.navigate", { url });
   const win = await browser.newWindow(url);
   const B = { send: win.send, evaluate: undefined };
@@ -874,6 +943,339 @@ async function twoWindows() {
     await evaluate("window.running.then(() => true)");
     picks = await pickOf(newer.id);
     check("replaceRom: updating a game carries a pick made in the other window", picks === (refused ? "One*,Two" : "One,Two*"), `${how}${refused ? ", refused" : ""}: ${picks}`);
+
+    // From here on window A plays a game while B changes it. The game writes its
+    // save once at the start, as that is blank, and A writes it again on leaving.
+    await evaluate(`(() => { window.toasts = []; new MutationObserver((records) => { for (const { addedNodes } of records) for (const n of addedNodes) if (n.classList?.contains("toast")) window.toasts.push(n.textContent); }).observe(document.body, { childList: true }); return true; })()`);
+    const toasts = () => evaluate("window.toasts");
+    const failed = (texts) => texts.filter((t) => t.includes("could not be stored"));
+    const blankSave = fill(32768, 255);
+    const blankHash = await evaluate(`(${hash})(${blankSave})`);
+    const hashOf = (id, saveId) => B.evaluate(`${P}.getSaveFile("${id}", "${saveId}").then((f) => (${hash})(f && f.data))`);
+    /** The save rows under a game id, read from the store itself: name, save id and hash. */
+    const savesUnder = (id) => B.evaluate(`new Promise((resolve, reject) => { const r = indexedDB.open("pipit"); r.onerror = () => reject(r.error); r.onsuccess = () => { const g = r.result.transaction("saveFiles").objectStore("saveFiles").getAll(IDBKeyRange.bound("${id}:", "${id}:\\uffff")); g.onsuccess = () => { r.result.close(); resolve(g.result.map((f) => ({ name: f.name, saveId: f.saveId, hash: (${hash})(f.data) }))); }; }; })`);
+    const show = (rows) => JSON.stringify(rows.map((f) => `${f.name} ${f.hash}`));
+    /** Adds a game with one blank save and plays it until its first write is stored, as `written`. */
+    const playNew = async (name, extra) => {
+      const { id } = await evaluate(`${P}.addRom("${name}.gba", ${sram(extra)})`);
+      const { saveId } = await evaluate(`${P}.createSave("${id}", "One", ${blankSave})`);
+      await evaluate(`${P}.refreshLibrary().then(() => { window.toasts = []; Array.from(document.querySelectorAll(".rom-name")).find((n) => n.textContent === "${name}").closest(".rom-main").click(); return true; })`);
+      let written = blankHash;
+      for (let i = 0; i < 75 && written === blankHash; i++) {
+        await sleep(200);
+        written = await hashOf(id, saveId);
+      }
+      if (written === blankHash) throw new Error(`${name} wrote no save`);
+      return { id, name, saveId, written };
+    };
+
+    const dropped = await playNew("dropped", 2);
+    await B.evaluate(`${P}.deleteRom("${dropped.id}").then(() => true)`);
+    await back();
+    let orphans = await savesUnder(dropped.id);
+    check("a game removed while it runs leaves no save under its old id", orphans.length === 0, show(orphans));
+    let told = await toasts();
+    check("and the player is told, with the game's name", told.some((t) => t.includes("dropped")), JSON.stringify(told));
+
+    // Updated to another build, without and with a save of the same id there. The
+    // moved save is blanked, so that only the write on leaving fills it again.
+    for (const [name, extra, clash] of [["updated", 3, false], ["clashing", 5, true]]) {
+      const game = await playNew(name, extra);
+      const build = await evaluate(`${P}.addRom("${name} build.gba", ${sram(extra + 1)})`);
+      if (clash) {
+        await B.evaluate(`new Promise((resolve, reject) => { const r = indexedDB.open("pipit"); r.onerror = () => reject(r.error); r.onsuccess = () => { const t = r.result.transaction("saveFiles", "readwrite"); t.objectStore("saveFiles").put({ key: "${build.id}:${game.saveId}", romId: "${build.id}", saveId: "${game.saveId}", name: "Own", data: ${fill(64, 7)}, createdAt: 1, updatedAt: 1 }); t.oncomplete = () => { r.result.close(); resolve(true); }; t.onabort = () => reject(t.error); }; })`);
+      }
+      const own = clash ? await hashOf(build.id, game.saveId) : null;
+      await B.evaluate(`${P}.replaceRom("${game.id}", "${build.id}").then(() => true)`);
+      const moved = (await savesUnder(build.id)).find((f) => f.name === "One");
+      if (!moved || (moved.saveId === game.saveId) === clash) throw new Error(`the ${name} game's save did not move as expected`);
+      await B.evaluate(`${P}.putSaveFile("${build.id}", "${moved.saveId}", ${blankSave}).then(() => true)`);
+      await back();
+      const label = clash ? "a game updated while it runs, its save id taken in the new build" : "a game updated while it runs";
+      orphans = await savesUnder(game.id);
+      check(`${label}: no save under its old id`, orphans.length === 0, show(orphans));
+      const now = await savesUnder(build.id);
+      check(`${label}: its moved save gets what the game writes`, now.find((f) => f.saveId === moved.saveId)?.hash === game.written, `${show(now)}, the game wrote ${game.written}`);
+      check(`${label}: no other save is touched or added`, now.length === (clash ? 2 : 1) && (!clash || now.find((f) => f.saveId === game.saveId)?.hash === own), show(now));
+    }
+
+    // Only the save goes, right before A's last write. When A looks for the save
+    // apart from writing it, B deletes it between the two; when A does both in one
+    // transaction there is no such gap, and B deletes it just before. The first of
+    // the two writes on leaving shows which it is.
+    const deleteSaveOf = (game) => B.evaluate(`${P}.deleteSave("${game.id}", "${game.saveId}").then(() => true)`);
+    const holdSave = (game, skip) => holdReads(main, `${game.id}:${game.saveId}`, { store: "saveFiles", skip });
+    const deleteInGap = async (game) => {
+      await waitFor("window.readGap.held > 0", "the save's read to be held");
+      await deleteSaveOf(game);
+      await releaseReads(main);
+      return "deleted between the check and the write";
+    };
+    const left = await playNew("left", 7);
+    await holdSave(left, 1);
+    await evaluate(`document.querySelector('.player [data-action="back"]').click(); true`);
+    await waitFor("window.readGap.writes > 0", "the first write on leaving");
+    const apart = await evaluate("window.readGap.reads > 0");
+    if (apart) how = await deleteInGap(left);
+    else {
+      await deleteSaveOf(left);
+      if ((await evaluate("window.readGap.writes")) !== 1) throw new Error("the last write came before the save was deleted");
+      await releaseReads(main);
+      how = "deleted just before the last write";
+    }
+    await sleep(1500);
+    let kept = await savesUnder(left.id);
+    check("a save deleted during the last write on leaving: what the game wrote is in a new save", kept.length === 1 && kept[0].saveId !== left.saveId && kept[0].hash === left.written, `${how}: ${show(kept)}, the game wrote ${left.written}`);
+    told = await toasts();
+    check("and no failure is shown", failed(told).length === 0, JSON.stringify(told));
+
+    /** Imports `file` from the menu of the game in window A; `ready` runs once the file chooser is open. */
+    const menuImport = async (ready = async () => {}) => {
+      await main.send("Page.setInterceptFileChooserDialog", { enabled: true });
+      events.length = 0;
+      await evaluate(`document.querySelector('[data-action="menu"]').click(); document.querySelector('[data-action="import"]').click(); true`);
+      const chooser = await nextEvent("Page.fileChooserOpened");
+      if (!chooser) throw new Error("the menu's import opened no file chooser");
+      await ready();
+      await main.send("DOM.setFileInputFiles", { backendNodeId: chooser.params.backendNodeId, files: [file] });
+      await main.send("Page.setInterceptFileChooserDialog", { enabled: false });
+    };
+    const imported = await playNew("imported", 8);
+    const bytes = pattern(32768, 13, 0x5a);
+    const importedHash = await evaluate(`(${hash})(${bytes})`);
+    const file = join(out, "gap-import.sav");
+    writeFileSync(file, Buffer.from(await evaluate(`Array.from(new Uint8Array(${bytes}))`)));
+    await menuImport(() => (apart ? holdSave(imported, 0) : deleteSaveOf(imported)));
+    how = apart ? await deleteInGap(imported) : "deleted just before the import";
+    await sleep(2500); // the game restarts, and stores what it writes
+    kept = await savesUnder(imported.id);
+    check("a save deleted during a menu import: the imported bytes are kept", kept.some((f) => f.hash === importedHash), `${how}: ${show(kept)}, imported ${importedHash}`);
+    told = await toasts();
+    check("and no failure is shown for the import", failed(told).length === 0, JSON.stringify(told));
+    await back();
+
+    // An import into a game that was updated or removed since it started.
+    const playerShown = () => evaluate(`!document.querySelector(".player").classList.contains("hidden")`);
+    const libraryShown = () => evaluate(`document.querySelector(".library").offsetParent !== null`);
+    const reimported = await playNew("reimported", 15);
+    const reimportedBuild = await evaluate(`${P}.addRom("reimported build.gba", ${sram(16)})`);
+    await B.evaluate(`${P}.replaceRom("${reimported.id}", "${reimportedBuild.id}").then(() => true)`);
+    await menuImport();
+    await sleep(2500);
+    const playing = await evaluate(`${P}.playingSave()`);
+    kept = await savesUnder(reimportedBuild.id);
+    orphans = await savesUnder(reimported.id);
+    check("a menu import after an update goes into the new build's save", kept.length === 1 && kept[0].hash === importedHash && orphans.length === 0, `${show(kept)}, imported ${importedHash}; under the old id: ${show(orphans)}`);
+    check("and the new build starts with it", (await playerShown()) && playing?.romId === reimportedBuild.id && playing.saveId === kept[0]?.saveId, JSON.stringify(playing));
+    if (await playerShown()) await back();
+    const unimported = await playNew("unimported", 17);
+    await B.evaluate(`${P}.deleteRom("${unimported.id}").then(() => true)`);
+    await menuImport();
+    await sleep(2500);
+    orphans = await savesUnder(unimported.id);
+    told = await toasts();
+    check("a menu import after a removal stores nothing and goes back to the library", orphans.length === 0 && (await libraryShown()) && !(await playerShown()), `${show(orphans)}, player ${(await playerShown()) ? "still shown" : "closed"}`);
+    check("and the player is told once that the import was not stored", told.length === 1 && told[0].includes("“unimported” was removed") && told[0].includes("import"), JSON.stringify(told));
+    if (await playerShown()) await back();
+
+    // Every write of a removed game finds it gone; the player hears of it once.
+    const nagging = await playNew("nagging", 18);
+    await B.evaluate(`${P}.deleteRom("${nagging.id}").then(() => true)`);
+    for (let i = 0; i < 3; i++) {
+      await evaluate(`${P}.save().then(() => true)`);
+      await sleep(800); // each is written half a second later
+    }
+    const onScreen = await toasts();
+    check("a removed game's player is told of the menu's export while it is on screen", onScreen.length === 1 && onScreen[0].includes("“nagging” was removed") && onScreen[0].includes("Export save (.sav)"), JSON.stringify(onScreen));
+    await back();
+    told = await toasts();
+    check("and only once, over three writes and leaving", told.length === 1, JSON.stringify(told));
+
+    // A GBA cartridge in a DS game's slot has a save of its own. The DS program is
+    // made up here: it counts in the first byte of the cartridge's save memory
+    // (0A000000h), forever, so there is always another write to come.
+    const words = (...list) => list.flatMap((w) => [w & 255, (w >>> 8) & 255, (w >>> 16) & 255, w >>> 24]);
+    const counter = madeUpRom([
+      [0, "SLOT COUNTER"],
+      [0x20, words(0x4000, 0x02000000, 0x02000000, 32)], // the ARM9's program: ROM offset, entry, address, size
+      [0x30, words(0x4200, 0x02380000, 0x02380000, 4)], // the ARM7's
+      // mov r0, #0A000000h; mov r1, #0; next: add r1, r1, #1; strb r1, [r0]; mov r2, #100000h; wait: subs r2, r2, #1; bne wait; b next
+      [0x4000, words(0xe3a0040a, 0xe3a01000, 0xe2811001, 0xe5c01000, 0xe3a02601, 0xe2522001, 0x1afffffd, 0xeafffff9)],
+      [0x4200, words(0xeafffffe)], // b .
+    ]);
+    const cartridge = await evaluate(`${P}.addRom("cartridge.gba", ${sram(19)})`);
+    const cartridgeBuild = await evaluate(`${P}.addRom("cartridge build.gba", ${sram(20)})`);
+    const { saveId: cartridgeSave } = await evaluate(`${P}.createSave("${cartridge.id}", "One", ${blankSave})`);
+    const ds = await evaluate(`${P}.addRom("console.nds", ${counter})`);
+    await evaluate(`${P}.refreshLibrary().then(() => { Array.from(document.querySelectorAll(".rom-name")).find((n) => n.textContent === "console").closest(".rom-main").click(); return true; })`);
+    await waitFor(`${P}.playingSave()?.romId === "${ds.id}"`, "the DS program to start");
+    await evaluate(`(() => { const select = document.querySelector("[data-slot2]"); select.value = "${cartridge.id}"; select.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    /** Whether the cartridge's save under this id changes from what it is now. */
+    const counts = async (id) => {
+      const before = await hashOf(id, cartridgeSave);
+      for (let i = 0; i < 50; i++) {
+        await sleep(100);
+        const now = await hashOf(id, cartridgeSave);
+        if (now !== before) return now !== null;
+      }
+      return false;
+    };
+    check("a DS game writes the save of the GBA cartridge in its slot", await counts(cartridge.id));
+    await B.evaluate(`${P}.replaceRom("${cartridge.id}", "${cartridgeBuild.id}").then(() => true)`);
+    const followed = await counts(cartridgeBuild.id);
+    orphans = await savesUnder(cartridge.id);
+    check("once the cartridge's game is updated, its new entry gets the writes", followed && orphans.length === 0, `under the old id: ${show(orphans)}`);
+    await evaluate("window.toasts = []; true");
+    await B.evaluate(`${P}.deleteRom("${cartridgeBuild.id}").then(() => true)`);
+    await sleep(2500);
+    orphans = [...(await savesUnder(cartridge.id)), ...(await savesUnder(cartridgeBuild.id))];
+    check("once it is removed, nothing is stored for it", orphans.length === 0, show(orphans));
+    told = await toasts();
+    check("and the player is told once, with the cartridge's name and no export", told.length === 1 && told[0].includes("“cartridge” was removed") && !told[0].includes("Export"), JSON.stringify(told));
+    await back();
+
+    // Hosting a session reads the game and its save again: under the new entry once
+    // updated, and with a word in the dialog when the game is gone.
+    const host = () => evaluate(`document.querySelector('.player [data-action="link"]').click(); document.querySelector('.link-dialog [data-action="host"]').click(); true`);
+    const hosted = await playNew("hosted", 9);
+    const hostedBuild = await evaluate(`${P}.addRom("hosted build.gba", ${sram(10)})`);
+    await B.evaluate(`${P}.replaceRom("${hosted.id}", "${hostedBuild.id}").then(() => true)`);
+    await holdReads(main, `${hostedBuild.id}:${hosted.saveId}`, { store: "saveFiles", skip: 100 });
+    await host();
+    await sleep(1500);
+    const lobby = await evaluate(`!document.querySelector(".link-lobby").classList.contains("hidden")`);
+    const readSave = await evaluate("window.readGap.reads");
+    await releaseReads(main);
+    check("a game updated while it runs can be hosted, with its moved save", lobby && readSave > 0, `lobby ${lobby}, save read ${readSave} times`);
+    await evaluate(`document.querySelector('.link-dialog footer [data-action="close"]').click(); true`);
+    await back();
+    const unhosted = await playNew("unhosted", 11);
+    await B.evaluate(`${P}.deleteRom("${unhosted.id}").then(() => true)`);
+    await host();
+    await sleep(1500);
+    const status = await evaluate(`document.querySelector(".link-status").textContent`);
+    const free = await evaluate(`!document.querySelector('.link-dialog [data-action="host"]').disabled`);
+    check("hosting a game removed while it runs says so", status.includes("unhosted") && status.includes("removed") && free, status);
+    await evaluate(`document.querySelector('.link-dialog footer [data-action="close"]').click(); true`);
+    await back();
+
+    // Save states of the running game: into its new entry once updated, and loaded
+    // from there; none for a removed game, whose player is told instead of "saved".
+    const statesUnder = (id) => B.evaluate(`new Promise((resolve, reject) => { const r = indexedDB.open("pipit"); r.onerror = () => reject(r.error); r.onsuccess = () => { const g = r.result.transaction("states").objectStore("states").getAllKeys(IDBKeyRange.bound("${id}:", "${id}:\\uffff")); g.onsuccess = () => { r.result.close(); resolve(g.result.map((key) => key.split(":").pop()).join()); }; }; })`);
+    const press = async (action, slot) => {
+      await evaluate(`window.toasts = []; document.querySelector('.player [data-action="${action}"][data-slot="${slot}"]').click(); true`);
+      await waitFor("window.toasts.length > 0", `the answer to ${action}`);
+      await sleep(300);
+      return toasts();
+    };
+    const marked = (slot) => evaluate(`document.querySelector('.player [data-action="save-state"][data-slot="${slot}"]').classList.contains("has-state")`);
+    const stated = await playNew("stated", 12);
+    await press("save-state", 1);
+    const statedBuild = await evaluate(`${P}.addRom("stated build.gba", ${sram(13)})`);
+    await B.evaluate(`${P}.replaceRom("${stated.id}", "${statedBuild.id}").then(() => true)`);
+    told = await press("save-state", 2);
+    check("a state saved after the game was updated goes to its new entry", (await statesUnder(statedBuild.id)) === "1,2" && (await statesUnder(stated.id)) === "" && told.join() === "State 2 saved", `${await statesUnder(statedBuild.id)}; under the old id: ${await statesUnder(stated.id)}; ${told}`);
+    check("and the menu marks it", (await marked(1)) && (await marked(2)) && !(await marked(3)));
+    told = [...(await press("load-state", 1)), ...(await press("load-state", 2))];
+    check("and it loads, as does one saved before the update", told.join() === "State 1 loaded,State 2 loaded", told.join());
+    await back();
+    const unstated = await playNew("unstated", 14);
+    await press("save-state", 1);
+    await B.evaluate(`${P}.deleteRom("${unstated.id}").then(() => true)`);
+    told = await press("save-state", 2);
+    check("a state of a game removed while it runs is not stored", (await statesUnder(unstated.id)) === "", await statesUnder(unstated.id));
+    check("and the player is told, not that it was saved", told.length === 1 && told[0].includes("“unstated” was removed") && told[0].includes("State 2 was not saved"), JSON.stringify(told));
+    check("and the menu marks no state any more", !(await marked(1)) && !(await marked(2)));
+    await back();
+
+    // A game that was left has made its last write: what the player then does to it
+    // or its save in the library stays when another game starts.
+    const removedLater = await playNew("removedlater", 21);
+    await back();
+    await evaluate(`${P}.deleteRom("${removedLater.id}").then(() => true)`);
+    await playNew("next one", 22); // empties the list of notices before it starts
+    await sleep(800);
+    told = await toasts();
+    check("a game removed after it was left: starting another says nothing of it", told.length === 0, JSON.stringify(told));
+    await back();
+    const replacedLater = await playNew("replacedlater", 23);
+    await back();
+    await evaluate(`${P}.putSaveFile("${replacedLater.id}", "${replacedLater.saveId}", ${bytes}).then(() => true)`);
+    await playNew("next two", 24);
+    await sleep(800);
+    kept = await savesUnder(replacedLater.id);
+    check("a save imported after its game was left: starting another keeps it", kept.length === 1 && kept[0].hash === importedHash, `${show(kept)}, imported ${importedHash}`);
+    await back();
+    const deletedLater = await playNew("deletedlater", 25);
+    await back();
+    await evaluate(`${P}.deleteSave("${deletedLater.id}", "${deletedLater.saveId}").then(() => true)`);
+    await playNew("next three", 26);
+    await sleep(800);
+    kept = await savesUnder(deletedLater.id);
+    check("a save deleted after its game was left: starting another does not bring it back", kept.length === 0, show(kept));
+    await back();
+
+    // A crash with no write pending: only the library can tell that the game was
+    // removed. One that is still there keeps the usual notice.
+    const crash = async () => {
+      await sleep(1000); // any write is stored by then
+      await evaluate(`window.toasts = []; window.workers.at(-1).dispatchEvent(new MessageEvent("message", { data: { type: "crashed", record: null, at: "check" } })); true`);
+      await sleep(1000);
+      return toasts();
+    };
+    await playNew("crashed", 27);
+    told = await crash();
+    check("a game that crashes says its save is kept", told.length === 1 && told[0].includes("Your save is as the game last wrote it"), JSON.stringify(told));
+    const crashedGone = await playNew("crashedgone", 28);
+    await B.evaluate(`${P}.deleteRom("${crashedGone.id}").then(() => true)`);
+    told = await crash();
+    orphans = await savesUnder(crashedGone.id);
+    check("a removed game that crashes with no write pending: the last notice says it was removed", (told.at(-1) ?? "").includes("“crashedgone” was removed") && orphans.length === 0, `${JSON.stringify(told)}; under the old id: ${show(orphans)}`);
+
+    // The same when the page is reloaded after a game was left. These come last:
+    // a reload ends the collecting of notices.
+    const reload = async () => {
+      await evaluate("window.beforeReload = true");
+      await main.send("Page.reload");
+      await waitFor("!window.beforeReload && !!window.pipit", "the app after a reload");
+      await sleep(500);
+    };
+    const importOver = (game) => evaluate(`${P}.putSaveFile("${game.id}", "${game.saveId}", ${bytes}).then(() => true)`);
+    const reloadedImport = await playNew("reloadedimport", 29);
+    await back();
+    await importOver(reloadedImport);
+    await reload();
+    kept = await savesUnder(reloadedImport.id);
+    check("a save imported after its game was left: a reload keeps it", kept.length === 1 && kept[0].hash === importedHash, `${show(kept)}, imported ${importedHash}`);
+    const reloadedDelete = await playNew("reloadeddelete", 30);
+    await back();
+    await evaluate(`${P}.deleteSave("${reloadedDelete.id}", "${reloadedDelete.saveId}").then(() => true)`);
+    await reload();
+    kept = await savesUnder(reloadedDelete.id);
+    check("a save deleted after its game was left: a reload does not bring it back", kept.length === 0, show(kept));
+
+    // And when the next game is hosted or left while it still loads. The worker
+    // is sent nothing from the load on, so the loading lasts until the reload.
+    const beforeLoading = await playNew("beforeloading", 31);
+    await back();
+    await importOver(beforeLoading);
+    await evaluate(`${P}.addRom("loading.gba", ${sram(32)}).then(() => ${P}.refreshLibrary()).then(() => {
+      const worker = window.workers.at(-1);
+      const { postMessage } = worker;
+      worker.postMessage = function (msg, ...rest) { if (msg.type === "load") window.loadHeld = true; if (!window.loadHeld) postMessage.call(this, msg, ...rest); };
+      Array.from(document.querySelectorAll(".rom-name")).find((n) => n.textContent === "loading").closest(".rom-main").click();
+      return true;
+    })`);
+    await waitFor("window.loadHeld === true", "the next game to load");
+    await host();
+    await sleep(800);
+    kept = await savesUnder(beforeLoading.id);
+    check("hosting a game while it loads leaves the save of the game before alone", kept.length === 1 && kept[0].hash === importedHash, `${show(kept)}, imported ${importedHash}`);
+    await importOver(beforeLoading);
+    await evaluate(`document.querySelector('.link-dialog footer [data-action="close"]').click(); document.querySelector('.player [data-action="back"]').click(); true`);
+    await sleep(800);
+    kept = await savesUnder(beforeLoading.id);
+    check("and so does leaving it", kept.length === 1 && kept[0].hash === importedHash, `${show(kept)}, imported ${importedHash}`);
   } finally {
     await win.closeWindow().catch(() => {});
   }

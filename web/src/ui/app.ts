@@ -51,13 +51,14 @@ interface TestHooks {
   listSaves: (id: string) => Promise<SaveInfo[]>;
   getSaveFile: (id: string, saveId: string) => Promise<SaveFile | null>;
   putSaveFile: (id: string, saveId: string, data: ArrayBuffer) => Promise<void>;
+  writeRunningSave: (id: string, saveId: string | null, data: ArrayBuffer) => Promise<{ romId: string; saveId: string } | null>;
   createSave: (id: string, name: string, data?: ArrayBuffer) => Promise<SaveInfo>;
   renameSave: (id: string, saveId: string, name: string) => Promise<void>;
   deleteSave: (id: string, saveId: string) => Promise<void>;
   setActiveSave: (id: string, saveId: string) => Promise<void>;
   replaceRom: (oldId: string, newId: string) => Promise<void>;
   /** The save file the running game loads and writes back to (null before the first game). */
-  playingSave: () => SaveTarget | null;
+  playingSave: () => { romId: string; saveId: string | null } | null;
   listRoms: () => Promise<RomEntry[]>;
   refreshLibrary: () => Promise<void>;
   /** A ROM made for a test, and its removal. */
@@ -72,11 +73,26 @@ interface TestHooks {
 /**
  * The save file a game loads and writes back to, pinned when it starts: picking
  * another save in the library takes effect at the game's next start. `saveId`
- * is null for a game with no save yet; its first write starts one.
+ * is null for a game with no save yet; its first write starts one. Both ids
+ * follow a game that another window updates to another build (see `writeSave`).
  */
 interface SaveTarget {
+  /** The game as it was when it started; its id may be an old one by now. */
+  entry: RomEntry;
   romId: string;
   saveId: string | null;
+  /** Its last write found the game removed from the library, and the player was told. */
+  gone: boolean;
+}
+
+/** The menu's label for exporting the save, which the notice of a removed game names too. */
+const EXPORT_SAVE = "Export save (.sav)";
+
+const EXPORT_HINT = ` “${EXPORT_SAVE}” in the menu keeps a copy.`;
+
+/** What the player reads when another window removed the game that is being saved. */
+function removedText(entry: RomEntry): string {
+  return `“${entry.name}” was removed in another window, so its progress is no longer saved.`;
 }
 
 /** A television's shape, which a PlayStation picture of any size fills. */
@@ -208,12 +224,13 @@ export class App {
     listSaves: (id) => storage.listSaves(id),
     getSaveFile: (id, saveId) => storage.getSaveFile(id, saveId),
     putSaveFile: (id, saveId, data) => storage.putSaveFile(id, saveId, data),
+    writeRunningSave: (id, saveId, data) => storage.writeRunningSave(id, saveId, data),
     createSave: (id, name, data) => storage.createSave(id, name, data),
     renameSave: (id, saveId, name) => storage.renameSave(id, saveId, name),
     deleteSave: (id, saveId) => storage.deleteSave(id, saveId),
     setActiveSave: (id, saveId) => storage.setActiveSave(id, saveId),
     replaceRom: (oldId, newId) => storage.replaceRom(oldId, newId),
-    playingSave: () => (this.saveTarget ? { ...this.saveTarget } : null),
+    playingSave: () => (this.saveTarget ? { romId: this.saveTarget.romId, saveId: this.saveTarget.saveId } : null),
     listRoms: () => storage.listRoms(),
     refreshLibrary: () => this.library.refresh(),
     addRom: (name, data) => storage.addRom(new File([data], name)),
@@ -300,7 +317,7 @@ export class App {
         <h4 data-not="ps1">Keyboard</h4>
         <button class="btn" data-action="keyboard" data-not="ps1">Change key bindings…</button>
         <h4 data-not="ps1">Battery save</h4>
-        <button class="btn" data-action="export" data-not="ps1">Export save (.sav)</button>
+        <button class="btn" data-action="export" data-not="ps1">${EXPORT_SAVE}</button>
         <button class="btn" data-action="import" data-not="ps1">Import save (.sav)</button>
         <h4>Settings</h4>
         <label class="row" data-not="ps1"><span>Touch layout</span>
@@ -384,7 +401,8 @@ export class App {
       if (document.hidden && this.current && !this.paused) this.emulator.requestSave();
     });
     window.addEventListener("beforeunload", (e) => {
-      this.flushSave();
+      // Only a write still pending: the save of a game left before may have been changed in the library since.
+      if (this.saveTimer !== null) this.flushSave();
       // Closing the tab mid-session ends it for everyone: let the browser ask.
       if (this.session && this.player.classList.contains("linked")) e.preventDefault();
     });
@@ -622,37 +640,50 @@ export class App {
     const choice = entry.slot2 ?? "rumble";
     if (choice === "empty") return { kind: "empty" };
     if (choice === "rumble") return { kind: "rumble" };
-    const rom = await storage.getRomData(choice);
-    if (!rom) return { kind: "empty" };
-    const { target, data } = await this.pickedSave(choice);
+    const cartridge = (await storage.listRoms()).find((r) => r.id === choice);
+    const rom = cartridge ? await storage.getRomData(choice) : null;
+    if (!cartridge || !rom) return { kind: "empty" };
+    const { target, data } = await this.pickedSave(cartridge);
     this.slot2Target = target;
     return { kind: "cartridge", rom, save: data };
   }
 
   /** A game's picked save (or the save `saveId`, while it exists), and where its writes go. */
-  private async pickedSave(romId: string, saveId?: string | null): Promise<{ target: SaveTarget; data: ArrayBuffer | null }> {
+  private async pickedSave(entry: RomEntry, saveId?: string | null): Promise<{ target: SaveTarget; data: ArrayBuffer | null }> {
+    const romId = entry.id;
     const saves = await storage.listSaves(romId);
     const picked = saves.find((s) => s.saveId === saveId) ?? saves.find((s) => s.active);
     const file = picked ? await storage.getSaveFile(romId, picked.saveId) : null;
-    return { target: { romId, saveId: picked?.saveId ?? null }, data: file?.data ?? null };
+    return { target: { entry, romId, saveId: picked?.saveId ?? null, gone: false }, data: file?.data ?? null };
   }
 
   /**
    * Writes a game's save into its pinned save file. A game without a save
    * starts one; so does a game whose save was deleted while it ran, rather
-   * than losing what it wrote. No other save file of the game is touched.
+   * than losing what it wrote. No other save file of the game is touched. A
+   * game that another window updated is followed to its new entry; of one that
+   * was removed nothing is stored, and the player is told, once.
    */
   private writeSave(target: SaveTarget, data: ArrayBuffer): Promise<void> {
     const write = this.saveWrites.then(async () => {
-      if (target.saveId && (await storage.getSaveFile(target.romId, target.saveId))) {
-        await storage.putSaveFile(target.romId, target.saveId, data);
+      const stored = await storage.writeRunningSave(target.romId, target.saveId, data);
+      if (stored) {
+        Object.assign(target, stored, { gone: false });
         return;
       }
-      const count = (await storage.listSaves(target.romId)).length;
-      target.saveId = (await storage.createSave(target.romId, `Save ${count + 1}`, data)).saveId;
+      if (target.gone) return;
+      target.gone = true;
+      // The export is of the game on screen: no help for a cartridge in the GBA slot, or once the game is left.
+      const onScreen = target === this.saveTarget && target.entry === this.current;
+      this.toast(`${removedText(target.entry)}${onScreen ? EXPORT_HINT : ""}`, { long: true });
     });
     this.saveWrites = write.catch(() => {});
     return write;
+  }
+
+  /** The id the running game's states are looked up by: where its saves go, once those followed an update. */
+  private statesId(entry: RomEntry): string {
+    return this.saveTarget?.entry === entry ? this.saveTarget.romId : entry.id;
   }
 
   /** Lists the library's GBA games in the slot's select, with this game's choice selected. */
@@ -744,7 +775,11 @@ export class App {
   private async play(entry: RomEntry, saveId?: string | null) {
     const rom = await storage.getRomData(entry.id);
     if (!rom) return;
-    const { target, data: save } = await this.pickedSave(entry.id, saveId);
+    const { target, data: save } = await this.pickedSave(entry, saveId);
+    // The game before is done with: leaving or hosting this one while it loads
+    // must not write that one's save again.
+    if (this.saveTimer !== null) this.flushSave();
+    this.latestSave = null;
     this.current = entry;
     this.paused = false;
     this.player.querySelector(".menu-title")!.textContent = entry.name;
@@ -769,7 +804,7 @@ export class App {
 
   /** Marks the Save buttons of slots that already hold a state. */
   private async refreshStateSlots() {
-    const saved = this.current ? await storage.listStates(this.current.id) : [];
+    const saved = this.current ? await storage.listStates(this.statesId(this.current)) : [];
     for (const button of this.player.querySelectorAll<HTMLElement>('[data-action="save-state"]')) {
       const entry = saved.find((s) => s.slot === Number(button.dataset["slot"]));
       button.classList.toggle("has-state", entry !== undefined);
@@ -838,6 +873,8 @@ export class App {
 
     // A write the game made in the last half second is still to be stored.
     if (this.saveTimer !== null) this.flushSave();
+    // As with the run: while a game was loading, it is that game that stopped.
+    const target = this.nextSaveTarget ?? this.saveTarget;
     for (const resolve of this.saveWaiters.splice(0)) resolve(this.latestSave?.slice(0) ?? new ArrayBuffer(0));
     this.saveTarget = null;
     this.nextSaveTarget = null;
@@ -877,6 +914,14 @@ export class App {
       return;
     }
     this.toast(`The game stopped: ${what}. Your save is as the game last wrote it. “Does this game work?” can send a report.`, { long: true });
+    // Unless the game was removed: there is no such save then, and no card to report from.
+    // The library is asked, as there may have been no write left to find that out.
+    void this.saveWrites
+      .then(async () => {
+        if (!target || (await storage.findRunningGame(target.romId, target.saveId))) return;
+        this.toast(`The game stopped: ${what}. ${removedText(target.entry)}`, { long: true });
+      })
+      .catch((error) => console.warn("could not look up the stopped game", error));
   }
 
   private wireEmulator() {
@@ -885,7 +930,9 @@ export class App {
       // The new game's save takes over only now: the worker sent anything
       // before `loaded` for the game before, so it goes to that game's save.
       if (this.nextSaveTarget) {
-        this.flushSave();
+        // Only a write still pending: since the player left that game, its save
+        // may have been imported over or deleted, or the game removed.
+        if (this.saveTimer !== null) this.flushSave();
         this.saveTarget = this.nextSaveTarget;
         this.nextSaveTarget = null;
         this.latestSave = null;
@@ -944,9 +991,14 @@ export class App {
       this.saveTimer = window.setTimeout(() => this.flushSave(), 500);
     });
     this.emulator.on("state", async (slot, data) => {
-      if (!this.current) return;
-      await storage.putState(this.current.id, slot, data);
-      this.toast(`State ${slot} saved`);
+      const entry = this.current;
+      if (!entry) return;
+      if (await storage.putState(this.statesId(entry), slot, data)) this.toast(`State ${slot} saved`);
+      else {
+        // Said each time, as the player asked for it; the game's own writes need not say it again.
+        if (this.saveTarget?.entry === entry) this.saveTarget.gone = true;
+        this.toast(`${removedText(entry)}${this.current === entry ? EXPORT_HINT : ""} State ${slot} was not saved.`, { long: true });
+      }
       await this.refreshStateSlots();
     });
     this.emulator.on("record", (record) => {
@@ -1112,7 +1164,7 @@ export class App {
 
   private async loadState(slot: number) {
     if (!this.current) return;
-    const entry = await storage.getState(this.current.id, slot);
+    const entry = await storage.getState(this.statesId(this.current), slot);
     if (!entry) {
       this.toast(`State ${slot} is empty`);
       return;
@@ -1221,9 +1273,15 @@ export class App {
     this.flushSave();
     await this.saveWrites;
     const target = this.nextSaveTarget ?? this.saveTarget;
-    const file = target?.romId === entry.id && target.saveId ? storage.getSaveFile(entry.id, target.saveId) : null;
-    const [rom, save] = await Promise.all([storage.getRomData(entry.id), file?.then((f) => f?.data ?? null) ?? null]);
-    if (!rom) return;
+    const own = target?.entry === entry ? target : null;
+    // Another window may have updated the game since: the session then plays the new build.
+    const running = await storage.findRunningGame(own?.romId ?? entry.id, own?.saveId ?? null);
+    const file = running?.saveId ? storage.getSaveFile(running.entry.id, running.saveId) : null;
+    const [rom, save] = await Promise.all([running && storage.getRomData(running.entry.id), file?.then((f) => f?.data ?? null) ?? null]);
+    if (!rom) {
+      this.linkFailed(`“${entry.name}” was removed in another window: it cannot be played together.`);
+      return;
+    }
     const romHash = await hashRom(rom);
     const local = new URLSearchParams(location.search).get("link") === "local";
     linkLog(`${role} with code ${code} (${local ? "tabs of this browser" : "online"}), ${(entry.system ?? "gba").toUpperCase()} ROM ${romHash.slice(0, 8)}`);
@@ -1673,7 +1731,7 @@ export class App {
         case "import": {
           const data = await pickSaveFile();
           const target = this.nextSaveTarget ?? this.saveTarget;
-          if (data && this.current && target?.romId === this.current.id) {
+          if (data && this.current && target?.entry === this.current) {
             // The import replaces the game's save: nothing the running game
             // still sends may land on top of it, so its writes stop here.
             this.setRunning(false);
@@ -1681,12 +1739,21 @@ export class App {
             this.saveTimer = null;
             this.latestSave = null;
             this.saveTarget = null;
+            // A removed game is told of below, also when an earlier write told of it.
+            target.gone = true;
             try {
               await this.writeSave(target, data);
             } catch {
               this.toast("The save could not be stored");
             }
-            await this.play(this.current, target.saveId);
+            const running = await storage.findRunningGame(target.romId, target.saveId);
+            const here = this.current === target.entry;
+            if (running) {
+              if (here) await this.play(running.entry, running.saveId);
+            } else {
+              if (here) this.backToLibrary();
+              this.toast(`${removedText(target.entry)} The imported save was not stored.`, { long: true });
+            }
           }
           break;
         }
