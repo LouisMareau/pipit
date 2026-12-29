@@ -185,14 +185,14 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 
 ## Compared against by the PlayStation checker
 
-Nothing is taken from these. Only [the checker](ps1-bios/checking.md) read their source, on 2026-12-29, to answer whether Pipit's code is too similar. The copies were downloaded outside the project and are never shipped; whoever describes or writes Pipit's BIOS does not read them. Licences marked "unconfirmed" come from an earlier project note and were not read from the projects themselves.
+Nothing is taken from these. Only [the two checkers](ps1-bios/checking.md) read their source, on 2026-12-29, to answer whether Pipit's code is too similar. The copies were downloaded outside the project and are never shipped; whoever describes or writes Pipit's BIOS does not read them. Licences marked "unconfirmed" come from an earlier project note and were not read from the projects themselves.
 
 | Project | Version compared | Licence |
 |---------|------------------|---------|
 | [OpenBIOS](https://github.com/pcsx-redux/nugget/blob/main/openbios/README.md), in nugget. Its README says it was rewritten from reverse engineering a dump of a retail BIOS. | nugget `8ef38900f8a4e1b717d082f67cc7c7f6711c4bca`, as recorded | MIT for the repository; the OpenBIOS README has no licence section |
 | PCSX-Redux | `94515442160b9c9415f5dda1a146a3f79e65c171` | GPL-2.0, unconfirmed |
 | Mednafen, and Beetle PSX | 1.32.1, and `1f313ad6c72f971ce76676c34e273a29b5d74443` | GPL-2.0, unconfirmed |
-| DuckStation | `562fce1068c47c074f3523b4fd4cbd9a0a26cf37` | CC BY-NC-ND 4.0, some files PolyForm Strict, unconfirmed |
+| DuckStation | `562fce1068c47c074f3523b4fd4cbd9a0a26cf37` in the first check, `cd07dfb12f76de5ffb3d6f8f4b7f1a4adea7badb` in the second, as [recorded](provenance/ps1-checks.md) | CC BY-NC-ND 4.0, some files PolyForm Strict, unconfirmed |
 
 ## Test programs
 
