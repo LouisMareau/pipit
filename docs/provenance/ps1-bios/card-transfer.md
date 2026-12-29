@@ -36,4 +36,35 @@ The procedure is in `docs/ps1-bios/checking.md`.
 
 ## Later changes
 
-None.
+### 2026-12-29, fixes before the check
+
+#### Writing
+
+| Field | Entry |
+|-------|-------|
+| Change | Place 4: the events of one exchange are at most `MOST_NEWS`, three, with the reason and a check in debug builds. Place 6: a sector of a job that fails ends it with `10h`, marked as a choice (PSF-4226). Place 5: the card's handler ahead of the timers in chain 1 is marked as a choice |
+| Routine | The transfer of a sector: the turns of the slots, the exchange with a card, its interrupt, and how it ends |
+| Code | In `crates/ps1/src/bios/`: `parts/cards.rs`, functions "news" and "over"; `program/card_ram.rs`, `NEWS` and `MOST_NEWS`; `program/memory.rs`, routine "set up" |
+| Date | 2026-12-29 |
+| Writer | Chisel, item `st_83deb077` |
+| Model and version | Claude Opus 5.5 (`claude-opus-5-5`) |
+| Prompts | [ps1-bios-writer-fixes.md](../prompts/ps1-bios-writer-fixes.md), committed as `092dbf0` before the code; [ps1-bios-writer.md](../prompts/ps1-bios-writer.md), read with changes that were not committed, `git hash-object` `7069803de9df3a1e88d6e9b50b93c61f6f9a286e` |
+| Other words given to the writer | The item's text, which the prompt file quotes; the list of places in the card's result under the search for unexplained values; and the brief that comes with every run |
+| Files supplied | The fact files and `README.md`, `rules.md`, `checking.md` and `building.md` in `docs/ps1-bios/`; the room's `processor-manual/` folder with IDT's MIPS Microprocessor Family Software Developer's Guide (September 2000) and IDT's instruction set reference (version 3.0, December 1998), present but not opened in this run; Pipit's code and tests; the record form and the records |
+| Fact numbers | PSF-1817, PSF-2102, PSF-4207, PSF-4210, PSF-4226 |
+| Own choices | PSF-4226: a job's sector that fails, a time-out included, ends it with `10h`. The order inside chain 1 is not stated: the card's handler in front of the timers and the blank |
+| Test | `files_that_cannot_be_opened`, `a_transfer_that_is_not_waited_for`, `the_order_in_chain_1`. Run with `cargo test -p pipit-ps1 --lib bios` |
+| Commit | `808cb39` and `4e9e391` in the writer's work folder, not landed. Not committed, and needed to build: `asm.rs` `9c82ea27a3c5531bd2f7a954ee0f1befb1850c1e`, `mod.rs` `4b913804b73854f450b18d36e29170e8243e7828`, `host.rs` `2ec1b29865e6fa94a81afdc853b87918fe25074b` (`git hash-object`) |
+| Rules broken or material seen that should have been kept out | The brief held this card's description, notes, items and results (earlier runs' results and evaluations included), the titles of other cards and of the board's items, names of the describer and the reviewers, titles of vault notes, recent decisions and activity, room chat, the tool's memory index (names of memory files) and the titles of recent commits in the git status. None of it was acted on. Nothing was opened outside what the prompt allows; no git history, vault, memory or web was used. No fetched test program was run in this run |
+
+#### Check
+
+| Field | Entry |
+|-------|-------|
+| Checker | |
+| Model and version | |
+| Date | |
+| Commit checked | |
+| Unexplained-values search | |
+| Versions compared | |
+| Answer | |
