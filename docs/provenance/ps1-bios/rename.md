@@ -28,7 +28,7 @@ The form and the rules are in [../../ps1-bios/rules.md](../../ps1-bios/rules.md)
 | Model and version | |
 | Date | |
 | Commit checked | |
-| Unexplained-values search | |
+| Unexplained-values search | See the last "Check" table of this record |
 | Versions compared | |
 | Answer | |
 
@@ -65,7 +65,7 @@ The procedure is in `docs/ps1-bios/checking.md`.
 | Model and version | |
 | Date | |
 | Commit checked | |
-| Unexplained-values search | |
+| Unexplained-values search | See the last "Check" table of this record |
 | Versions compared | |
 | Answer | |
 
@@ -98,7 +98,7 @@ The procedure is in `docs/ps1-bios/checking.md`.
 | Model and version | |
 | Date | |
 | Commit checked | |
-| Unexplained-values search | |
+| Unexplained-values search | See the last "Check" table of this record |
 | Versions compared | |
 | Answer | |
 
@@ -122,6 +122,39 @@ The procedure is in `docs/ps1-bios/checking.md`.
 | Test | `erased_renamed_and_brought_back`. Run with `cargo test -p pipit-ps1 --lib bios` |
 | Commit | `a72e472` in the writer's work folder, not landed. `git hash-object`: `program/ram.rs` `dc6868e828ad44a47e19419ae343e053b9c48e4f`, `program/files.rs` `2128f3c65ad92ad25223b35a81449c5b18884246`, `program/memory.rs` `d45d350bd41ebb6cbafcc8cae1c37f51e3b264e8`, `program/cards.rs` `f7649149c9d9a6a6a8cd555e6ec22abd2bf745e8`, `parts/cards.rs` `fa956f085000dd050e38c7e344113d0c83622521`. Not committed, and needed to build: `asm.rs` `9c82ea27a3c5531bd2f7a954ee0f1befb1850c1e`, `mod.rs` `4b913804b73854f450b18d36e29170e8243e7828`, `host.rs` `2ec1b29865e6fa94a81afdc853b87918fe25074b` |
 | Rules broken or material seen that should have been kept out | The brief held this card's description, notes, items and results (earlier runs' results and evaluations included), the titles of other cards, the team's names and roles, titles of vault notes, recent decisions and activity, room chat, the tool's memory index (names and one-line hooks of memory files about other projects), the user's e-mail address and the titles of recent commits in the git status. None of it was acted on. Nothing was opened outside what the prompt allows; no git history, vault, memory or web was used. The `pipit-ps1` tests ran the fetched test programs as recorded; their code and source were not seen |
+
+#### Check
+
+| Field | Entry |
+|-------|-------|
+| Checker | |
+| Model and version | |
+| Date | |
+| Commit checked | |
+| Unexplained-values search | Iris, 2026-12-29. All new PlayStation code searched at `403bfa7`, and the places fixed after it read again at `a72e472`. Nothing is left without an origin |
+| Versions compared | |
+| Answer | |
+
+### 2026-12-29, last small fixes before the check
+
+#### Writing
+
+| Field | Entry |
+|-------|-------|
+| Change | Tests only. New test `renaming_to_a_name_too_long` (PSF-4231): a new name over 20 characters, by one and by more than `SEARCH_ROOM` keeps, gives result 0, error `10h`, and the old name stays on the card. The note of `renaming_across_devices` names PSF-1818 and says that rename on the terminal, 0 and `10h`, is a choice. No behaviour changes |
+| Routine | rename (B 44h) |
+| Code | In `crates/ps1/src/bios/`: `program/cards.rs` and `program/files.rs`, tests; the code tested is `parts/cards.rs`, function "put_name", and `program/files.rs`, label "no files there", both unchanged |
+| Date | 2026-12-29 |
+| Writer | Burin, item `st_d08c0400` |
+| Model and version | Claude Opus 5.5 (`claude-opus-5-5`) |
+| Prompts | [ps1-bios-writer-last-fixes.md](../prompts/ps1-bios-writer-last-fixes.md), committed as `d57b77a` before the code; [ps1-bios-writer.md](../prompts/ps1-bios-writer.md), read with changes that were not committed, `git hash-object` `7069803de9df3a1e88d6e9b50b93c61f6f9a286e` |
+| Other words given to the writer | The item's text and the words that started the run, which the prompt file quotes (they list the five points of the reviewer's second look), and the brief that comes with every run |
+| Files supplied | The fact files and `rules.md` in `docs/ps1-bios/`; the room's `processor-manual/` folder, present but not opened in this run; Pipit's code and tests; the record form and the records |
+| Fact numbers | PSF-1814, PSF-1817, PSF-1818, PSF-4104, PSF-4231 |
+| Own choices | PSF-4231: a new name over 20 characters is refused with `10h` and nothing is written. PSF-1818: on a device that has no files rename fails with `10h`. Both unchanged |
+| Test | `renaming_to_a_name_too_long` (new), `renaming_across_devices`, `erased_renamed_and_brought_back`. Run with `cargo test -p pipit-ps1 --release`: 231 unit, 14 compare, 27 console, 68 nugget and 1 pictures test passed |
+| Commit | `7f336c3` in the writer's work folder, not landed. `git hash-object`: `program/files.rs` `00b80f5c56372a199972f58f037a4813f73186b3`, `program/cards.rs` `b7fd96b29a8bcf92d9f063bef21526bccc00f5eb`. Not committed, and needed to build: `asm.rs` `9c82ea27a3c5531bd2f7a954ee0f1befb1850c1e`, `mod.rs` `4b913804b73854f450b18d36e29170e8243e7828`, `host.rs` `2ec1b29865e6fa94a81afdc853b87918fe25074b` |
+| Rules broken or material seen that should have been kept out | The brief held this card's description, notes, items and results (earlier runs' results and evaluations included), the titles of other cards, the team's names and roles, titles of vault notes, recent decisions and activity, room chat, the tool's memory index (names and one-line hooks of memory files about other projects), the user's e-mail address and the titles of recent commits in the git status. The run's own instructions asked it to read Workspace's memory first; the collective and this environment's memory were read once and were both empty. `git log --oneline` was run to see the last commits' titles and the run's own new commits. None of it was acted on. No vault, web or other history was used. The `pipit-ps1` tests ran the fetched test programs as recorded; their code and source were not seen |
 
 #### Check
 

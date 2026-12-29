@@ -134,3 +134,36 @@ The procedure is in `docs/ps1-bios/checking.md`.
 | Unexplained-values search | |
 | Versions compared | |
 | Answer | |
+
+### 2026-12-29, last small fixes before the check
+
+#### Writing
+
+| Field | Entry |
+|-------|-------|
+| Change | The reason for `SEARCH_ROOM` is corrected: 20 characters, one more and the ending zero make 22 bytes, so two more fill the last word, not three. The value 24 stays |
+| Routine | The layout of the BIOS's RAM |
+| Code | In `crates/ps1/src/bios/`: `program/card_ram.rs`, `SEARCH_ROOM` |
+| Date | 2026-12-29 |
+| Writer | Burin, item `st_d08c0400` |
+| Model and version | Claude Opus 5.5 (`claude-opus-5-5`) |
+| Prompts | [ps1-bios-writer-last-fixes.md](../prompts/ps1-bios-writer-last-fixes.md), committed as `d57b77a` before the code; [ps1-bios-writer.md](../prompts/ps1-bios-writer.md), read with changes that were not committed, `git hash-object` `7069803de9df3a1e88d6e9b50b93c61f6f9a286e` |
+| Other words given to the writer | The item's text and the words that started the run, which the prompt file quotes (they list the five points of the reviewer's second look), and the brief that comes with every run |
+| Files supplied | The fact files and `rules.md` in `docs/ps1-bios/`; the room's `processor-manual/` folder, present but not opened in this run; Pipit's code and tests; the record form and the records |
+| Fact numbers | PSF-4104 |
+| Own choices | none |
+| Test | `files_that_cannot_be_opened`, `renaming_to_a_name_too_long` (new), both with a name longer than `SEARCH_ROOM` keeps. Run with `cargo test -p pipit-ps1 --release`: 231 unit, 14 compare, 27 console, 68 nugget and 1 pictures test passed |
+| Commit | `7f336c3` in the writer's work folder, not landed. `git hash-object`: `program/card_ram.rs` `fedf462a4c7ac9fb3972e7e173ffa089c08205de`, `program/cards.rs` `b7fd96b29a8bcf92d9f063bef21526bccc00f5eb`. Not committed, and needed to build: `asm.rs` `9c82ea27a3c5531bd2f7a954ee0f1befb1850c1e`, `mod.rs` `4b913804b73854f450b18d36e29170e8243e7828`, `host.rs` `2ec1b29865e6fa94a81afdc853b87918fe25074b` |
+| Rules broken or material seen that should have been kept out | The brief held this card's description, notes, items and results (earlier runs' results and evaluations included), the titles of other cards, the team's names and roles, titles of vault notes, recent decisions and activity, room chat, the tool's memory index (names and one-line hooks of memory files about other projects), the user's e-mail address and the titles of recent commits in the git status. The run's own instructions asked it to read Workspace's memory first; the collective and this environment's memory were read once and were both empty. `git log --oneline` was run to see the last commits' titles and the run's own new commits. None of it was acted on. No vault, web or other history was used. The `pipit-ps1` tests ran the fetched test programs as recorded; their code and source were not seen |
+
+#### Check
+
+| Field | Entry |
+|-------|-------|
+| Checker | |
+| Model and version | |
+| Date | |
+| Commit checked | |
+| Unexplained-values search | |
+| Versions compared | |
+| Answer | |
