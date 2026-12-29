@@ -1,16 +1,26 @@
 //! `pipit exe`: runs a PlayStation test program and says whether it passed.
 
 use std::fs;
-use std::io::Write;
-use std::path::PathBuf;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 
 use pipit_ps1::report::{NoReport, Outcome, Plain, Report};
-use pipit_ps1::{gpu, Ps1, Stop, Vram};
+use pipit_ps1::{gpu, Card, ExeError, Ps1, Stop, Vram};
 
 #[derive(clap::Args)]
 pub struct Options {
     /// The program, a file that starts with `PS-X EXE`.
     program: PathBuf,
+    /// Start on Pipit's own BIOS instead of the test scaffolding.
+    #[arg(long)]
+    pipit_bios: bool,
+    /// Start on this BIOS file of your own, 512 KB.
+    #[arg(long, conflicts_with = "pipit_bios")]
+    bios: Option<PathBuf>,
+    /// The memory card in the first slot, a file of 128 KB. It is made if it is not
+    /// there, and written back at the end if the program changed it.
+    #[arg(long)]
+    card: Option<PathBuf>,
     /// Give up after this many instructions.
     #[arg(long, default_value_t = 300_000_000)]
     max_instructions: u64,
@@ -54,10 +64,36 @@ pub fn run(options: &Options) -> i32 {
             return NO_RESULT;
         }
     };
-    let mut console = match Ps1::new(&file) {
+    let console = match &options.bios {
+        Some(path) => match fs::read(path) {
+            Ok(image) => Ps1::with_own_bios(&file, &image),
+            Err(error) => {
+                eprintln!("Error: reading {}: {error}", path.display());
+                return NO_RESULT;
+            }
+        },
+        None if options.pipit_bios => Ps1::with_bios(&file),
+        None => Ps1::new(&file),
+    };
+    let mut console = match console {
         Ok(console) => console,
         Err(error) => {
-            eprintln!("Error: {name}: {error}");
+            let wrong = match (&options.bios, &error) {
+                (Some(bios), ExeError::NotABios { .. }) => bios.display(),
+                _ => name,
+            };
+            eprintln!("Error: {wrong}: {error}");
+            return NO_RESULT;
+        }
+    };
+    let new_card = match options.card.as_deref().map(insert_card) {
+        None => false,
+        Some(Ok((card, new))) => {
+            console.insert_card(0, Some(card));
+            new
+        }
+        Some(Err(error)) => {
+            eprintln!("Error: {error}");
             return NO_RESULT;
         }
     };
@@ -102,6 +138,22 @@ pub fn run(options: &Options) -> i32 {
         println!("{}", console.registers());
     }
 
+    if !console.unknown_requests().list().is_empty() {
+        eprint!("Unknown BIOS requests. {}", console.unknown_requests());
+    }
+
+    if let Some(path) = &options.card {
+        let changed = console.take_save_dirty() || new_card;
+        let written = match console.save_data() {
+            Some(data) if changed => fs::write(path, data),
+            _ => Ok(()),
+        };
+        if let Err(error) = written {
+            eprintln!("Error: writing {}: {error}", path.display());
+            return NO_RESULT;
+        }
+    }
+
     if let Some(path) = &options.vram_png {
         if let Err(error) = write_vram(path, console.vram()) {
             eprintln!("Error: writing {}: {error}", path.display());
@@ -144,6 +196,20 @@ pub fn run(options: &Options) -> i32 {
             println!("Result: no test result: {reason}, and {}", describe(stop, options));
             NO_RESULT
         }
+    }
+}
+
+/// The card in the file at `path`, or a new one if there is no file, and whether
+/// it is new.
+fn insert_card(path: &Path) -> Result<(Card, bool), String> {
+    match fs::read(path) {
+        Ok(data) => {
+            let card = Card::from_bytes(&data);
+            let card = card.ok_or(format!("{} is not a memory card of 128 KB", path.display()))?;
+            Ok((card, false))
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok((Card::formatted(), true)),
+        Err(error) => Err(format!("reading {}: {error}", path.display())),
     }
 }
 

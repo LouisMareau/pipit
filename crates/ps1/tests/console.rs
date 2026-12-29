@@ -3,7 +3,7 @@
 
 use pipit_mips::Bus as _;
 use pipit_ps1::gpu::{Area, Blend, Command, Corner, Depth, Mask, Paint, Texture};
-use pipit_ps1::{ExeError, Interpreter, Ps1, Renderer, StateError, Stop, Vram};
+use pipit_ps1::{Card, ExeError, Interpreter, Ps1, Renderer, StateError, Stop, Vram};
 
 const LOAD: u32 = 0x8001_0000;
 
@@ -834,4 +834,244 @@ fn a_frame_always_ends() {
     let mut ended = Ps1::new(&program(&[JR_RA, NOP])).unwrap();
     assert_eq!(ended.run_frame(), Some(Stop::Returned));
     assert_eq!(ended.run_frame(), Some(Stop::Returned));
+}
+
+/// Where the program below has what it sends, and where it puts the answers.
+const SENT: u32 = LOAD + 0x400;
+const ANSWERS: u32 = LOAD + 0x800;
+/// More than any exchange takes.
+const LONG: u64 = 1_000_000;
+
+/// Selects the first slot and sends `bytes`, each after the `/ACK` for the one
+/// before. It returns after the last, which gets none (PSF-3009).
+fn exchange_program(bytes: &[u8]) -> Vec<u8> {
+    // Send, select and interrupt on `/ACK`, with the usual speed and mode
+    // (PSF-3004 to PSF-3006).
+    const SETTINGS: u32 = 0x1003 << 16 | 0x0D;
+    const CLEAR: u32 = 1 << 4 << 16;
+    let lbu = |rt: u32, rs: u32, offset: u32| 0x24 << 26 | rs << 21 | rt << 16 | offset;
+    let sb = |rt: u32, rs: u32, offset: u32| 0x28 << 26 | rs << 21 | rt << 16 | offset;
+    let mut code = vec![lui(8, DEVICES)];
+    code.extend(set_register(0x104C, 0x88 << 16));
+    code.extend(set_register(0x1048, SETTINGS));
+    code.extend([lui(13, (SETTINGS | CLEAR) >> 16), ori(13, 13, SETTINGS & 0xFFFF)]);
+    code.extend([lui(17, SENT >> 16), ori(17, 17, SENT & 0xFFFF)]);
+    code.extend([
+        addiu(18, 0, bytes.len() as i16),
+        lbu(9, 17, 0), //  0: the next byte
+        addiu(18, 18, -1),
+        sb(9, 8, 0x1040),
+        lw(10, 8, 0x1044), //  3: until an answer is there
+        NOP,
+        andi(10, 10, 1 << 1),
+        beq(10, 0, -4),
+        NOP,
+        lbu(11, 8, 0x1040),
+        NOP,
+        sb(11, 17, ANSWERS - SENT),
+        beq(18, 0, 10), // 11: to the end
+        addiu(17, 17, 1),
+        lw(10, 8, 0x1044), // 13: until the request is there and `/ACK` high again
+        NOP,
+        andi(10, 10, 1 << 9 | 1 << 7),
+        addiu(10, 10, -(1 << 9)),
+        bne(10, 0, -5),
+        NOP,
+        sw(13, 8, 0x1048),
+        beq(0, 0, -21), // 20: to the next byte
+        NOP,
+        JR_RA, // 22
+        NOP,
+    ]);
+    code.resize((SENT - LOAD) as usize / 4, NOP);
+    code.extend(bytes.chunks(4).map(|chunk| {
+        let mut word = [0; 4];
+        word[..chunk.len()].copy_from_slice(chunk);
+        u32::from_le_bytes(word)
+    }));
+    program(&code)
+}
+
+fn answers(console: &Ps1, count: usize) -> Vec<u8> {
+    (0..count as u32).map(|i| console.machine.bus.peek(ANSWERS + i).unwrap()).collect()
+}
+
+const READ_PAD: [u8; 5] = [0x01, 0x42, 0, 0, 0];
+
+fn read_sector(sector: u16) -> Vec<u8> {
+    let [high, low] = sector.to_be_bytes();
+    let mut bytes = vec![0x81, 0x52, 0, 0, high, low];
+    bytes.resize(140, 0);
+    bytes
+}
+
+fn write_sector(sector: u16, data: &[u8; 128]) -> Vec<u8> {
+    let [high, low] = sector.to_be_bytes();
+    let checksum = data.iter().fold(high ^ low, |sum, byte| sum ^ byte);
+    [&[0x81, 0x57, 0, 0, high, low], &data[..], &[checksum, 0, 0, 0]].concat()
+}
+
+fn sector_data() -> [u8; 128] {
+    std::array::from_fn(|i| 0xC0 ^ i as u8)
+}
+
+/// PSF-3101, PSF-3103, PSF-3104.
+#[test]
+fn a_program_reads_the_pad() {
+    let mut console = Ps1::new(&exchange_program(&READ_PAD)).unwrap();
+    // Up and square.
+    console.set_keys(0, 1 << 4 | 1 << 15);
+    assert_eq!(console.run(LONG), Stop::Returned);
+    assert_eq!(answers(&console, 5)[1..], [0x41, 0x5A, 0xEF, 0x7F]);
+
+    // Without a pad no `/ACK` comes, and this program waits for it for ever.
+    let mut console = Ps1::new(&exchange_program(&READ_PAD)).unwrap();
+    console.plug_pad(0, false);
+    console.set_keys(0, 0xFFFF);
+    assert_eq!(console.run(LONG), Stop::Limit);
+    assert_eq!(answers(&console, 2), [0xFF, 0], "nothing after the address");
+}
+
+/// PSF-4001, PSF-4003.
+#[test]
+fn a_card_goes_from_one_console_to_another() {
+    let mut console = Ps1::new(&exchange_program(&write_sector(0x40, &sector_data()))).unwrap();
+    assert_eq!(console.save_data().unwrap(), Card::formatted().bytes());
+    assert_eq!(console.run(LONG), Stop::Returned);
+    assert_eq!(answers(&console, 138)[137], 0x47, "good");
+    assert!(console.take_save_dirty());
+    assert!(!console.take_save_dirty());
+    let save = console.save_data().unwrap().to_vec();
+
+    let mut other = Ps1::new(&exchange_program(&read_sector(0x40))).unwrap();
+    assert!(!other.load_save_data(&save[1..]), "not the size of a card");
+    assert!(other.load_save_data(&save));
+    assert_eq!(other.run(LONG), Stop::Returned);
+    assert_eq!(answers(&other, 138)[10..], sector_data());
+    assert!(!other.take_save_dirty(), "it was only read");
+}
+
+/// A pad read, a sector read and a sector write, restored at many points of each.
+#[test]
+fn a_run_restored_in_the_middle_of_an_exchange_continues_the_same() {
+    let (read, write) = (read_sector(0), write_sector(0x3FF, &sector_data()));
+    for (bytes, stride) in [(&READ_PAD[..], 53), (&read[..], 1511), (&write[..], 1511)] {
+        let file = exchange_program(bytes);
+        let mut whole = Ps1::new(&file).unwrap();
+        whole.set_keys(0, 0x1234);
+        assert_eq!(whole.run(LONG), Stop::Returned);
+        let end = whole.state_hash();
+
+        let mut console = Ps1::new(&file).unwrap();
+        console.set_keys(0, 0x1234);
+        let mut restored = Ps1::new(&file).unwrap();
+        let mut points = 0;
+        while console.run(stride) == Stop::Limit {
+            points += 1;
+            restored.load_state(&console.save_state()).unwrap();
+            assert_eq!(restored.run(LONG), Stop::Returned);
+            assert_eq!(restored.state_hash(), end, "saved at point {points}");
+        }
+        assert!(points > 10, "{points}");
+    }
+}
+
+#[test]
+fn a_state_with_another_card_has_to_be_written_back() {
+    let mut console = Ps1::new(&exchange_program(&write_sector(0x40, &sector_data()))).unwrap();
+    let before = console.save_state();
+    console.run(LONG);
+    console.take_save_dirty();
+    console.load_state(&before).unwrap();
+    assert!(console.save_data().unwrap() == Card::formatted().bytes());
+    assert!(console.take_save_dirty());
+    console.load_state(&before).unwrap();
+    assert!(!console.take_save_dirty(), "the same content");
+}
+
+/// A made-up image in place of a BIOS, of Pipit's own making like everything here:
+/// it runs a little code low in RAM, which jumps to where programs begin. The rest
+/// is filled with `FILLING`.
+fn made_up_bios(start: &[u32]) -> Vec<u8> {
+    let mut image: Vec<u8> = start.iter().flat_map(|word| word.to_le_bytes()).collect();
+    image.extend(FILLING.iter().cycle().take(BIOS_SIZE - image.len()));
+    image
+}
+
+const BIOS_SIZE: usize = 512 << 10;
+const FILLING: &[u8; 16] = b"made up by Pipit";
+
+fn jumping_bios() -> Vec<u8> {
+    made_up_bios(&[
+        lui(16, 0x8000),
+        lui(9, 0x8003),
+        lui(10, jr(9) >> 16),
+        ori(10, 10, jr(9) & 0xFFFF),
+        sw(10, 16, 0x600),
+        sw(0, 16, 0x604),
+        ori(11, 16, 0x600),
+        jr(11),
+        addiu(31, 0, 0x123),
+    ])
+}
+
+/// PSF-1007, PSF-1009, PSF-1017.
+#[test]
+fn an_own_bios_runs_and_then_the_program() {
+    // `b .` at the end.
+    let file = program(&[addiu(2, 0, 5), 0x1000_FFFF, NOP]);
+    let image = jumping_bios();
+    let mut console = Ps1::with_own_bios(&file, &image).unwrap();
+    assert_eq!(console.machine.cpu.pc, 0xBFC0_0000);
+    // Nine instructions in the ROM and two low in RAM.
+    assert_eq!(console.run(11), Stop::Limit);
+    assert_eq!(console.machine.cpu.pc, 0x8003_0000);
+    assert_eq!(console.machine.bus.peek_word(LOAD), Some(0), "not in place yet");
+
+    assert_eq!(console.run(1), Stop::Limit);
+    let cpu = &console.machine.cpu;
+    assert_eq!((cpu.pc, cpu.gpr[2]), (LOAD + 4, 5), "its first instruction ran");
+    assert_eq!((cpu.gpr[28], cpu.gpr[29], cpu.gpr[31]), (0x1234, 0x801F_FF10, 0x123));
+    assert_eq!(console.run(100), Stop::Limit);
+}
+
+#[test]
+fn an_own_bios_run_restored_before_and_after_the_program_starts() {
+    let file = program(&[addiu(2, 0, 5), 0x1000_FFFF, NOP]);
+    let image = jumping_bios();
+    let new = || Ps1::with_own_bios(&file, &image).unwrap();
+    let mut whole = new();
+    whole.run(30);
+    let end = whole.state_hash();
+    let mut console = new();
+    for step in 1..30 {
+        console.step();
+        let state = console.save_state();
+        assert!(!state.windows(FILLING.len()).any(|bytes| bytes == FILLING), "none of its bytes");
+        let mut restored = new();
+        restored.load_state(&state).unwrap();
+        restored.run(30 - step);
+        assert_eq!(restored.state_hash(), end, "saved after step {step}");
+    }
+    // The state belongs to this image.
+    let state = console.save_state();
+    assert!(Ps1::with_own_bios(&file, &made_up_bios(&[NOP])).unwrap().load_state(&state).is_err());
+    assert!(Ps1::with_bios(&file).unwrap().load_state(&state).is_err());
+    assert!(Ps1::new(&file).unwrap().load_state(&state).is_err());
+}
+
+#[test]
+fn an_own_bios_has_one_size_and_no_way_into_pipit() {
+    let file = program(&[JR_RA, NOP]);
+    let image = jumping_bios();
+    for size in [0, BIOS_SIZE - 1, BIOS_SIZE / 2] {
+        let error = Ps1::with_own_bios(&file, &image[..size]).err();
+        assert_eq!(error, Some(ExeError::NotABios { found: size }));
+    }
+    // The `break` with which Pipit's own BIOS ends a run is an exception here.
+    let image = made_up_bios(&[0x9_1001 << 6 | 0x0D]);
+    let mut console = Ps1::with_own_bios(&file, &image).unwrap();
+    assert_eq!(console.step(), None);
+    let cpu = &console.machine.cpu;
+    assert_eq!((cpu.pc, cpu.epc), (0xBFC0_0180, 0xBFC0_0000));
 }

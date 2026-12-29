@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// Reads a word of a device that is not built. Writes to them are ignored.
 ///
-/// Controller and serial ports, 1F801040h; CD-ROM, 1F801800h; video decoder,
+/// Serial port, 1F801050h; CD-ROM, 1F801800h; video decoder,
 /// 1F801820h; sound, 1F801C00h (their own cards): all read 0.
 pub(crate) fn read(_offset: u32) -> u32 {
     0

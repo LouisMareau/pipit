@@ -22,7 +22,7 @@ pub struct Options {
     /// What one step is. With `Block` a difference is only known to be somewhere
     /// in a block; it is for backends that cannot stop inside one.
     pub grain: Grain,
-    /// RAM, scratchpad and video memory are compared every this many steps, and at the end.
+    /// RAM, scratchpad, video memory and cards are compared every this many steps, and at the end.
     pub full_every: u64,
     /// The comparison ends here if the program has not stopped before.
     pub max_steps: u64,
@@ -213,10 +213,13 @@ impl<A: Backend<Bus>, B: Backend<Bus>> Pair<A, B> {
                 add(name, reference, candidate);
             }
         }
-        let memories: [(&str, &[u8], &[u8]); 3] = [
+        let (a_cards, b_cards) = (card_bytes(&a.bus), card_bytes(&b.bus));
+        let memories: [(&str, &[u8], &[u8]); 5] = [
             ("ram", &a.bus.ram[..], &b.bus.ram[..]),
             ("scratchpad", &a.bus.scratchpad[..], &b.bus.scratchpad[..]),
             ("vram", a.bus.vram.bytes(), b.bus.vram.bytes()),
+            ("card 1", a_cards[0], b_cards[0]),
+            ("card 2", a_cards[1], b_cards[1]),
         ];
         for (name, a, b) in memories {
             let words = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
@@ -295,12 +298,17 @@ fn parts(bus: &Bus) -> (impl PartialEq + '_, impl PartialEq + '_) {
         ram,
         scratchpad,
         rom: _,
+        bios: _,
+        program: _,
+        program_due,
         irq,
         dma,
         timers,
         video,
         gpu,
         vram,
+        port,
+        cards: _,
         due,
         memory_control,
         ram_control,
@@ -308,13 +316,12 @@ fn parts(bus: &Bus) -> (impl PartialEq + '_, impl PartialEq + '_) {
         interrupts,
         stop,
         text,
+        unknown: _,
     } = bus;
+    // At most 12 fit into one tuple.
     let devices = (
-        irq,
-        dma,
-        timers,
-        video,
-        gpu,
+        (irq, dma, timers, video, gpu, port),
+        program_due,
         due,
         memory_control,
         ram_control,
@@ -323,7 +330,12 @@ fn parts(bus: &Bus) -> (impl PartialEq + '_, impl PartialEq + '_) {
         stop,
         text,
     );
-    (devices, (ram, scratchpad, vram))
+    (devices, (ram, scratchpad, vram, card_bytes(bus)))
+}
+
+/// The content of the cards in both slots, empty for none.
+fn card_bytes(bus: &Bus) -> [&[u8]; 2] {
+    bus.cards.each_ref().map(|card| card.as_ref().map_or(&[][..], |card| card.bytes()))
 }
 
 fn word(bytes: [u8; 4]) -> String {
@@ -363,12 +375,17 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
         ram: _,
         scratchpad: _,
         rom: _,
+        bios: _,
+        program: _,
+        program_due,
         irq,
         dma,
         timers,
         video,
         gpu,
         vram: _,
+        port,
+        cards,
         due,
         memory_control,
         ram_control,
@@ -376,6 +393,7 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
         interrupts,
         stop,
         text,
+        unknown: _,
     } = &machine.bus;
     let Dma { channels, enable, interrupt, free_at } = dma;
     let Video {
@@ -484,6 +502,7 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
         ("due.video", &due.video),
         ("due.timers", &due.timers),
         ("due.dma", &due.dma),
+        ("due.port", &due.port),
     ] {
         out.push((name.into(), value.to_string()));
     }
@@ -502,6 +521,7 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
         ("video.vblank", vblank),
         ("video.frame_done", frame_done),
         ("gpu.irq", gpu_irq),
+        ("program_due", program_due),
     ] {
         out.push((name.into(), value.to_string()));
     }
@@ -511,6 +531,11 @@ fn values(machine: &Machine) -> Vec<(String, String)> {
     }
     for (n, counter) in timers.counters.iter().enumerate() {
         out.push((format!("timer[{n}]"), format!("{counter:X?}")));
+    }
+    out.push(("port".into(), format!("{port:X?}")));
+    for (n, card) in cards.iter().enumerate() {
+        let flag = card.as_ref().map(|card| card.flag);
+        out.push((format!("card {}.flag", n + 1), format!("{flag:X?}")));
     }
     out.push(("gpu.done_at".into(), format!("{done_at:?}")));
     out.push(("gpu.queue".into(), format!("{queue:X?}")));

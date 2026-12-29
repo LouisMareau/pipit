@@ -1,13 +1,16 @@
 //! PlayStation emulation core, still being built: the processor (`pipit-mips`)
 //! with its memory, interrupts, DMA, counters, the clock of the screen and the
 //! graphics chip, running console programs that print text and draw into video
-//! memory, of which a part is shown. There is no sound, disc, controller or BIOS.
+//! memory, of which a part is shown, with a controller and memory cards. There is
+//! no sound or disc. A console can start on Pipit's own BIOS ([`Ps1::with_bios`]).
 //!
 //! The design and its reasons are in `docs/research/ps1-core-design.md` and
 //! `docs/research/ps1-video-design.md`, the sources in `docs/sources.md`. Comments
 //! name them briefly: "psx-spx", and "nugget" for what its tests measured on
 //! consoles or expect.
 
+mod bios;
+pub mod card;
 pub mod compare;
 pub mod dma;
 mod events;
@@ -17,23 +20,29 @@ pub mod irq;
 pub mod memory;
 mod placeholders;
 pub mod report;
+pub mod requests;
 mod screen;
+mod sio;
 mod standin;
 pub mod timers;
 pub mod video;
 
+pub use card::Card;
 pub use exe::ExeError;
 pub use gpu::{Renderer, Software, Vram};
 pub use memory::Bus;
 pub use pipit_common::snapshot::StateError;
 pub use pipit_mips::{Backend, Config, Cpu, Grain, Interpreter};
+pub use requests::Requests;
 pub use screen::Picture;
 pub use standin::Stop;
 
+use exe::Program;
+use memory::{Bios, ROM_SIZE};
 use pipit_common::snapshot;
 use serde::{Deserialize, Serialize};
 
-const STATE_FORMAT: snapshot::Format = snapshot::Format { magic: *b"PIPS", version: 2 };
+const STATE_FORMAT: snapshot::Format = snapshot::Format { magic: *b"PIPS", version: 3 };
 
 /// Everything a save state holds. There is deliberately no place in it for a
 /// backend or a renderer: what they keep can always be made again.
@@ -53,7 +62,7 @@ pub struct Ps1<B = Interpreter, R = Software> {
     pub renderer: R,
     /// What was on the screen last. It is made anew, not saved.
     picture: Picture,
-    /// Which program this is, so that a state of another one is refused.
+    /// Which program and BIOS this is, so that a state of another is refused.
     program_id: String,
 }
 
@@ -70,6 +79,20 @@ impl Machine {
     ) {
         let Self { cpu, bus } = self;
         if bus.stop.is_none() {
+            let (mut until, mut grain) = (until, grain);
+            if bus.program_due {
+                if exe::is_program_memory(cpu.pc) {
+                    bus.program_due = false;
+                    if let Some(program) = bus.program.take() {
+                        program.start(cpu, bus);
+                        bus.program = Some(program);
+                    }
+                    backend.reset();
+                } else {
+                    // Its first instruction there must not run.
+                    (until, grain) = (0, Grain::Instruction);
+                }
+            }
             backend.run(&Config::PLAYSTATION, cpu, bus, until, grain);
             // A transfer can read what the processor has just had drawn, and the
             // processor what a transfer has.
@@ -88,6 +111,39 @@ impl Ps1 {
     pub fn new(program: &[u8]) -> Result<Self, ExeError> {
         Self::with_backend(program, Interpreter)
     }
+
+    /// A console that starts in its ROM, on Pipit's own BIOS, which loads the
+    /// program, enters it and answers its requests. Those it does not know are in
+    /// [`Ps1::unknown_requests`].
+    pub fn with_bios(program: &[u8]) -> Result<Self, ExeError> {
+        let mut machine = Box::new(Machine { cpu: Cpu::new(), bus: Bus::new() });
+        machine.bus.rom = bios::rom();
+        machine.bus.bios = Bios::Pipit;
+        machine.bus.program = Some(Program::read(program)?);
+        let program_id = with_rom(program, &machine.bus.rom[..]);
+        Ok(Self::assemble(machine, Interpreter, Software, program_id))
+    }
+
+    /// A console that starts on the player's own BIOS file, `image`, in place of
+    /// Pipit's. There is no disc drive to start the program from, so it is put in
+    /// place when that BIOS first runs code where programs begin (PSF-1017).
+    pub fn with_own_bios(program: &[u8], image: &[u8]) -> Result<Self, ExeError> {
+        if image.len() != ROM_SIZE {
+            return Err(ExeError::NotABios { found: image.len() });
+        }
+        let mut machine = Box::new(Machine { cpu: Cpu::new(), bus: Bus::new() });
+        machine.bus.rom.copy_from_slice(image);
+        machine.bus.bios = Bios::Player;
+        machine.bus.program = Some(Program::read(program)?);
+        machine.bus.program_due = true;
+        let program_id = with_rom(program, image);
+        Ok(Self::assemble(machine, Interpreter, Software, program_id))
+    }
+}
+
+/// Names a program and the BIOS under it for save states, by their hashes only.
+fn with_rom(program: &[u8], rom: &[u8]) -> String {
+    format!("EXE-{:08X} BIOS-{:08X}", fnv1a(program), fnv1a(rom))
 }
 
 impl<B: Backend<Bus>> Ps1<B> {
@@ -100,12 +156,18 @@ impl<B: Backend<Bus>, R: Renderer> Ps1<B, R> {
     pub fn with_parts(program: &[u8], backend: B, renderer: R) -> Result<Self, ExeError> {
         let mut machine = Box::new(Machine { cpu: Cpu::new(), bus: Bus::new() });
         standin::install(&mut machine.bus);
-        exe::load(program, &mut machine)?;
+        let Machine { cpu, bus } = &mut *machine;
+        Program::read(program)?.start(cpu, bus);
+        cpu.gpr[31] = standin::RETURNED;
         let program_id = format!("EXE-{:08X}", fnv1a(program));
+        Ok(Self::assemble(machine, backend, renderer, program_id))
+    }
+
+    fn assemble(machine: Box<Machine>, backend: B, renderer: R, program_id: String) -> Self {
         let mut console =
             Self { machine, backend, renderer, picture: Picture::default(), program_id };
         console.take_picture();
-        Ok(console)
+        console
     }
 
     /// Runs one step: an instruction, or an exception raised in front of one.
@@ -178,6 +240,56 @@ impl<B: Backend<Bus>, R: Renderer> Ps1<B, R> {
     /// The bytes the program printed since the last call.
     pub fn take_text(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.machine.bus.text)
+    }
+
+    /// Sets the buttons held on the pad in `slot`, 0 or 1: the 16 bits of PSF-3104
+    /// in that order, but 1 for pressed. Nothing happens where no pad is.
+    pub fn set_keys(&mut self, slot: usize, pressed: u16) {
+        if let Some(pad) = &mut self.machine.bus.port.pads[slot] {
+            pad.pressed = pressed;
+        }
+    }
+
+    /// Plugs a digital pad into `slot`, 0 or 1, or takes it out. A console starts
+    /// with one in the first.
+    pub fn plug_pad(&mut self, slot: usize, plugged: bool) {
+        self.machine.bus.port.pads[slot] = plugged.then(Default::default);
+        self.machine.bus.port.disturb();
+    }
+
+    /// Puts a memory card into `slot`, 0 or 1, in place of the one there. A console
+    /// starts with an empty, formatted one in the first.
+    pub fn insert_card(&mut self, slot: usize, card: Option<Card>) {
+        self.machine.bus.cards[slot] = card;
+        self.machine.bus.port.disturb();
+    }
+
+    /// The content of the memory card in the first slot, which is what a program's
+    /// save is.
+    pub fn save_data(&self) -> Option<&[u8]> {
+        self.machine.bus.cards[0].as_ref().map(Card::bytes)
+    }
+
+    /// Puts a card with this content into the first slot. Returns `false`, and
+    /// changes nothing, if it has not the size of a card.
+    pub fn load_save_data(&mut self, data: &[u8]) -> bool {
+        let card = Card::from_bytes(data);
+        let is_card = card.is_some();
+        if is_card {
+            self.insert_card(0, card);
+        }
+        is_card
+    }
+
+    /// Whether the card in the first slot has changed since the last call, by the
+    /// program or because a state with another content was loaded.
+    pub fn take_save_dirty(&mut self) -> bool {
+        self.machine.bus.cards[0].as_mut().is_some_and(Card::take_changed)
+    }
+
+    /// The requests Pipit's BIOS did not know, since the console was made.
+    pub fn unknown_requests(&self) -> &Requests {
+        &self.machine.bus.unknown
     }
 
     /// Video memory with everything drawn in it.

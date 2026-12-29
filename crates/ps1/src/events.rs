@@ -17,6 +17,7 @@ const VBLANK: u32 = 0;
 const GRAPHICS: u32 = 1;
 const TRANSFER: u32 = 3;
 const COUNTER: u32 = 4;
+const PORT: u32 = 7;
 
 /// DMA channels (psx-spx): 0 and 1 are the video decoder's, 3 the disc's, 4 the
 /// sound's and 5 the parallel port's.
@@ -37,12 +38,19 @@ pub(crate) struct Due {
     pub(crate) video: u64,
     pub(crate) timers: u64,
     pub(crate) dma: u64,
+    pub(crate) port: u64,
 }
 
 impl Due {
     #[inline]
     pub(crate) fn first(&self) -> u64 {
-        self.video.min(self.timers).min(self.dma)
+        self.small().min(self.dma)
+    }
+
+    /// The first of all that takes no time from the processor.
+    #[inline]
+    fn small(&self) -> u64 {
+        self.video.min(self.timers).min(self.port)
     }
 }
 
@@ -156,14 +164,14 @@ impl Bus {
     /// Deals with everything due by `clock`, which a transfer moves on. Between
     /// two slices of a transfer it returns, so that an instruction can run.
     ///
-    /// At the same time the screen goes first, then the counters, transfers and the
-    /// graphics chip.
+    /// At the same time the screen goes first, then the counters, the controller
+    /// port, transfers and the graphics chip.
     #[inline]
     pub(crate) fn run_events<R: Renderer>(&mut self, clock: &mut u64, renderer: &mut R) {
         while self.first_event() <= *clock {
-            let (screen, drawn) = (self.due.video.min(self.due.timers), self.drawn_at());
-            if screen <= self.due.dma && screen <= drawn {
-                self.screen_and_counters(screen);
+            let (small, drawn) = (self.due.small(), self.drawn_at());
+            if small <= self.due.dma && small <= drawn {
+                self.small_event(small);
             } else if self.due.dma <= drawn {
                 self.slice(clock);
             } else {
@@ -190,12 +198,12 @@ impl Bus {
     #[inline]
     pub(crate) fn catch_up(&mut self, clock: u64) {
         loop {
-            let (screen, drawn) = (self.due.video.min(self.due.timers), self.drawn_at());
-            if screen.min(drawn) > clock {
+            let (small, drawn) = (self.due.small(), self.drawn_at());
+            if small.min(drawn) > clock {
                 return;
             }
-            if screen <= drawn {
-                self.screen_and_counters(screen);
+            if small <= drawn {
+                self.small_event(small);
             } else {
                 self.drawing_done(drawn);
             }
@@ -214,6 +222,30 @@ impl Bus {
             self.irq.request(GRAPHICS);
         }
         self.transfers_changed(at);
+    }
+
+    /// Does what is first at `at`, the time of [`Due::small`].
+    fn small_event(&mut self, at: u64) {
+        if self.due.video.min(self.due.timers) <= at {
+            self.screen_and_counters(at);
+        } else {
+            let asked = self.port.step(at, &mut self.cards);
+            self.port_changed(asked);
+        }
+    }
+
+    /// The controller port did something, and may have asked for its interrupt.
+    fn port_changed(&mut self, asked: bool) {
+        if asked {
+            self.irq.request(PORT);
+        }
+        self.due.port = self.port.next_event();
+    }
+
+    /// Writes the part `bits` of a word of the controller port.
+    pub(crate) fn write_port(&mut self, clock: u64, offset: u32, bits: u32, word: u32) {
+        let asked = self.port.write(clock, offset, bits, word);
+        self.port_changed(asked);
     }
 
     /// Does what the screen or a counter has at `at`, the first of the two.

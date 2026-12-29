@@ -8,7 +8,7 @@ fn tests() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("tests")
 }
 
-fn switched_on(variable: &str) -> bool {
+pub fn switched_on(variable: &str) -> bool {
     std::env::var(variable).is_ok_and(|value| !value.is_empty() && value != "0")
 }
 

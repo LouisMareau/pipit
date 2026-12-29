@@ -1422,3 +1422,81 @@ pictures   uv-interpolation-runs                    pass
 pictures   uv-interpolation                         d0
 pictures   vram-to-vram-overlap-runs                pass
 pictures   vram-to-vram-overlap                     d0
+bios-bootstate finishes                                 fail   it only prints what it finds, and has no summary
+bios-format-no-card finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-kernel-calls finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-kernel-conformance finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-kernel-exceptions finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-kernel-heap finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-kernel-lib finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-kernel-objects finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-kernel-printf-strcmp finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-kernel-setconf finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-libc-conformance finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-loadexe finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-memcard-bios finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-memcard-bios-slot2 finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-pad-timeout finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-rom-speed finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-setmem finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+bios-tty-circ finishes                                 fail   what its own routine for exceptions receives is unknown: PSF-2104, PSF-2302
+sio-card-commands finishes                                 pass
+sio-card-commands read_sector                              pass
+sio-card-commands bytes_after_the_end                      pass
+sio-card-commands sector_past_the_end                      pass
+sio-card-commands get_id                                   pass
+sio-card-commands unknown_command                          pass
+sio-card-commands unknown_command_58h                      pass
+sio-card-commands ack_times                                pass
+sio-card-commands-slot2 finishes                                 pass
+sio-card-commands-slot2 read_sector                              pass
+sio-card-commands-slot2 bytes_after_the_end                      pass
+sio-card-commands-slot2 sector_past_the_end                      pass
+sio-card-commands-slot2 get_id                                   pass
+sio-card-commands-slot2 unknown_command                          pass
+sio-card-commands-slot2 unknown_command_58h                      pass
+sio-card-commands-slot2 ack_times                                pass
+sio-card-write finishes                                 pass
+sio-card-write card_is_ready                            fail   it does not count Pipit's card as one it may write to, so it tries nothing
+sio-card-write write_code_clears_new_card_flag          fail   it does not count Pipit's card as one it may write to, so it tries nothing
+sio-card-write good_write                               fail   it does not count Pipit's card as one it may write to, so it tries nothing
+sio-card-write bytes_after_a_good_write                 fail   it does not count Pipit's card as one it may write to, so it tries nothing
+sio-card-write wrong_checksum_is_stored                 fail   it does not count Pipit's card as one it may write to, so it tries nothing
+sio-card-write sector_past_the_end_wraps                fail   it does not count Pipit's card as one it may write to, so it tries nothing
+sio-card-write abandoned_write_erases                   fail   it does not count Pipit's card as one it may write to, so it tries nothing
+sio-ds2-buttons finishes                                 fail   it never ends, and is for a pad with pressure-sensitive buttons (PSF-3113)
+sio-memcard finishes                                 fail   it waits for the sound chip, which Pipit does not have yet
+sio-memcard-pad finishes                                 fail   it waits for the sound chip, which Pipit does not have yet
+sio-memcard-pad-slot2 finishes                                 fail   it waits for the sound chip, which Pipit does not have yet
+sio-memcard-slot2 finishes                                 fail   it waits for the sound chip, which Pipit does not have yet
+sio-pad-config finishes                                 pass
+sio-pad-config pad_has_configuration_mode               fail   Pipit's pad does not have the configuration mode of PSF-3110
+sio-pad-config config_read_has_sticks_in_digital_mode   fail   Pipit's pad does not have the configuration mode of PSF-3110
+sio-pad-config enter_argument                           pass
+sio-pad-config bad_mode_is_refused                      pass
+sio-pad-config set_mode_unmaps_actuators                pass
+sio-pad-config actuator_map_sets_frame_length           pass
+sio-pad-config watchdog_resets_the_pad                  pass
+sio-pad-config watchdog_time_by_model                   pass
+sio-pad-config watchdog_ends_configuration_mode         pass
+sio-pad-config select_feeds_the_watchdog                pass
+sio-pad-config-port2 finishes                                 pass
+sio-pad-config-port2 pad_has_configuration_mode               fail   Pipit's pad does not have the configuration mode of PSF-3110
+sio-pad-config-port2 config_read_has_sticks_in_digital_mode   fail   Pipit's pad does not have the configuration mode of PSF-3110
+sio-pad-config-port2 enter_argument                           pass
+sio-pad-config-port2 bad_mode_is_refused                      pass
+sio-pad-config-port2 set_mode_unmaps_actuators                pass
+sio-pad-config-port2 actuator_map_sets_frame_length           pass
+sio-pad-config-port2 watchdog_resets_the_pad                  pass
+sio-pad-config-port2 watchdog_time_by_model                   pass
+sio-pad-config-port2 watchdog_ends_configuration_mode         pass
+sio-pad-config-port2 select_feeds_the_watchdog                pass
+sio-reset  finishes                                 fail   it also resets the other serial port, 1F801050h, which Pipit does not have yet
+sio-txen-latch finishes                                 pass
+sio-txen-latch enabled_sends                            pass
+sio-txen-latch disabled_waits                           fail   no fact says when a byte takes over the send enable bit; Pipit looks when it starts sending
+sio-txen-latch cleared_after_write_still_sends          pass
+sio-txen-latch short_enable_after_write_does_not_send   fail   no fact says when a byte takes over the send enable bit; Pipit looks when it starts sending
+sio-txen-latch second_write_replaces_latch              fail   no fact says when a byte takes over the send enable bit; Pipit looks when it starts sending
+sio-txen-latch queued_byte_keeps_latch                  fail   no fact says when a byte takes over the send enable bit; Pipit looks when it starts sending
+sio-txen-latch queued_byte_written_disabled_waits       fail   no fact says when a byte takes over the send enable bit; Pipit looks when it starts sending
