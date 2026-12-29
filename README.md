@@ -9,7 +9,7 @@ A clean, free Game Boy Advance and Game Boy Color emulator for the browser, your
 - **Private:** your games and saves stay on your device unless you send them or play together.
 - **Send to another device:** pair with a code and send a game with its save directly.
 - **Nintendo DS:** in progress, and already plays games in the browser.
-- **PlayStation:** early. You can [add a small program and watch it draw](docs/getting-started.md#playstation-add-a-program-and-watch-it-draw); games on disc do not run.
+- **PlayStation:** early. [Small programs run](docs/getting-started.md#playstation-add-a-program-and-watch-it-draw) with a controller and a memory card, on Pipit's own BIOS. Games on disc do not run.
 - **Does this game work?** answer for a game and, if you choose, [send your answer](docs/legal.md#what-an-entry-holds) to Pipit's public GitHub page.
 - **Other games:** the desktop app can also start programs you installed yourself.
 

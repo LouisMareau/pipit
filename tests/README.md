@@ -34,7 +34,7 @@ cargo test --workspace
 
 ## PlayStation
 
-Free test programs check the processor, memory transfers, timers and drawing. The core plays no sound, reads no discs and runs no games. To add a program in the web app, see [getting-started.md](../docs/getting-started.md#playstation-add-a-program-and-watch-it-draw).
+Free test programs check the processor, memory transfers, timers, drawing, the controller port, memory cards and the BIOS. The core plays no sound, reads no discs and runs no games. To add a program in the web app, see [getting-started.md](../docs/getting-started.md#playstation-add-a-program-and-watch-it-draw).
 
 ### Get the test files
 
@@ -102,7 +102,9 @@ Options: `--frames N` (stop after N frames), `--vram-png PATH` (all of video mem
 cargo test --release -p pipit-mips -p pipit-ps1
 ```
 
-A test whose files are missing is skipped. With `PIPIT_REQUIRE_PS1_TESTS=1`, as in CI, it fails instead. The `bios` programs always run on Pipit's own BIOS. With `PIPIT_PS1_BIOS=1` the other nugget programs do too, and are compared with the same results.
+A test whose files are missing is skipped. With `PIPIT_REQUIRE_PS1_TESTS=1`, as in CI, it fails instead. The `bios` programs always run on Pipit's own BIOS. With `PIPIT_PS1_BIOS=1` the other nugget programs do too, and are compared with the same results. Many stop there today (44 of the 68 tests, when last tried), for the same reason as the `bios` programs: they install an error routine of their own.
+
+The BIOS needs no build step: the tests assemble it. `cargo test -p pipit-ps1 --lib bios` runs its own tests, each tied to fact numbers, among them a file saved to a card and read back after a restart. The controller port, the card, the request log and a player's own BIOS file (made-up images only) are tested by the unit tests and `console.rs`.
 
 | Test | What it checks |
 |------|----------------|
@@ -114,7 +116,7 @@ A test whose files are missing is skipped. With `PIPIT_REQUIRE_PS1_TESTS=1`, as 
 | `crates/ps1/tests/compare.rs` | That two runs can be compared step by step and the first difference is named |
 | unit tests in `crates/ps1/src/` | Parts of the core on their own |
 
-The web app's side is checked by `scripts/smoke-web.mjs` (see [CONTRIBUTING.md](../CONTRIBUTING.md#before-you-push)) with a small drawing program of Pipit's own, written on the spot by `scripts/lib/ps1-demo.mjs` at 60 and 50 frames a second. It needs none of the files above. Its screenshots land in `smoke-ps1/` beside the smoke test's screenshot.
+The web app's side is checked by `scripts/smoke-web.mjs` (see [CONTRIBUTING.md](../CONTRIBUTING.md#before-you-push)) with programs of Pipit's own, written on the spot: a drawing one at 60 and 50 frames a second (`scripts/lib/ps1-demo.mjs`) and one for the controller and the memory card (`ps1-save-demo.mjs`). The second part (`ps1-control-check.mjs`) covers keyboard, touch and a simulated gamepad, a save that is found after a reload, save states, card export and import, the request log, and setting and removing a made-up BIOS file. It needs none of the files above. Its screenshots land in `smoke-ps1/` beside the smoke test's screenshot.
 
 ### The recorded results
 

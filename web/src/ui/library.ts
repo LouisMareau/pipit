@@ -434,7 +434,8 @@ export class Library {
     const main = item.querySelector<HTMLButtonElement>(".rom-main")!;
     if (entry.system === "ps1") {
       // Its file names nothing, and the Pipit of another device may be too old to
-      // know PlayStation programs, so none is sent. The game list has no PlayStation yet (see `CONSOLES` in gamelist/entry.ts).
+      // know PlayStation programs, so none is sent. The game list has no PlayStation
+      // yet (see `CONSOLES` in gamelist/entry.ts).
       item.querySelector(".rom-ask")!.remove();
       item.querySelector(".rom-meta")!.textContent = sizeText(entry.size);
       main.title = "Run";

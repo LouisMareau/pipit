@@ -2,7 +2,7 @@
 // End-to-end smoke test for the web app, with no dependencies: drives a headless
 // Chrome/Edge over the DevTools protocol, adds a ROM through the real file input,
 // starts it, and checks that frames are being drawn and no errors were logged.
-// PlayStation is checked with a program made on the spot (lib/ps1-demo.mjs).
+// PlayStation is checked with programs made on the spot (lib/ps1-web-check.mjs).
 //
 //   node scripts/smoke-web.mjs <rom.gba> [url] [screenshot.png]
 //

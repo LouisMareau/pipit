@@ -182,6 +182,17 @@ These are the outside sources Pipit learns from, and what it takes from each. So
 - **Learned:** what the undocumented values of the `rt` field do in the "branch on less than zero" group
 - **Public:** an open repository
 
+## Compared against by the PlayStation checker
+
+Nothing is taken from these. Only [the checker](ps1-bios/checking.md) read their source, on 2026-12-29, to answer whether Pipit's code is too similar. The copies were downloaded outside the project and are never shipped; whoever describes or writes Pipit's BIOS does not read them. Licences marked "unconfirmed" come from an earlier project note and were not read from the projects themselves.
+
+| Project | Version compared | Licence |
+|---------|------------------|---------|
+| [OpenBIOS](https://github.com/pcsx-redux/nugget/blob/main/openbios/README.md), in nugget. Its README says it was rewritten from reverse engineering a dump of a retail BIOS. | nugget `8ef38900f8a4e1b717d082f67cc7c7f6711c4bca`, as recorded | MIT for the repository; the OpenBIOS README has no licence section |
+| PCSX-Redux | `94515442160b9c9415f5dda1a146a3f79e65c171` | GPL-2.0, unconfirmed |
+| Mednafen, and Beetle PSX | 1.32.1, and `1f313ad6c72f971ce76676c34e273a29b5d74443` | GPL-2.0, unconfirmed |
+| DuckStation | `562fce1068c47c074f3523b4fd4cbd9a0a26cf37` | CC BY-NC-ND 4.0, some files PolyForm Strict, unconfirmed |
+
 ## Test programs
 
 `scripts/fetch-test-roms.sh` downloads these on request into `tests/roms/`. None is part of the repository. Each is public in the sense that its maker serves it openly from a repository or release page. All were read on 2026-12-26.
@@ -281,7 +292,7 @@ Retail games are also run to compare behaviour. Use your own games. No game is p
 
 ## Planned for PlayStation 1
 
-Only the processor, its memory, a program loader, memory transfers, counters, the screen clock, drawing, the shown picture, the controller port, memory cards and the BIOS fact lists exist so far, and [their sources](#used-by-the-playstation-core) are listed apart. Everything in this section is **planned use**. All pages were read on 2026-12-26.
+Only the processor, its memory, a program loader, memory transfers, counters, the screen clock, drawing, the shown picture, the controller port, memory cards, the BIOS and its fact lists exist so far, and [their sources](#used-by-the-playstation-core) are listed apart. Everything in this section is **planned use**. All pages were read on 2026-12-26.
 
 ### Test programs and references
 
@@ -291,14 +302,6 @@ Only the processor, its memory, a program loader, memory transfers, counters, th
 | [ps1-tests](https://github.com/JaCzekanski/ps1-tests) | Jakub Czekański | MIT | proof for the geometry, video decoding and disc stages | not stated |
 
 Each is public as an open repository under the MIT licence.
-
-### OpenBIOS, for comparison only
-
-- **Link:** <https://github.com/pcsx-redux/nugget/blob/main/openbios/README.md>
-- **Maker:** PCSX-Redux authors
-- **Licence:** MIT for the repository; the OpenBIOS README has no licence section of its own
-- **Will be used for:** comparison by the checker only. It is never shipped, and whoever describes or writes Pipit's BIOS does not read it.
-- **Public:** an open repository. Its README says it was rewritten from reverse engineering a dump of a retail BIOS.
 
 ### Results measured by Pipit
 
@@ -319,7 +322,7 @@ Each is public as an open repository under the MIT licence.
 
 ## Records of how Pipit is made
 
-The blank record form and the writer's prompt exist. **No routine has a record yet:** the PlayStation BIOS card fills them in as routines are written. The records live in [provenance/](provenance/README.md) and are tracked in git, because the project's `.vault` folder is not.
+Every routine of the PlayStation BIOS has a record. The records live in [provenance/](provenance/README.md) and are tracked in git, because the project's `.vault` folder is not.
 
 - **Each BIOS routine,** in `docs/provenance/ps1-bios/`: the model and version, the prompts and files it was given, the numbers of the facts used, the commit, and the result of the check.
 - **Prompts,** in `docs/provenance/prompts/`.

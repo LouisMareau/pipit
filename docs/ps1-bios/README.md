@@ -1,6 +1,6 @@
 # PlayStation BIOS
 
-Pipit has its own PlayStation BIOS, so that a player needs no BIOS file. **It is written but not checked yet, and it has no disc services.** These pages hold what games ask of a BIOS, and how Pipit's own is independently written.
+Pipit has its own PlayStation BIOS, so that a player needs no BIOS file. **It is written and checked ([how](../legal.md#how-the-bios-was-made)), and it has no disc services.** These pages hold what games ask of a BIOS, and how Pipit's own is independently written.
 
 ## The facts
 

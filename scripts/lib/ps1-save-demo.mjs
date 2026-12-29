@@ -26,7 +26,7 @@ export const MARK = [248, 168, 40];
 export const CARD_BLOCK = { x: 12, y: 152, colors: { none: [96, 96, 112], found: [48, 200, 96], saved: [64, 128, 248], failed: [232, 56, 56] } };
 /** A button that is held, and one that is not. */
 export const LIT = [248, 168, 40];
-export const DARK = [48, 48, 80];
+const DARK = [48, 48, 80];
 
 /**
  * The buttons, by their bit in the pad's answer (PSF-3104): where each is on the

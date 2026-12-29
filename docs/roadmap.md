@@ -37,10 +37,10 @@ Checked items are done and covered by tests.
 
 - [x] Stage 1, the processor running test programs: an R3000A interpreter with branch and load delays, exceptions, interrupts and the instruction cache; memory, the interrupt controller, DMA channel 6, a program loader and save states; `pipit exe` prints a test program's text and its result; two runs can be compared step by step. nugget's `cpu` passes 23 of 23 and `load-delay` 8 of 8; `icache` passes 20 of 24, the other four waiting for hardware that is not built ([how to run them](../tests/README.md#playstation))
 - [x] Stage 2, pictures, timers and memory transfers: transfers that run in slices, the three counters, the screen clock at about 60 and 50 frames a second, the graphics chip with an exact software renderer and estimated drawing times, and a PS1 tab in the web app with save states. nugget's `dma` (26 of 26), `timers` (33 of 33), `irq-modes` (22 of 22) and all 28 drawing programs pass; 8 of 11 ps1-tests pictures match to the pixel. No free demo made by someone else has been tried yet ([how to add one](getting-started.md#playstation-add-a-program-and-watch-it-draw))
+- [x] Stage 4, a BIOS of Pipit's own, controllers and memory cards: programs start with no BIOS file; keyboard, touch and gamepad drive a digital pad; saves on a memory card are still there after a reload; save states cover it all; a player's own BIOS file is an option (tried with made-up files only); requests the BIOS does not know are logged ([how to try it](getting-started.md#try-the-controller-and-the-memory-card), [how the BIOS was made](legal.md#how-the-bios-was-made)). Checked by Pipit's own tests and a headless browser; a real gamepad and a real phone have not been tried. None of the 18 nugget `bios` programs passes yet ([why](../tests/README.md#run-one-program))
 - [ ] The geometry coprocessor
-- [ ] Controllers
-- [ ] Sound, video decoding and discs
-- [ ] A BIOS of Pipit's own (see [legal.md](legal.md))
+- [ ] Sound, video decoding and discs, with the BIOS's disc services
+- [ ] What a program's own exception routine receives, which the BIOS facts leave unknown
 - [ ] Exact memory timing
 - [ ] Translation to WebAssembly (the interpreter stays the reference)
 - [ ] Games

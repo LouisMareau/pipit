@@ -2,7 +2,7 @@
 
 A checker looks at whether Pipit's new PlayStation code is too close to other projects' code, and answers `fine` or `too similar here`. Nothing more comes back, so that the check cannot teach Pipit's writers what the other code looks like.
 
-**No check has been made yet:** there is no PlayStation code. The roles and the reasons for this separation are in [the rules](rules.md). This page is for the checker and for whoever starts a check. It is not one of the things a writer is given.
+Checks made so far are in the routines' records and in [ps1-checks.md](../provenance/ps1-checks.md). The roles and the reasons for this separation are in [the rules](rules.md). This page is for the checker and for whoever starts a check. It is not one of the things a writer is given.
 
 A `fine` means one checker, comparing the versions it was given, saw nothing too close. It is not proof, and not a legal conclusion.
 
@@ -83,6 +83,7 @@ For a routine, in the "Check" table of its record, `docs/provenance/ps1-bios/<ro
 | Model and version | |
 | Date | |
 | Commit checked | |
+| Unexplained-values search | who did [the search](#constants-tables-and-comments-nobody-can-explain), and when |
 | Versions compared | the version or commit of all four projects, or `unknown` for one that cannot be seen |
 | Answer | `fine`, or `too similar here:` and the place |
 
