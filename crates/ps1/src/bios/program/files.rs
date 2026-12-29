@@ -434,9 +434,11 @@ fn by_name(a: &mut Assembler) {
     a.set_var(S0, ERROR);
     a.leave(&frame);
 
-    // For a device that has no files. Own choice: PSF-1818 leaves unknown what open
-    // and the other file services that take a name do there; they fail with `10h`,
-    // the general error of PSF-1817.
+    // For a device that has no files. Own choice: PSF-1818 leaves unknown what
+    // format, erase, undelete and rename do there; they fail with `10h`, the general
+    // error of PSF-1817. Open has its own routine per device (the terminal's is in
+    // `text.rs`). Firstfile2 and nextfile come here too, but put the last error back
+    // and give 0 (PSF-1816).
     a.label("no files there");
     a.j("file error");
     a.li(A0, GENERAL);
@@ -486,8 +488,9 @@ mod tests {
         ask(0xB0, 0x54, &[])
     }
 
-    /// PSF-1712, PSF-1802, PSF-1816, PSF-1817. That a mode of 0 fails is a fact; that
-    /// its error is `10h` is a choice.
+    /// PSF-1712, PSF-1802, PSF-1816, PSF-1817, PSF-1818. That a mode of 0 fails is a
+    /// fact; that its error is `10h` is a choice. That the terminal, a device with no
+    /// files, can be opened at all is a choice too (PSF-1818).
     #[test]
     fn names_that_can_be_opened_and_names_that_cannot() {
         for (name, mode, handle, number) in [
@@ -508,7 +511,9 @@ mod tests {
         assert_eq!(results(&[ask(0xA0, 0, &[0, 1])]).0, [NONE]);
     }
 
-    /// PSF-1801, PSF-1806, PSF-1814: 16 handles, two of them taken.
+    /// PSF-1801, PSF-1806, PSF-1814, PSF-1818: 16 handles, two of them taken. That
+    /// erase on the terminal, a device with no files, gives 0 and `10h` once a handle
+    /// is free is a choice (PSF-1818).
     #[test]
     fn handles_run_out() {
         let name = put(b"tty00:\0");
@@ -582,7 +587,8 @@ mod tests {
 
     /// PSF-1809, PSF-1810, PSF-1814 to PSF-1816, PSF-1818, with a device that has no
     /// files and one that is not there. The result of testdevice is a choice, and so
-    /// is what the device that has no files does (format gives `10h`, PSF-1818).
+    /// is what the device that has no files does with format and undelete: 0 and
+    /// `10h` (PSF-1818). That firstfile2 there gives 0 and notes no error is PSF-1816.
     #[test]
     fn services_that_take_a_name() {
         let (there, not) = (put(b"tty00:x\0"), put(b"cdrom:\\X\0"));
@@ -593,6 +599,7 @@ mod tests {
             (0x41, there, 0, 0x10),
             (0x42, there, 0, 0),
             (0x46, not, 0, 0x13),
+            (0x46, there, 0, 0x10),
             (0x42, not, 0, 0),
             (0x43, not, 0, 0),
             (0x59, there, 0, 0),
@@ -603,7 +610,9 @@ mod tests {
         }
     }
 
-    /// PSF-1814, PSF-1817: rename needs both names on one device.
+    /// PSF-1814, PSF-1817, PSF-1818: rename needs both names on one device. That
+    /// rename on the terminal, a device with no files, gives 0 and `10h` is a choice
+    /// (PSF-1818).
     #[test]
     fn renaming_across_devices() {
         let (there, not) = (put(b"tty00:x\0"), put(b"cdrom:\\X\0"));

@@ -126,7 +126,8 @@ pub(in crate::bios) const MOST_NEWS: u32 = 3;
 
 /// Bytes kept of a name or a pattern a program gives for a card file. A name on a
 /// card has at most 20 characters (PSF-4104); with room for one more, a longer name
-/// is still seen to be too long, with its ending zero, and three to fill a word.
+/// is still seen to be too long. That one and the ending zero make 22 bytes, and
+/// two more fill the last word.
 pub(in crate::bios) const SEARCH_ROOM: u32 = 24;
 pub(in crate::bios) const NOWHERE: u32 = u32::MAX;
 const _: () = assert!(END <= UPPER + super::ram::PROGRAMS);

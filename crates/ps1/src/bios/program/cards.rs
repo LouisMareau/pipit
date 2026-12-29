@@ -736,6 +736,21 @@ mod tests {
         assert_eq!(word(&console, BUFFER + 0x14), 0x50, "the attribute stays whole");
     }
 
+    /// PSF-1814, PSF-1817, PSF-4104, PSF-4231. A new name over 20 characters, by one
+    /// and by more than the BIOS keeps of a name: that rename then gives 0 and `10h`
+    /// and leaves the old name is a choice (PSF-4231).
+    #[test]
+    fn renaming_to_a_name_too_long() {
+        for new in ["bu00:123456789012345678901", "bu00:123456789012345678901234567890"] {
+            let (results, console) = on_card(
+                |_| {},
+                &[create("bu00:OLD", 1), ask(0xB0, 0x44, &[text("bu00:OLD"), text(new)]), error()],
+            );
+            assert_eq!(results, [2, 0, 0x10], "{new}");
+            assert_eq!(sector(&console, 1)[10..14], *b"OLD\0", "{new}");
+        }
+    }
+
     /// PSF-4206, PSF-4224, PSF-1817: a read that does not wait, while the directory
     /// is not known (a program wrote to block 0 itself), fails. Its error, `10h`, is
     /// a choice.
@@ -819,7 +834,8 @@ mod tests {
     }
 
     /// PSF-1810, PSF-1813, PSF-1814, PSF-1817, PSF-4105, PSF-4217, PSF-4234. The
-    /// `02h` from undelete once another file has taken a block is a choice (PSF-4234).
+    /// `02h` from undelete once another file has taken a block, the first or a later
+    /// one, is a choice (PSF-4234).
     #[test]
     fn erased_renamed_and_brought_back() {
         let name = text;
@@ -854,8 +870,9 @@ mod tests {
         let states = [1, 2, 3].map(|frame| sector(&console, frame)[0]);
         assert_eq!(states, [0xA1, 0xA3, 0x51]);
 
-        // On the next console the file is still there to be brought back, until its
-        // second block is taken.
+        // On the next console the file can still be brought back (below), but not
+        // once a new file has taken its first block, whether the new file has one
+        // block or two.
         let saved = console.save_data().unwrap().to_vec();
         for (blocks, back) in [(12, 1), (13, 0)] {
             let (results, console) = on_card(
@@ -876,6 +893,25 @@ mod tests {
         );
         assert_eq!(results, [1, 2]);
         assert_eq!([1, 2].map(|frame| sector(&console, frame)[0]), [0x51, 0x53]);
+
+        // Its first block still marked deleted, its second taken by another file.
+        // A new file takes the lowest free block, so the BIOS's own calls cannot
+        // leave the card so; the entry of block 2 is written here, with its sum.
+        let mut taken = saved.clone();
+        let frame = &mut taken[128 * 2..][..128];
+        frame.fill(0);
+        frame[..4].copy_from_slice(&u32::to_le_bytes(0x51));
+        frame[4..8].copy_from_slice(&u32::to_le_bytes(0x2000));
+        frame[8..10].copy_from_slice(&u16::to_le_bytes(0xFFFF));
+        frame[10..15].copy_from_slice(b"OTHER");
+        frame[127] = frame[..127].iter().fold(0, |sum, byte| sum ^ byte);
+        assert_eq!([taken[128], taken[128 + 8]], [0xA1, 1], "block 1 leads to block 2");
+        let (results, console) = on_card(
+            |console| assert!(console.load_save_data(&taken)),
+            &[ask(0xB0, 0x46, &[name("bu00:THREE")]), error()],
+        );
+        assert_eq!(results, [0, 2]);
+        assert!(console.save_data() == Some(&taken[..]), "the card is unchanged");
     }
 
     /// PSF-1816, PSF-4227, PSF-1811: `?`, and that a search notes no error.

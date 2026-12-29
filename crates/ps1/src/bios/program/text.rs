@@ -297,7 +297,9 @@ fn terminal(a: &mut Assembler) {
     a.label("terminal's long name");
     a.bytes(b"text, not connected\0");
 
-    // Its only port is 0 (PSF-1712, PSF-1817).
+    // Its only port is 0 (PSF-1712, PSF-1817). Own choice: PSF-1818 leaves unknown
+    // what open does on a device that has no files, such as this one; opening port 0
+    // works, whatever name follows, and the file takes its handle.
     a.label("open the terminal");
     a.get(T0, super::files::PORT, A0);
     a.if_zero(T0, "nothing");
