@@ -89,6 +89,16 @@ After changing "Does this game work?" or how entries are sent, also run its brow
 node scripts/game-question-web.mjs
 ```
 
+## Repairing a reported game
+
+Whoever lands a repair for a game a player reported, person or agent, also records it, so that the game asks to be [tested again](docs/game-list.md#please-test-again). Once the repair is on `main`, from `web/`:
+
+```bash
+npm run repaired -- <fingerprint> --commit <rev> <what was repaired>
+```
+
+`<fingerprint>` is the report's **File fingerprint**, and `<rev>` the commit on `main` that brought the repair in (the merge, if there was one). Commit the changed `repairs.txt` by itself; it takes effect when pushed. If you do not know which file was reported, ask. Never put a made-up repair in `repairs.txt`. [More](docs/game-list.md#recording-a-repair).
+
 ## Commits
 
 Short imperative subject line (`Add Flash 1M write cycle`), body explaining the why

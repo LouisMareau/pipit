@@ -21,6 +21,13 @@ let folders = 0;
 /** A folder that does not exist yet, inside one that does not either. */
 const newFolder = () => join(scratch, String(++folders), "list");
 
+/** A made-up repairs.txt. */
+function recordOf(text) {
+  const path = join(scratch, `repairs-${++folders}.txt`);
+  writeFileSync(path, text);
+  return path;
+}
+
 const run = (args, env) => runScript("game-list.mjs", args, env);
 const runGithub = (answer, folder) => runOnGithub("game-list.mjs", ["--github", folder], answer);
 
@@ -47,12 +54,14 @@ function issue(number, line = "Fine.", more = {}) {
 
 test("the sample gives three lists with all four lights, and one issue or more left out for each reason", async () => {
   const folder = newFolder();
-  const { status, output } = await run([SAMPLE, folder]);
+  // Not the repository's own record, which grows.
+  const { status, output } = await run([SAMPLE, folder, "--repairs", recordOf("# none\n")]);
   assert.equal(status, 0, output);
   const lists = written(folder);
   const lights = Object.values(lists).flatMap(({ games }) => games.map(({ name, number, light }) => `${name} ${number}: ${light}`));
   assert.deepEqual(lights.sort(), ["MADEUP RACER ZZTE: second", "MADEUP RACER ZZTP: mixed", "PAPER BOATS : problems", "TEST QUEST H-3C: works"]);
   assert.deepEqual(output.trimEnd().split("\n"), [
+    "Repaired games: 0",
     "Issues read: 13",
     "gbc.json: games 1",
     "gba.json: games 2",

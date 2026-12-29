@@ -137,7 +137,7 @@ test("every row of the light table", () => {
 });
 
 test("every light has a name and a colour", () => {
-  assert.deepEqual(Object.keys(LIGHTS), ["works", "second", "mixed", "problems"]);
+  assert.deepEqual(Object.keys(LIGHTS), ["works", "second", "mixed", "problems", "retest"]);
   for (const { name, colour } of Object.values(LIGHTS)) {
     assert.notEqual(name, "");
     assert.match(colour, /^#[0-9a-f]{6}$/);

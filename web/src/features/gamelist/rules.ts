@@ -3,6 +3,7 @@
 // are in docs/research/game-entries.md.
 
 import { parseEntry, type Answer, type Entry } from "./entry";
+import { hasRepair, type Repairs } from "./repairs";
 
 /** An entry as it was received. Everything but `entry` comes from GitHub, never from text the player typed. */
 export interface Report {
@@ -15,7 +16,7 @@ export interface Report {
   entry: unknown;
 }
 
-export type Light = "works" | "second" | "mixed" | "problems";
+export type Light = "works" | "second" | "mixed" | "problems" | "retest";
 
 /** What each light is called and its colour. The only place that says so: change them here. */
 export const LIGHTS: Record<Light, { name: string; colour: string }> = {
@@ -23,6 +24,8 @@ export const LIGHTS: Record<Light, { name: string; colour: string }> = {
   second: { name: "Needs a second player", colour: "#f2c94c" },
   mixed: { name: "Mixed answers", colour: "#f2c94c" },
   problems: { name: "Has problems", colour: "#ff7b7b" },
+  // Repaired, and nobody has answered from a Pipit with the repair yet.
+  retest: { name: "Please test again", colour: "#8ab4f8" },
 };
 
 /** How many accounts gave each answer. */
@@ -31,7 +34,15 @@ export type Counts = Record<Answer, number>;
 /** The fields that say which game an entry is about. */
 export type GameId = Pick<Entry, "console" | "name" | "number" | "fingerprint">;
 
-/** One counted answer, without the account that sent it. */
+/** The latest repair of a game's file. */
+export interface GameRepair {
+  /** The first Pipit version that has it. */
+  version: string;
+  /** How many accounts answered only from before it. Their answers are listed, but not in the counts. */
+  before: number;
+}
+
+/** One account's answer, without the account that sent it. */
 export interface CountedAnswer extends Pick<Entry, "answer" | "version" | "line"> {
   /** When it was sent (ISO 8601). */
   at: string;
@@ -41,8 +52,10 @@ export interface GameSummary extends GameId {
   key: string;
   counts: Counts;
   light: Light;
-  /** The answers in `counts`, newest first. */
+  /** The answers in `counts`, and those from before the repair, newest first. */
   answers: CountedAnswer[];
+  /** Only for a repaired game. */
+  repair?: GameRepair;
 }
 
 export interface Summary {
@@ -72,9 +85,11 @@ export function lightFor({ yes, no, crashed }: Counts): Light | null {
 /**
  * Every game in `reports` (each a `Report`, but checked, as they come from
  * outside), with its counts, light and answers. An account counts once per
- * game, with its latest answer.
+ * game, with its latest answer. After a repair only answers from a Pipit that
+ * has it count, so an account's latest one of those goes before a later one
+ * from an older Pipit.
  */
-export function summarise(reports: readonly unknown[]): Summary {
+export function summarise(reports: readonly unknown[], repairs: Repairs = new Map()): Summary {
   // For each game, each account's latest report.
   const byGame = new Map<string, Map<number, ValidReport>>();
   let skipped = 0;
@@ -88,21 +103,25 @@ export function summarise(reports: readonly unknown[]): Summary {
     const latest = byGame.get(key) ?? new Map<number, ValidReport>();
     byGame.set(key, latest);
     const other = latest.get(report.account);
-    if (!other || isLater(report, other)) latest.set(report.account, report);
+    const repair = repairs.get(report.entry.fingerprint);
+    if (!other || replaces(report, other, repair)) latest.set(report.account, report);
   }
 
   const games: GameSummary[] = [];
   for (const [key, latest] of byGame) {
-    const counts: Counts = { yes: 0, no: 0, crashed: 0 };
-    for (const { entry } of latest.values()) counts[entry.answer]++;
-    const light = lightFor(counts);
     const [first] = latest.values();
-    if (!light || !first) continue;
+    if (!first) continue;
     const { console, name, number, fingerprint } = first.entry;
+    const version = repairs.get(fingerprint);
+    const counted = [...latest.values()].filter(({ entry }) => version === undefined || hasRepair(entry.version, version));
+    const counts: Counts = { yes: 0, no: 0, crashed: 0 };
+    for (const { entry } of counted) counts[entry.answer]++;
+    const light = lightFor(counts) ?? "retest";
     const answers = [...latest.values()]
       .sort((a, b) => (isLater(a, b) ? -1 : 1))
       .map(({ at, entry: { answer, version, line } }) => ({ answer, at, version, line }));
-    games.push({ key, console, name, number, fingerprint, counts, light, answers });
+    const repair = version === undefined ? {} : { repair: { version, before: latest.size - counted.length } };
+    games.push({ key, console, name, number, fingerprint, counts, light, answers, ...repair });
   }
   games.sort(
     (a, b) =>
@@ -140,6 +159,15 @@ export function parseTime(at: string): number | null {
 
 function isInteger(value: unknown): value is number {
   return Number.isSafeInteger(value);
+}
+
+/** Whether an account's report `a` stands for it instead of `b`; `repair` is the version of the game's repair, if any. */
+function replaces(a: ValidReport, b: ValidReport, repair: string | undefined): boolean {
+  if (repair !== undefined) {
+    const [after, otherAfter] = [hasRepair(a.entry.version, repair), hasRepair(b.entry.version, repair)];
+    if (after !== otherAfter) return after;
+  }
+  return isLater(a, b);
 }
 
 function isLater(a: ValidReport, b: ValidReport): boolean {

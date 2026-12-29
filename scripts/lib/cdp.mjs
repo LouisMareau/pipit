@@ -47,6 +47,9 @@ export async function launch(url, { width = 900, height = 700, mute = false } = 
       "--no-sandbox",
       "--disable-dev-shm-usage",
       "--disable-gpu",
+      // The desktop app reads the game lists there, so a check that fakes its
+      // shell would too. No check may depend on, or call, the real site.
+      "--host-resolver-rules=MAP louismareau.github.io ~NOTFOUND",
       ...(mute ? ["--mute-audio"] : []),
       "about:blank",
     ],

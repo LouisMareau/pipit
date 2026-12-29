@@ -76,3 +76,5 @@ A request that is listed did happen; it is not proof that it caused the problem.
 ## Trying it
 
 You will not have the game. Start from the request or the crash place, read the documentation of that feature ([sources.md](sources.md)), and write a small program of your own that asks for it. `pipit run <rom>` prints the same list after a run. The homemade programs that exercise the report are described in [tests/README.md](../tests/README.md#problem-report-programs).
+
+Once your repair is on `main`, [record it](../CONTRIBUTING.md#repairing-a-reported-game) with the entry's **File fingerprint**.

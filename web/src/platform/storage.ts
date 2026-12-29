@@ -1,5 +1,6 @@
 // IndexedDB storage. Everything stays on the device: ROMs, saves and settings.
 
+import type { ListedSystem } from "../features/gamelist/entry";
 import { HEADER_REV, headerIdentity } from "../features/gamelist/identity";
 import type { Run } from "../features/gamelist/run";
 import type { ProgramEntry, RomEntry, SaveFile, SaveInfo, Settings, System } from "../types";
@@ -482,6 +483,16 @@ export async function loadSettings(): Promise<Settings> {
 
 export async function saveSettings(settings: Settings) {
   await tx("settings", "readwrite", (s) => s.put({ key: "settings", value: settings }));
+}
+
+/** The last published game list that could be read, as `putListCopy` got it; null when there is none. */
+export async function getListCopy(console: ListedSystem): Promise<string | null> {
+  const row = await tx<{ key: string; text: string } | undefined>("settings", "readonly", (s) => s.get(`list:${console}`));
+  return row?.text ?? null;
+}
+
+export async function putListCopy(console: ListedSystem, text: string) {
+  await tx("settings", "readwrite", (s) => s.put({ key: `list:${console}`, text }));
 }
 
 /** The Other tab's programs, oldest first. */

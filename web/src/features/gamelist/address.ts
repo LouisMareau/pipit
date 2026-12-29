@@ -7,6 +7,17 @@ import type { Entry } from "./entry";
 /** The folder of the site that holds the lists, and nothing else. */
 export const LIST_FOLDER = "list";
 
+/** Pipit's own published site. A fork that publishes its lists changes this for its desktop app. */
+export const PUBLISHED_SITE = "https://louismareau.github.io/pipit/";
+
+/**
+ * The site whose lists the app reads: the one it is served from (`base`), or
+ * the published one in the desktop app, whose bundled copy has none.
+ */
+export function listSite(desktop: boolean, base: string): string {
+  return desktop ? PUBLISHED_SITE : base;
+}
+
 /** The address of a console's list; `base` is where the app is served from, with its last slash. */
 export function listAddress(base: string, console: Entry["console"]): string {
   return `${base}${LIST_FOLDER}/${console}.json`;

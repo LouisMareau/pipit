@@ -290,6 +290,24 @@ select {
   font-weight: 600;
 }
 
+/* Whether the game works, from the published lists. Its colour comes from
+   LIGHTS in rules.ts. A press goes to the button behind it, as the light may be
+   replaced while the game is held. */
+.rom-light {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  pointer-events: none;
+}
+
+.rom-light-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
 .rom-delete {
   border-radius: 0;
   background: none;

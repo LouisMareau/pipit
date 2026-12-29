@@ -11,7 +11,8 @@ import { ANSWERS, CONSOLES, type ListedSystem } from "../../features/gamelist/en
 import { ANSWER_WORDS, CONSOLE_WORDS } from "../../features/gamelist/form";
 import type { ListedAnswer } from "../../features/gamelist/list";
 import { readList, searchGames, type PageGame, type PageList } from "../../features/gamelist/page";
-import { LIGHTS } from "../../features/gamelist/rules";
+import { hasRepair } from "../../features/gamelist/repairs";
+import { LIGHTS, type GameRepair } from "../../features/gamelist/rules";
 import "./styles.css";
 
 /** What came of asking for a list: "unreachable" is no answer or a refusal, "unreadable" an answer that is no list. */
@@ -143,23 +144,30 @@ function gameRow(game: PageGame): HTMLElement {
 }
 
 /** What a row shows once opened. */
-function opened({ answers, counts }: PageGame, file: string): HTMLElement[] {
+function opened({ answers, counts, repair }: PageGame, file: string): HTMLElement[] {
   const answerList = element("ul", "answers");
-  answerList.append(...answers.map(answerRow));
-  const total = ANSWERS.reduce((sum, answer) => sum + counts[answer], 0);
+  answerList.append(...answers.map((answer) => answerRow(answer, repair)));
+  const total = ANSWERS.reduce((sum, answer) => sum + counts[answer], repair?.before ?? 0);
   const parts: HTMLElement[] = [answerList];
+  if (repair) parts.unshift(element("p", "muted", repairText(repair)));
   if (total > answers.length) parts.push(element("p", "muted", `Newest ${answers.length} of ${total} answers`));
   parts.push(element("p", "sent muted", file));
   return parts;
 }
 
-function answerRow({ answer, at, version, line }: ListedAnswer): HTMLElement {
+function repairText({ version, before }: GameRepair): string {
+  const left = before === 0 ? "" : before === 1 ? " 1 answer from before does not count." : ` ${before} answers from before do not count.`;
+  return `Repaired in ${version}.${left}`;
+}
+
+function answerRow({ answer, at, version, line }: ListedAnswer, repair: GameRepair | undefined): HTMLElement {
   const about = element("div", "about muted");
   about.append(
     element("strong", "", ANSWER_WORDS[answer]),
     element("span", "", dates.format(new Date(at))),
     element("span", "sent", version ?? "version unknown"),
   );
+  if (repair && !hasRepair(version, repair.version)) about.append(element("span", "", "before the repair"));
   const row = element("li");
   row.append(about);
   if (line) row.append(element("p", "line sent", line));

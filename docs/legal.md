@@ -54,7 +54,18 @@ The rest of this section is the plan for the BIOS.
 - **No games are distributed.** Use your own games: the app only opens files you already have.
 - **Your files stay on your device unless you share them.** Sending a game to another device copies what you choose, the game and its save. Playing together shares your save with the other players. The connection is encrypted and goes from one device to the other, or through a relay when a direct connection is not possible.
 - **An answer about a game is sent only if you send it.** "Does this game work?" lets you answer for a Game Boy (Color), Game Boy Advance or DS game, shows you what would go out, and opens it as a filled-in entry on Pipit's public GitHub page. After **No** or **Crashed** you may also choose to add Pipit's report on the game. If you submit it, most of the answer is also shown in Pipit's public game lists. [What an entry holds](#what-an-entry-holds) says what is in both.
+- **Pipit downloads the public game lists.** It shows each game's light from them and matches them on your device. [The lists Pipit downloads](#the-lists-pipit-downloads) says what the download tells others.
 - **Other programs are yours.** The Other tab (desktop app) starts programs you have installed, such as Pokémon Infinite Fusion 2, from the folder you point at. Pipit bundles none of them, downloads none of them and copies nothing out of their folders; it only reads enough to recognise the game and then starts the program you already have. The one exception to "copies nothing" is your own save files of Pokémon Infinite Fusion 2: to open the save you pick, Pipit copies them to a backup folder and moves the others aside for the length of a run, both inside Pipit's own data folder, then moves them back. It never edits, uploads or deletes a save.
+
+## The lists Pipit downloads
+
+To show a light on your games, Pipit downloads [Pipit's three public game lists](game-list.md#the-published-lists) when it starts, and again when you come back to it more than an hour later.
+
+- **Nothing about your library goes out.** It is always the same three files, with an empty library too. No request holds a game's name, number or fingerprint, and Pipit matches the lists on your device.
+- **In a browser** the lists come from the website that serves the app.
+- **The desktop app** asks Pipit's published website, hosted on GitHub Pages. GitHub sees the address your computer connects from, and when.
+- **The requests carry no cookies** and do not say which page of the app you are on.
+- **A copy is kept** on your device, so the lights also show offline.
 
 ## What an entry holds
 
@@ -83,7 +94,7 @@ A job on GitHub turns the entries into [three lists on Pipit's website](game-lis
 
 - **Shown as plain text:** game names and players' lines are never run or turned into links. The page shows no covers or pictures from games, and links to no game.
 
-- **Repeated from an entry:** the console, game name, game number, file fingerprint, Pipit version, answer, your line and when you sent it. Only your latest answer for a game is shown, and a game lists at most its 50 newest.
+- **Repeated from an entry:** the console, game name, game number, file fingerprint, Pipit version, answer, your line and when you sent it. Only one answer of yours for a game is shown, your latest, and a game lists at most its 50 newest. After [a repair of a game](game-list.md#please-test-again), your latest answer from a Pipit that has the repair is the one shown, if you gave one; an answer from before it stays listed, marked as such.
 - **Not repeated:** your account name or id, the issue's number and its title, and Pipit's report if you added one. Somebody can still find your entry on GitHub from its words or its time, and see your name there.
 - **Changing your entry:** editing the issue changes what the lists say at their next update. Closing it does not take it off. If an edit leaves it unreadable, an earlier entry of yours for that game counts again.
 

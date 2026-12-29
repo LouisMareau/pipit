@@ -1,0 +1,8 @@
+# Games repaired in Pipit since a player reported them. A repaired game shows
+# "Please test again" until someone answers from a Pipit that has the repair.
+#
+# Do not write lines by hand. Once the repair is on main, run this in web/:
+#
+#   npm run repaired -- <fingerprint> [--commit <rev>] <what was repaired>
+#
+# It adds: <file fingerprint> <first Pipit version with the repair> <what was repaired>

@@ -4,10 +4,13 @@
 
 import { pageAddress } from "../features/gamelist/address";
 import { CONSOLES } from "../features/gamelist/entry";
+import { lightOf, type ListIndexes } from "../features/gamelist/lookup";
+import { LIGHTS } from "../features/gamelist/rules";
 import { PIPIT_VERSION } from "../features/pipit-version";
 import { programRuns } from "../features/programs";
 import { exportSave, pickSaveFile } from "../features/saves";
 import { forget, isDesktop, pickInfiniteFusion, type BridgeResult } from "../platform/desktop";
+import { followLists } from "../platform/game-lists";
 import * as storage from "../platform/storage";
 import { INFINITE_FUSION_NAME, type ProgramEntry, type RomEntry, type SaveInfo, type System } from "../types";
 import { icon } from "./icons";
@@ -112,7 +115,17 @@ export class Library {
   /** Rebuilds Pipit and restarts it to play Pokémon Infinite Fusion 2; the app sets it. */
   onRebuild: ((entry: ProgramEntry) => Promise<void>) | null = null;
 
+  /** The published game lists there are, for `lightOf`; none until they are read. */
+  private lists: ListIndexes = {};
+  /** The games on screen, each with the part of its card that holds its light. */
+  private cards: { entry: RomEntry; main: HTMLElement }[] = [];
+
   constructor() {
+    followLists((lists) => {
+      this.lists = lists;
+      // In place: `refresh` would close an open save list and lose the focus.
+      for (const { entry, main } of this.cards) this.paintLight(entry, main);
+    });
     this.element = document.createElement("div");
     this.element.className = "library";
     const panels = SYSTEMS.map(
@@ -307,6 +320,7 @@ export class Library {
 
   async refresh() {
     const entries = await storage.listRoms();
+    this.cards = [];
     for (const system of SYSTEMS) {
       const list = this.element.querySelector<HTMLUListElement>(`.rom-list[data-system=${system.id}]`)!;
       list.replaceChildren();
@@ -435,6 +449,8 @@ export class Library {
     item.querySelector(".rom-meta")!.textContent = [name || "Untitled", number, `${(entry.size / 1048576).toFixed(1)} MB`]
       .filter(Boolean)
       .join(" · ");
+    this.cards.push({ entry, main });
+    this.paintLight(entry, main);
     main.title = "Play; hold to send to another device";
     // A long press (or a right click) sends the game, with a ring around the
     // entry filling as the controller toggle's does; the click that follows a
@@ -495,6 +511,23 @@ export class Library {
     item.append(saves.panel);
     item.classList.add("has-saves");
     return item;
+  }
+
+  /** Shows whether the game works, as the published list says; nothing when it is not listed. */
+  private paintLight(entry: RomEntry, main: HTMLElement) {
+    main.querySelector(".rom-light")?.remove();
+    const game = lightOf(this.lists, entry);
+    if (!game) return;
+    const { name, colour } = LIGHTS[game.light];
+    const light = document.createElement("span");
+    light.className = "rom-light small";
+    const dot = document.createElement("span");
+    dot.className = "rom-light-dot";
+    dot.style.backgroundColor = colour;
+    const words = document.createElement("span");
+    words.textContent = name;
+    light.append(dot, words);
+    main.append(light);
   }
 
   private wireDelete(item: HTMLElement, entry: RomEntry, what: string) {

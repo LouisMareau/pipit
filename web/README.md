@@ -41,7 +41,7 @@ The published site also holds one list per console of players' answers about gam
 npm run list -- tests/fixtures/issues.json ../build/list
 ```
 
-It writes `gbc.json`, `gba.json` and `nds.json` into `build/list` and prints how many issues it read and which it left out. The sample shows all four lights. `npm run site-list -- tests/fixtures/issues.json ../build/web` puts the lists into a built app instead, as the job does; it replaces `build/web/list`. Neither command contacts GitHub when given a file. A plain `npm run build` makes no lists.
+It writes `gbc.json`, `gba.json` and `nds.json` into `build/list` and prints how many issues it read and which it left out. The sample shows the four lights answers can give; **Please test again** needs [a recorded repair](../docs/game-list.md#please-test-again), and `list` and `site-list` take another record than `repairs.txt` with `--repairs <file>`. `npm run site-list -- tests/fixtures/issues.json ../build/web` puts the lists into a built app instead, as the job does; it replaces `build/web/list`. Neither command contacts GitHub when given a file. A plain `npm run build` makes no lists.
 
 To see the game list pages on that sample, on this computer and on a phone on the same network:
 
@@ -58,6 +58,23 @@ node scripts/game-lists-web.mjs
 ```
 
 It builds the site itself under `/pipit/`, leaving `build/web` alone, and serves made-up lists: every console, search, hostile text, empty and broken lists, phone widths, the link from the library and offline. Screenshots go to `build/game-lists`, and CI runs it too. It does not test Safari.
+
+To see the lights on your own games' cards, on this computer, name one or more game files (`.gb`, `.gbc`, `.gba` or `.nds`):
+
+```bash
+npm run preview-lights -- "D:/Games/first.gba" "D:/Games/second.nds"
+```
+
+It builds the app, makes up answers about those files in memory (the first file gets **Works in Pipit**, then **Needs a second player**, **Mixed answers**, **Has problems**, and round again), prints which light each file gets and serves the app. Open the **Local** address it prints and add the same files to the library there: each card shows its light, and any other game shows none. The files are only read, and nothing is sent anywhere. Stop it with Ctrl+C; the next `npm run build` removes the made-up lists. To see **Please test again**, record a made-up repair of one of them in a file that git ignores, with the fingerprint the command printed beside the file, and start it again with that record:
+
+```bash
+npm run repaired -- <fingerprint> --repairs ../build/repairs.txt A made-up repair
+npm run preview-lights -- --repairs ../build/repairs.txt "D:/Games/first.gba" "D:/Games/second.nds"
+```
+
+Without `--repairs`, `npm run repaired` writes to the real record, `repairs.txt` at the root of the repository: never put a made-up repair there. The preview serves this computer only, because browsers do not let Pipit add games over plain `http` from another device.
+
+`node scripts/game-lights-web.mjs`, run like the check above, tests the lights in a headless browser: each console, a ROM hack beside its original, a repaired game, what the app requests, offline with and without a saved list, a phone's width and a stand-in for the desktop app. Screenshots go to `build/game-lights`.
 
 ## The library's tabs
 
@@ -106,7 +123,7 @@ While a game runs, the top bar has a gear button, **Game settings**, just before
   own rate, about 60 or 50 Hz, and picture size; each frame carries both.
 - Audio goes to an `AudioWorklet` with a small ring buffer that resamples 32768 Hz
   to the device rate.
-- ROMs, saves and settings live in IndexedDB. Games and saves leave the device only when the player sends a game or plays together. A player may also choose to send an answer about a game to GitHub, which holds [only a few fields](../docs/legal.md#what-an-entry-holds); how that is built is in [docs/game-list.md](../docs/game-list.md#asking-and-sending).
+- ROMs, saves and settings live in IndexedDB, with a copy of the public game lists the app downloads to [show lights on the cards](../docs/architecture.md#lights-in-the-library). Games and saves leave the device only when the player sends a game or plays together. A player may also choose to send an answer about a game to GitHub, which holds [only a few fields](../docs/legal.md#what-an-entry-holds); how that is built is in [docs/game-list.md](../docs/game-list.md#asking-and-sending).
 
 ## Several saves per game
 

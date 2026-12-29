@@ -1,6 +1,6 @@
 # Game names, versions and lights
 
-This is "Works in Pipit": telling players whether a game works, from other players' answers. A player sends an answer to GitHub, and a job there turns the answers into one public list per console, published beside the app. Anyone can read them on [the list page](#the-list-page). The app itself shows no lights yet; its library links to that page.
+This is "Works in Pipit": telling players whether a game works, from other players' answers. A player sends an answer to GitHub, and a job there turns the answers into one public list per console, published beside the app. Anyone can read them on [the list page](#the-list-page), and the app shows each game's light on its card in [the library](#lights-in-the-library). A game that was repaired since asks to be [tested again](#please-test-again).
 
 The reasons behind these choices are in [research/game-entries.md](research/game-entries.md), [research/game-report-sending.md](research/game-report-sending.md) and [research/game-list-job.md](research/game-list-job.md). This page says what the code does. Setting the job up and running it is in [deploying.md](deploying.md#the-game-lists).
 
@@ -188,9 +188,10 @@ On GitHub Pages that is `https://<user>.github.io/<repo>/list/gba.json`. Code ta
 | `console` | `gbc`, `gba` or `nds` |
 | `games` | by name, then number and fingerprint; empty when nobody has answered |
 | `name`, `number`, `fingerprint` | which game, as in [an entry](#one-players-answer-an-entry); each may be empty, but not both `name` and `number` |
-| `light` | `works`, `second`, `mixed` or `problems`; names and colours stay in `LIGHTS` |
-| `counts` | `yes`, `no`, `crashed`: one per account, its latest answer |
-| `answers` | the counted answers, newest first, at most 50 (`counts` cover all of them) |
+| `light` | `works`, `second`, `mixed`, `problems` or `retest`; names and colours stay in `LIGHTS` |
+| `counts` | `yes`, `no`, `crashed`: one per account, its latest answer. After a repair, only answers [from a Pipit that has it](#please-test-again) |
+| `answers` | one per account, newest first, at most 50: the counted answers and, after a repair, those from before it, which `counts` leave out |
+| `repair` | only for a repaired game: `version` (the first Pipit version with the latest repair) and `before` (how many accounts answered only from before it) |
 | `answers[].answer` | `yes`, `no` or `crashed` |
 | `answers[].at` | when the issue was created |
 | `answers[].version` | the Pipit version, or `null` when what was sent is not one |
@@ -209,10 +210,20 @@ On GitHub Pages that is `https://<user>.github.io/<repo>/list/gba.json`. Code ta
 - **Search** looks in game names and numbers, not in players' lines.
 - **Each line** shows the name, the number, the light (its colour and its name) and how many answered Yes, No and Crashed. Opening it shows each listed answer's date, Pipit version and line, and the file's fingerprint.
 - **One line per file.** Different files of one game keep their own lines and lights, shown side by side with their fingerprints.
+- **A repaired game** also shows, once opened, "Repaired in <version>. 2 answers from before do not count." (with the real version and number), and marks those answers "before the repair".
 - **All text is shown as plain text.** There are no covers, pictures from games or links to games.
 - **When there is nothing to show,** it says why: nobody has answered yet, the list could not be loaded (offline, or no list published), or it could not be read.
 
 How it is built is in [architecture.md](architecture.md#the-list-page).
+
+## Lights in the library
+
+A Game Boy (Color), Game Boy Advance or DS card shows its game's light: a coloured dot and the light's name, such as "Works in Pipit". The counts and players' lines stay on the list page.
+
+- **This very file.** The console, name, number and file fingerprint must all match a listed game. A ROM hack, another revision or a new homebrew build shows nothing until it has answers of its own.
+- **Nothing** is shown for a game that is not listed, for a PlayStation program, or when there is no list. No message says why.
+- **Offline,** the lights come from the last lists Pipit downloaded.
+- **Private.** Pipit downloads the same three lists whatever is in the library and matches them on the device ([how](architecture.md#lights-in-the-library); [what that tells others](legal.md#the-lists-pipit-downloads)).
 
 ## Rules for the lights
 
@@ -221,7 +232,7 @@ How it is built is in [architecture.md](architecture.md#the-list-page).
 - A game is one combination of console, name, number and fingerprint. The version does not split it.
 - So a ROM hack never counts for the original, even when it keeps the original's name and number. Neither does any other version of the file: another revision, a trimmed copy or a new homebrew build gets its own line.
 - Answers without a fingerprint, from a form filled in by hand, get a line of their own.
-- Each account counts once per game, with its latest answer. Two reports sent in the same second are ordered by `seq`.
+- Each account counts once per game, with its latest answer. Two reports sent in the same second are ordered by `seq`. A [repair](#please-test-again) changes which answers count.
 - A malformed report counts for nothing and is added to a "skipped" total. It does not cancel the same account's earlier, readable one.
 
 | Answers, one per account | Light | Colour |
@@ -231,8 +242,42 @@ How it is built is in [architecture.md](architecture.md#the-list-page).
 | at least one yes, and at least one no or crashed | Mixed answers | yellow |
 | only no or crashed | Has problems | red |
 | none | no line at all | |
+| repaired, and none from a Pipit with the repair | Please test again | blue |
 
-The names and colours are all in one table, `LIGHTS`, in `rules.ts`. Only "Works in Pipit" being green is settled; the yellow and red names and colours may still change.
+The names and colours are all in one table, `LIGHTS`, in `rules.ts`. Only "Works in Pipit" being green is settled; the other names and colours may still change.
+
+## "Please test again"
+
+When Pipit is repaired for a game, the old answers no longer say how it runs. Once the repair is recorded and published, the game shows **Please test again**, in blue, on its card and on the list page. To answer, players use **Does this game work?** as before.
+
+- **The first answer from a Pipit that has the repair** brings back a normal light, worked out from such answers only. One Yes gives "Needs a second player".
+- **Older answers no longer count**, Yes or No. They stay readable on the list page, marked "before the repair".
+- **Answers from a `-dirty` or `local` build do not count** after a repair, as nobody can tell what was in that build. Neither does a version typed by hand that is not a Pipit version.
+- **One account, several answers:** its latest one from a repaired Pipit counts, even if it later answers from an older one.
+- **A repair is for one file**, named by its fingerprint. A ROM hack of the game keeps its own light.
+
+A player on an older Pipit sees the same light; the card does not say whether their version has the repair.
+
+### Recording a repair
+
+Louis writes nothing by hand. Whoever lands a repair of a reported game records it, usually an agent ([the rule](../CONTRIBUTING.md#repairing-a-reported-game)). Once the repair is on `main`, from `web/`:
+
+```bash
+npm run repaired -- <fingerprint> [--commit <rev>] <what was repaired>
+```
+
+- `<fingerprint>` is the report's **File fingerprint**, also shown in the game's opened row on the list page.
+- `<rev>` is the commit on `main` that brought the repair in (the merge, if there was one). Without it, `HEAD`.
+
+The command adds one line to `repairs.txt` at the root of the repository: the fingerprint, the version a clean build of that commit shows, and the note. It changes nothing else. Commit the line by itself and push; the publish that follows puts it on the lists. The repository is public, so the note is too.
+
+- **Several lines for one file:** the latest version wins.
+- **A line that cannot be read** is left out, and the job's log gives its line number. A `-dirty` or `local` version is such a line.
+- **A repair of a file nobody has answered about** publishes nothing.
+- **To take a repair back,** delete its line and push.
+- **If `repairs.txt` is missing,** there are no repairs. If it is there and cannot be read, the job stops and the site stays as it was.
+
+To try it on made-up answers, without touching the real record, see [web/README.md](../web/README.md#the-game-lists).
 
 ## Try the rules
 
@@ -242,7 +287,7 @@ From `web/`, with Node 22.18 or later. To build the three list files from made-u
 npm run lights -- tests/fixtures/reports.json
 ```
 
-It prints each game's console, name, number, fingerprint, yes, no and crashed counts and light, then how many reports it skipped. The sample file holds made-up reports that show all four lights and two skipped reports. To try your own, give it any JSON file holding a list of reports. `npm test` runs the tests for names, versions, entries and rules, and CI runs it too.
+It prints each game's console, name, number, fingerprint, yes, no and crashed counts and light, then how many reports it skipped. The sample file holds made-up reports that show the four lights answers can give and two skipped reports. This command reads no repairs. To try your own, give it any JSON file holding a list of reports. `npm test` runs the tests for names, versions, entries and rules, and CI runs it too.
 
 ## Not solved yet
 

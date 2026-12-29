@@ -216,10 +216,11 @@ test("the page's part loads neither the job's code nor anything of Node or the e
     loaded.add(file);
     const source = readFileSync(`src/features/gamelist/${file}.ts`, "utf8");
     for (const [, from] of source.matchAll(/^(?:import|export) (?!type )[^;]*?from "([^"]+)";/gm)) {
-      assert.match(from, /^\.\/\w+$/, `${file}.ts imports ${from}`);
-      visit(from.slice(2));
+      // The version's rules are not only the lists'.
+      assert.match(from, /^\.\/\w+$|^\.\.\/version$/, `${file}.ts imports ${from}`);
+      visit(from.replace(/^\.\//, ""));
     }
   };
   visit("page");
-  assert.deepEqual([...loaded].sort(), ["entry", "identity", "page", "rules"]);
+  assert.deepEqual([...loaded].sort(), ["../version", "entry", "identity", "page", "repairs", "rules"]);
 });

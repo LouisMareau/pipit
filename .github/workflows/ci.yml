@@ -86,6 +86,8 @@ jobs:
           node scripts/smoke-web.mjs tests/roms/gba-tests/ppu/hello.gba "http://localhost:4173/?link=local&lag=0:120" build/smoke-lag.png
       - name: Game list page in headless Chrome
         run: node scripts/game-lists-web.mjs
+      - name: Lights on the library's games in headless Chrome
+        run: node scripts/game-lights-web.mjs
       - name: Problem report in headless Chrome
         run: |
           node scripts/make-report-roms.mjs

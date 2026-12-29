@@ -3,18 +3,51 @@
 // holds counts and issue numbers.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CONSOLES } from "../../src/features/gamelist/entry.ts";
 import { DROP_REASONS } from "../../src/features/gamelist/issue.ts";
 import { buildLists } from "../../src/features/gamelist/list.ts";
+import { parseRepairs } from "../../src/features/gamelist/repairs.ts";
 import { codeOf, Failure, parseJson, readPages } from "./github.mjs";
 
 /** The source that means GitHub, instead of a file. */
 export const GITHUB = "--github";
 
-/** The lists from `source`: GITHUB, or the path of a JSON file of issues. Throws unless all of it was read. */
-export async function readLists(source) {
+/** The record of repaired games, at the root of the repository. */
+export const REPAIRS = fileURLToPath(new URL("../../../repairs.txt", import.meta.url));
+
+/** Takes `name` and the word after it out of `args`, and gives that word; undefined when `name` is not there. */
+export function takeOption(args, name) {
+  const at = args.indexOf(name);
+  if (at < 0) return undefined;
+  const [, value] = args.splice(at, 2);
+  if (!value) throw new Failure(`${name} needs a value after it.`);
+  return value;
+}
+
+/** The repairs in the file at `path`; without one, in the repository's own, which may be missing. */
+export function readRepairs(path) {
+  let text = "";
+  try {
+    text = readFileSync(path ?? REPAIRS, "utf8");
+  } catch (error) {
+    // Any other failure stops the job: without its repairs, a list would bring old lights back.
+    if (path !== undefined || error.code !== "ENOENT") throw new Failure(`Cannot read the file of repairs (${codeOf(error)}).`);
+  }
+  const { repairs, skipped } = parseRepairs(text);
+  console.log(`Repaired games: ${repairs.size}`);
+  if (skipped.length) console.log(`Repairs left out, broken: line ${skipped.join(", ")}`);
+  return repairs;
+}
+
+/**
+ * The lists from `source`: GITHUB, or the path of a JSON file of issues.
+ * `repairs` is the path of another record than the repository's. Throws unless
+ * all of it was read.
+ */
+export async function readLists(source, repairs) {
   const issues = source === GITHUB ? await fetchIssues() : issuesInFile(source);
-  const result = buildLists(issues);
+  const result = buildLists(issues, readRepairs(repairs));
   console.log(`Issues read: ${issues.length}`);
   for (const system of CONSOLES) console.log(`${system}.json: games ${result.lists[system].games.length}`);
   for (const reason of DROP_REASONS) {

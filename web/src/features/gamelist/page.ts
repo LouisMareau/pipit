@@ -4,7 +4,8 @@
 
 import { ANSWERS, isOneOf, type ListedSystem } from "./entry";
 import type { ListedAnswer, ListedGame } from "./list";
-import { compare, LIGHTS, parseTime, type Counts, type Light } from "./rules";
+import { isCleanVersion } from "./repairs";
+import { compare, LIGHTS, parseTime, type Counts, type GameRepair, type Light } from "./rules";
 
 /** One file's line on the page. All of its text is what strangers sent: show it as text, never as HTML. */
 export interface PageGame extends ListedGame {
@@ -50,6 +51,7 @@ function readGame(value: unknown): ListedGame | null {
   if (!isObject(value)) return null;
   const { name, number, fingerprint, light, answers } = value;
   const counts = readCounts(value.counts);
+  const repair = readRepair(value.repair);
   if (typeof name !== "string" || typeof number !== "string" || typeof fingerprint !== "string") return null;
   if ((!name && !number) || !isLight(light) || !counts || !Array.isArray(answers)) return null;
   return {
@@ -62,6 +64,7 @@ function readGame(value: unknown): ListedGame | null {
       .map(readAnswer)
       .filter((answer) => answer !== null)
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+    ...(repair && { repair }),
   };
 }
 
@@ -69,6 +72,13 @@ function readCounts(value: unknown): Counts | null {
   if (!isObject(value)) return null;
   const { yes, no, crashed } = value;
   return isCount(yes) && isCount(no) && isCount(crashed) ? { yes, no, crashed } : null;
+}
+
+/** Null for a game that was not repaired, and for a repair that cannot be read: the game still shows, without it. */
+function readRepair(value: unknown): GameRepair | null {
+  if (!isObject(value)) return null;
+  const { version, before } = value;
+  return typeof version === "string" && isCleanVersion(version) && isCount(before) ? { version, before } : null;
 }
 
 function readAnswer(value: unknown): ListedAnswer | null {

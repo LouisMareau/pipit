@@ -237,6 +237,8 @@ ui/report-dialog.ts → features/sender.ts → a GitHub issue (the player submit
 
 The lists are static files beside the app, rebuilt from all issues at every publish ([how](deploying.md#the-game-lists)). Their fields are in [game-list.md](game-list.md#files-and-fields). The service worker neither precaches them nor answers their address with the app (`LIST_PATH` in `gamelist/address.ts`).
 
+**Repairs.** The job also reads `repairs.txt` from the repository (`gamelist/repairs.ts`), and `summarise` then counts only the answers from a Pipit that has the repair. The list page uses the same function to mark the older ones. What players see and how a repair is recorded are in [game-list.md](game-list.md#please-test-again).
+
 **If a database replaces GitHub entries**, these change:
 
 - the sender: another `Sender` in `features/sender.ts`;
@@ -245,6 +247,26 @@ The lists are static files beside the app, rebuilt from all issues at every publ
 - the link filter is called from `issue.ts`, so the new reader must call `hasLink` itself.
 
 `entry.ts`, `rules.ts`, `list.ts` and the files' fields can stay, so pages that read the lists need no change while the address and fields are kept.
+
+### Lights in the library
+
+The app downloads the lists and matches them on the device, so no request names a game. What a player sees is in [game-list.md](game-list.md#lights-in-the-library), the reasons in [research/game-lights-in-app.md](research/game-lights-in-app.md).
+
+| Part | What it does |
+|------|--------------|
+| `features/gamelist/keep.ts` | `ListKeeper`: reads the kept copies, downloads the three lists, keeps the good ones. It is given `fetch`, the storage and the clock, and nothing about the library |
+| `features/gamelist/lookup.ts` | `lightOf`: the listed game that is this very file, or nothing |
+| `platform/game-lists.ts` | `followLists`: connects the keeper to the network, the storage and the window |
+| `ui/library.ts` | starts it, and `paintLight` puts the light on a card |
+
+- **Where from.** A browser reads `list/` on the site it is served from. The desktop app's bundled copy has no lists, so it reads `PUBLISHED_SITE` (`gamelist/address.ts`); this relies on GitHub Pages letting other origins read its files.
+- **When.** At each start, and when the app is looked at again more than an hour after the last attempt. Always all three files, an empty library included, with no query string, cookies or referrer. Startup and the library do not wait for them.
+- **The kept copy** is the file's text in the `settings` store of IndexedDB, under `list:<console>`. It never expires. It is painted first, then replaced by what is downloaded. A failed, missing or unreadable download leaves it; a valid empty list replaces it. The service worker stores no list, as the list page must never be shown an old one.
+- **Matching.** `groupKey` of the console, the header's name and number, and the fingerprint taken from the entry's `id`. There is no looser match, or a ROM hack could take the original's light.
+- **Showing.** The lists go through `readList`, as on the list page. The card takes only the light from them; its name and colour come from `LIGHTS`. When lists arrive, the lights are repainted in place, so an open save list and the focus stay.
+- **Errors** are silent: with no list, there are no lights.
+
+`npm test` covers the keeper and the lookup, and `scripts/game-lights-web.mjs` checks the cards in a browser ([how to run it](../web/README.md#the-game-lists)).
 
 ### The list page
 

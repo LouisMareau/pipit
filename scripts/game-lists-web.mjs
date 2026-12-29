@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Browser check of the public game list page, on made-up lists: every console,
-// search, text meant to do harm, the lists that are empty or cannot be had,
-// phone widths, the link from the library and back, and what opens without a
-// connection. It builds the site itself, under /pipit/ as on GitHub Pages, into
+// search, a repaired game, text meant to do harm, the lists that are empty or
+// cannot be had, phone widths, the link from the library and back, and what
+// opens without a connection. It builds the site itself, under /pipit/ as on GitHub Pages, into
 // build/game-lists, and serves it so that it can change or withhold the lists.
 // Muted headless Chrome over the DevTools protocol.
 //
@@ -187,6 +187,33 @@ await evaluate("document.querySelector('#consoles [href=\"#nds\"]').click()");
 await waitFor(`${LOADED} && location.hash === "#nds"`, "changes tab");
 check("the words stay when the tab changes", (await evaluate("document.getElementById('search').value")) === "nothing");
 
+part = "repaired";
+const REPAIR = "0.1.0+20261227000000.abcdef0";
+const OLDER = "0.1.0+20261226000000.1234567";
+const none = { yes: 0, no: 0, crashed: 0 };
+lists.gba = asFile("gba", [
+  game({ name: "A", light: "retest", counts: none, repair: { version: REPAIR, before: 60 }, answers: [answer({ version: OLDER, answer: "crashed" }), answer({ version: `${REPAIR}-dirty` }), answer({ version: null })] }),
+  game({ name: "B", light: "second", counts: { ...none, yes: 1 }, repair: { version: REPAIR, before: 1 }, answers: [answer({ version: REPAIR }), answer({ version: OLDER, at: "2026-12-27T10:00:00Z" })] }),
+  game({ name: "C" }),
+]);
+await open("games/#gba");
+await openRows();
+const repaired = await see();
+check("the light asks to test again", JSON.stringify(repaired.lights[0]) === JSON.stringify([LIGHTS.retest.name, rgb(LIGHTS.retest.colour)]), repaired.lights);
+const rowTexts = await evaluate(`[...document.querySelectorAll("#games > li")].map((row) => ({
+  notes: [...row.querySelectorAll("details > p")].map((note) => note.textContent),
+  marks: [...row.querySelectorAll(".about")].map((about) => about.textContent.includes("before the repair")),
+}))`);
+const FILE_NOTE = `File ${game().fingerprint}`;
+const wanted = [
+  { notes: [`Repaired in ${REPAIR}. 60 answers from before do not count.`, "Newest 3 of 60 answers", FILE_NOTE], marks: [true, true, true] },
+  { notes: [`Repaired in ${REPAIR}. 1 answer from before does not count.`, FILE_NOTE], marks: [false, true] },
+  // Two counted, one listed (see `game`).
+  { notes: ["Newest 1 of 2 answers", FILE_NOTE], marks: [false] },
+];
+check("an opened row says since when, and which answers are from before", JSON.stringify(rowTexts) === JSON.stringify(wanted), rowTexts);
+await picture("repaired");
+
 part = "hostile text";
 const HOSTILE = [
   '<img src="x" onerror="window.harmed=1;alert(1)">',
@@ -199,7 +226,7 @@ const HOSTILE = [
   "\u202egnp.\u05e9\u05dc\u05d5\u05dd",
   "W".repeat(3000),
 ];
-const hostile = (text) => game({ name: text, number: text, fingerprint: text, answers: [answer({ version: text, line: text })] });
+const hostile = (text) => game({ name: text, number: text, fingerprint: text, repair: { version: text, before: 1 }, answers: [answer({ version: text, line: text })] });
 // Twice each, with another fingerprint, so that closed rows show theirs too.
 lists.gba = asFile("gba", HOSTILE.flatMap((text) => [hostile(text), { ...hostile(text), fingerprint: `${text}2` }]));
 logs.length = 0;

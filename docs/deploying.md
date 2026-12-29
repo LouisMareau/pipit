@@ -17,7 +17,7 @@ to `/<repo>/` so asset paths and the PWA scope match. With a custom domain or a
 
 ### The game lists
 
-The site holds the app, its [list page](game-list.md#the-list-page) in `games/` and, in `list/`, [one list per console](game-list.md#files-and-fields). The lists are never stored: every publish makes them afresh from all the repository's issues, open and closed. A publish replaces the whole site, so one job does it, always with both, and neither an app update nor a list update wipes the other.
+The site holds the app, its [list page](game-list.md#the-list-page) in `games/` and, in `list/`, [one list per console](game-list.md#files-and-fields). The lists are never stored: every publish makes them afresh from all the repository's issues, open and closed, and from [the record of repaired games](game-list.md#recording-a-repair), `repairs.txt`. A publish replaces the whole site, so one job does it, always with both, and neither an app update nor a list update wipes the other.
 
 **What starts a run:** a push to `main`; an issue being opened, edited, deleted, transferred, labelled or unlabelled; and **Run workflow** by hand. Closing or reopening an issue starts none.
 
@@ -35,7 +35,7 @@ The site holds the app, its [list page](game-list.md#the-list-page) in `games/` 
 
 **By hand on your own computer**, to read the real issues into a folder that holds a built app (from `web/`, Node 22.18 or later): set `GITHUB_REPOSITORY` to `owner/name` and `GITHUB_TOKEN` to a token that can read its issues, then run `npm run site-list -- --github ../build/web`. It only reads from GitHub and publishes nothing. For made-up issues and no token, see [web/README.md](../web/README.md#the-game-lists).
 
-**In a fork**, the workflow publishes the fork's own issues. The app's **Open on GitHub** still sends to `LouisMareau/pipit` (`web/src/features/gamelist/github.ts`), so a fork's lists stay empty unless you change that address or people file the form in the fork. GitHub switches Issues off in new forks; the lists are then empty and the app still publishes. A fork may also need its workflows enabled in the Actions tab.
+**In a fork**, the workflow publishes the fork's own issues. The app's **Open on GitHub** still sends to `LouisMareau/pipit` (`web/src/features/gamelist/github.ts`), so a fork's lists stay empty unless you change that address or people file the form in the fork. A fork's website shows the fork's own lists; its desktop app reads the lists at `PUBLISHED_SITE` (`web/src/features/gamelist/address.ts`), which is Louis's site until you change it. GitHub switches Issues off in new forks; the lists are then empty and the app still publishes. A fork may also need its workflows enabled in the Actions tab.
 
 **Not yet proven on GitHub:** the workflow has not run there. The scripts and the app build were run locally. The first push shows whether GitHub accepts the job conditions and permissions, finds the kept build, lets an issue run deploy, and sends an entry in the shape the reader expects.
 
@@ -53,7 +53,7 @@ Connect the repository in the Cloudflare dashboard with:
 
 Cloudflare serves from the domain root, so no `PIPIT_BASE` is needed.
 
-The build command above makes the app only: a Cloudflare site has the list page but no game lists for it to show, and new entries do not update it.
+The build command above makes the app only: a Cloudflare site has the list page but no game lists for it to show, so its library shows no lights either, and new entries do not update it.
 
 ## What to keep in mind
 

@@ -13,7 +13,9 @@
     "lights": "node --import ./tests/resolve-ts.mjs scripts/game-lights.mjs",
     "list": "node --import ./tests/resolve-ts.mjs scripts/game-list.mjs",
     "site-list": "node --import ./tests/resolve-ts.mjs scripts/site-list.mjs",
+    "repaired": "node --import ./tests/resolve-ts.mjs scripts/repaired.mjs",
     "preview-lists": "npm run build && npm run site-list -- tests/fixtures/issues.json ../build/web && vite preview --host",
+    "preview-lights": "node --import ./tests/resolve-ts.mjs scripts/preview-lights.mjs",
     "test": "node --import ./tests/resolve-ts.mjs --test \"tests/*.test.mjs\""
   },
   "devDependencies": {

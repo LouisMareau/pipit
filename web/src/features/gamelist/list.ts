@@ -5,12 +5,13 @@
 import { parseVersion } from "../version";
 import { CONSOLES, type Entry } from "./entry";
 import { readIssue, type DropReason } from "./issue";
+import type { Repairs } from "./repairs";
 import { summarise, type CountedAnswer, type GameSummary, type ValidReport } from "./rules";
 
 /** A console that has a list. */
 type Console = Entry["console"];
 
-/** The most answers a game lists; its counts cover all of them. */
+/** The most answers a game lists; its counts, and `repair.before`, cover all of them. */
 export const ANSWERS_MAX = 50;
 
 /** All of it is plain text: show it as text, never as HTML or Markdown. */
@@ -19,7 +20,7 @@ export interface ListedAnswer extends Omit<CountedAnswer, "version"> {
   version: string | null;
 }
 
-export interface ListedGame extends Pick<GameSummary, "name" | "number" | "fingerprint" | "light" | "counts"> {
+export interface ListedGame extends Pick<GameSummary, "name" | "number" | "fingerprint" | "light" | "counts" | "repair"> {
   /** Newest first. */
   answers: ListedAnswer[];
 }
@@ -39,7 +40,7 @@ export interface Lists {
 }
 
 /** The lists for `issues`, as GitHub's API gives them. One that cannot be read never stops the others. */
-export function buildLists(issues: readonly unknown[]): Lists {
+export function buildLists(issues: readonly unknown[], repairs?: Repairs): Lists {
   const dropped: Lists["dropped"] = { "not-entry": [], removed: [], "no-account": [], broken: [], link: [] };
   const reports: ValidReport[] = [];
   for (const issue of issues) {
@@ -51,7 +52,7 @@ export function buildLists(issues: readonly unknown[]): Lists {
   const lists = Object.fromEntries(
     CONSOLES.map((console): [Console, GameList] => [console, { schema: 1, console, games: [] }]),
   ) as Record<Console, GameList>;
-  for (const game of summarise(reports).games) lists[game.console].games.push(listed(game));
+  for (const game of summarise(reports, repairs).games) lists[game.console].games.push(listed(game));
   return { lists, dropped };
 }
 
@@ -63,7 +64,7 @@ function readSafely(issue: unknown): ValidReport | DropReason {
   }
 }
 
-function listed({ name, number, fingerprint, light, counts, answers }: GameSummary): ListedGame {
+function listed({ name, number, fingerprint, light, counts, answers, repair }: GameSummary): ListedGame {
   return {
     name,
     number,
@@ -76,6 +77,7 @@ function listed({ name, number, fingerprint, light, counts, answers }: GameSumma
       version: parseVersion(version) ? version : null,
       line,
     })),
+    ...(repair && { repair }),
   };
 }
 
