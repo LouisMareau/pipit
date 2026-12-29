@@ -681,7 +681,9 @@ mod tests {
     }
 
     /// PSF-1802, PSF-1817, PSF-4203, PSF-4219, PSF-4226, PSF-4227. The error without
-    /// a card, and for a file of no blocks or with too long a name, are choices.
+    /// a card is a choice (PSF-4226). No fact says what a file of no blocks or a name
+    /// over 20 characters does; both have been asked of the describer, and the error
+    /// `10h` stands until then.
     #[test]
     fn files_that_cannot_be_opened() {
         let (results, _) = on_card(
@@ -712,8 +714,48 @@ mod tests {
         ];
         assert_eq!(results[..16], wanted.concat());
         assert_eq!(results[16], 0x10);
-        let (results, _) = on_card(|_| {}, &[create("bu00:123456789012345678901", 1), error()]);
-        assert_eq!(results, [NONE, 0x10]);
+        // Over 20 characters, by one and by more than the BIOS keeps of a name.
+        for name in ["bu00:123456789012345678901", "bu00:123456789012345678901234567890"] {
+            let (results, console) = on_card(|_| {}, &[create(name, 1), error()]);
+            assert_eq!(results, [NONE, 0x10], "{name}");
+            assert_eq!(sector(&console, 1)[0], 0xA0, "the card is not touched");
+        }
+    }
+
+    /// PSF-1810, PSF-1813, PSF-4104. A name of 20 characters fits on the card, but
+    /// the entry buffer has room for 19 and the zero; that it is cut is a choice.
+    #[test]
+    fn a_found_name_of_20_characters() {
+        let (results, console) = on_card(
+            |_| {},
+            &[create("bu00:ABCDEFGHIJKLMNOPQRST", 1), ask(0xB0, 0x42, &[text("bu00:*"), BUFFER])],
+        );
+        assert_eq!(results, [2, BUFFER]);
+        assert_eq!(sector(&console, 1)[10..30], *b"ABCDEFGHIJKLMNOPQRST");
+        assert_eq!(found(&console, BUFFER), "ABCDEFGHIJKLMNOPQRS");
+        assert_eq!(word(&console, BUFFER + 0x14), 0x50, "the attribute stays whole");
+    }
+
+    /// PSF-4206, PSF-4224, PSF-1817: a read that does not wait, while the directory
+    /// is not known (a program wrote to block 0 itself), fails. Its error, `10h`, is
+    /// a choice.
+    #[test]
+    fn a_read_that_does_not_wait_for_the_directory() {
+        let header = put(&Card::formatted().bytes()[..128]);
+        let (results, _) = on_card(
+            |_| {},
+            &[
+                create("bu00:A", 1),
+                close(),
+                open("bu00:A", AT_ONCE | 1),
+                ask(0xB0, 0x4E, &[0, 0, header]),
+                wait(0),
+                ask(0xB0, 0x34, &[2, BUFFER, 128]),
+                error(),
+            ],
+        );
+        assert_eq!(results[2], 2, "opened");
+        assert_eq!(results[5..], [NONE, 0x10]);
     }
 
     /// PSF-1803, PSF-1817, PSF-4204, PSF-4225. For an odd length, and one past the
@@ -776,7 +818,9 @@ mod tests {
         assert_eq!(results, [0, 2]);
     }
 
-    /// PSF-1810, PSF-1813, PSF-1814, PSF-1817, PSF-4105, PSF-4217.
+    /// PSF-1810, PSF-1813, PSF-1814, PSF-1817, PSF-4105, PSF-4217. No fact says what
+    /// undelete does once another file has taken a block; that has been asked of the
+    /// describer, and `02h` stands until then.
     #[test]
     fn erased_renamed_and_brought_back() {
         let name = text;

@@ -62,7 +62,7 @@ fn start(a: &mut Assembler) {
     a.sw(ZERO, MASK, T0);
     a.sw(ZERO, REQUESTS, T0);
     // The handlers' stack does for the start, while no exception can come.
-    a.li(SP, ram::address(HANDLER_STACK_TOP) - 0x18);
+    a.li(SP, ram::address(HANDLER_STACK_START));
     a.li(A0, ram::address(0));
     a.li(A1, ram::address(PROGRAMS));
     a.call("clear words");
@@ -117,7 +117,9 @@ fn start(a: &mut Assembler) {
     a.li(A1, 1);
     a.li(A2, 0);
     a.call("Exec");
-    // PSF-1013.
+    // PSF-1013: the machine stops. Own choice: PSF-1013 leaves unknown which call
+    // reports the stop; none is made, and Pipit's own stop says that the program
+    // returned.
     a.label("the program is over");
     a.li(A0, 0);
     a.seam(host::STOP);

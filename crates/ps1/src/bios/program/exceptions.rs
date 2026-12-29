@@ -96,7 +96,7 @@ fn exception(a: &mut Assembler) {
     a.unless_zero(T0, "unresolved exception");
 
     // The handlers' own stack (PSF-2109), with room for four arguments.
-    a.li(SP, ram::address(HANDLER_STACK_TOP) - 0x18);
+    a.li(SP, ram::address(HANDLER_STACK_START));
     // `S0` goes through the chains and `S1` through one chain. The link is read
     // before the element's routines run, which may take it out.
     a.li(S0, ram::address(CHAINS));
@@ -337,6 +337,9 @@ fn chains(a: &mut Assembler) {
     // C 00h, 01h and 0Ch: the BIOS's own elements, into the chain in `A0`
     // (PSF-2113). Each is taken out first, so that none is there twice. The last two
     // have no number.
+    // Own choice: the facts leave the order inside a chain unknown (PSF-2102 gives
+    // only the chains); timers 0, 1 and 2, then the blank. Each goes in front
+    // (PSF-2103), so they are put in from the blank back to timer 0.
     let timers: Vec<_> =
         (0..4).map(|t| (OF_TIMERS + 4 * 4 * t, format!("handle timer {t}"))).rev().collect();
     let system = vec![(OF_SYSTEM_CALLS, "handle a system call".to_string())];
@@ -375,7 +378,7 @@ fn exits(a: &mut Assembler) {
     a.li(V0, ram::address(PLAIN_EXIT));
     a.la(T0, "ReturnFromException");
     a.sw(T0, 0, V0);
-    a.li(T0, ram::address(HANDLER_STACK_TOP) - 0x18);
+    a.li(T0, ram::address(HANDLER_STACK_START));
     a.sw(T0, 4, V0);
     a.sw(T0, 8, V0);
     a.set_var(V0, AFTER_CHAINS);
@@ -580,6 +583,8 @@ mod tests {
         assert_eq!((kept[5], kept[7]), (1, 0), "only the first of \"two\" ran");
         let stack = ram::address(HANDLER_STACK_TOP) - 0x1000..ram::address(HANDLER_STACK_TOP);
         assert!(stack.contains(&kept[6]) && !stack.contains(&kept[4]), "{kept:X?}");
+        // PSF-1102: room for four arguments above the routine's stack pointer.
+        assert_eq!(kept[6], ram::address(HANDLER_STACK_TOP) - 0x10);
     }
 
     /// PSF-2105.
@@ -595,7 +600,8 @@ mod tests {
         assert_ne!(word(&console, ram::address(CHAINS + 4)), element);
     }
 
-    /// PSF-2112: a program's own code at the exception address hands it on.
+    /// PSF-1105, PSF-2112: a program asks for the C table, and its own code at the
+    /// exception address hands the exception on through entry 06h.
     #[test]
     fn a_program_can_go_in_front_of_the_handler() {
         let console = run(|a| {
@@ -663,6 +669,9 @@ mod tests {
         let kept = [0, 1, 2, 3].map(|i| word(&console, KEPT + 4 * i));
         assert_eq!(kept, [1, KEPT + 0x800, 0x77, 0x66]);
         assert_eq!(word(&console, KEPT + 20), ram::address(PLAIN_EXIT));
+        // PSF-1102: the plain exit's stack leaves room for four arguments.
+        let stack = ram::address(HANDLER_STACK_TOP) - 0x10;
+        assert_eq!([4, 8].map(|at| word(&console, ram::address(PLAIN_EXIT) + at)), [stack; 2]);
     }
 
     /// PSF-2111, PSF-2324: the last handler's events, and that it acknowledges

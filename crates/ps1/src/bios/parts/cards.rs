@@ -197,6 +197,7 @@ impl Call<'_> {
         while self.word(at) != 0 {
             at += 8;
         }
+        debug_assert!(at < NEWS + 8 * MOST_NEWS, "more events than MOST_NEWS");
         for (i, word) in [class, spec, 0].into_iter().enumerate() {
             self.put_word(at + 4 * i as u32, word);
         }
@@ -373,6 +374,9 @@ pub(super) fn over(call: &mut Call) {
         if outcome == Outcome::Good {
             next_step(call, slot);
         } else {
+            // Own choice: PSF-4226 leaves unknown which error number open gives
+            // when the slot has no card; `10h`, the general error of PSF-1817, as
+            // for any other sector of a job that fails, a time-out included.
             end_job(call, slot, GENERAL, higher_spec(outcome));
         }
     }
@@ -715,6 +719,10 @@ fn serve(call: &mut Call, slot: u32, port: u32, action: u32) -> Result<Answer, u
         return Err(GENERAL);
     }
     if call.word(slot + slot::KNOWN) == 0 || call.port(slot) != port {
+        // Own choice: PSF-4224 leaves unknown what read and write with mode bit 15
+        // return at once, and PSF-4206 says only that the others wait for the
+        // directory. A read or write that does not wait, while the directory is not
+        // known, fails with `10h`, the general error of PSF-1817.
         if !waits {
             return Err(GENERAL);
         }
@@ -756,6 +764,9 @@ fn serve(call: &mut Call, slot: u32, port: u32, action: u32) -> Result<Answer, u
         // Own choice: PSF-4230 leaves unknown whether the data changes; it does not.
         let blocks = blocks(call, slot, frame);
         // A deleted file whose blocks another one has taken is gone.
+        // No fact says what undelete does when another file has taken one of the
+        // blocks; it has been asked of the describer. Until it is known: undelete
+        // fails with `02h`, not found (PSF-1817), and changes nothing.
         let whole = (1..blocks.len()).all(|i| {
             let last = i + 1 == blocks.len();
             let used = if last { LAST } else { MIDDLE };
@@ -782,6 +793,10 @@ fn serve(call: &mut Call, slot: u32, port: u32, action: u32) -> Result<Answer, u
 }
 
 /// Writes a name into an entry. One that is too long for it is refused.
+///
+/// No fact says what a name over 20 characters does; it has been asked of the
+/// describer. Until it is known: refused with `10h`, the general error of
+/// PSF-1817, and nothing is written.
 fn put_name(call: &mut Call, at: u32, name: &[u8]) -> Result<(), u32> {
     if name.len() > LONGEST_NAME {
         return Err(GENERAL);
@@ -818,6 +833,9 @@ fn open(
             if free.len() < count {
                 return Err(NO_ROOM);
             }
+            // No fact says what a new file of 0 blocks or a name over 20 characters
+            // does; both have been asked of the describer. Until they are known:
+            // refused with `10h` (PSF-1817), and the card is not touched.
             if count == 0 || name.len() > LONGEST_NAME {
                 return Err(GENERAL);
             }
@@ -895,7 +913,11 @@ fn next_file(call: &mut Call, slot: u32, to: u32) -> Result<Answer, u32> {
     let frame = find(call, slot, state, &pattern, from).ok_or(NOT_FOUND)?;
     call.put_word(SEARCH_NEXT, frame + 1);
     let at = entry(slot, frame);
-    // The field has 20 bytes and ends in zero, so there is room for 19 characters.
+    // Own choice: PSF-1813 gives the entry buffer's name 20 bytes ending in zero,
+    // while PSF-4104 allows a name of 20 characters on the card, so what a found
+    // name of 20 characters gives is not settled; it is cut to 19, so the zero
+    // stays inside the field and the attribute after it is not overwritten. This
+    // has been asked of the describer.
     let name = call.text(at + NAME, LONGEST_NAME as u32 - 1);
     call.fill(to, LONGEST_NAME as u32, 0);
     for (i, &byte) in name.iter().enumerate() {

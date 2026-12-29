@@ -273,6 +273,8 @@ fn by_name(a: &mut Assembler) {
     a.mov(V0, S4);
     a.label("opened or not");
     a.leave(&frame);
+    // Own choice: PSF-1802 says only that a mode of 0 does not work; it fails with
+    // `10h`, the general error of PSF-1817, and nothing is opened.
     for (label, error) in
         [("open, no device", NO_DEVICE), ("open, no mode", GENERAL), ("open, no handle", NO_HANDLE)]
     {
@@ -432,14 +434,19 @@ fn by_name(a: &mut Assembler) {
     a.set_var(S0, ERROR);
     a.leave(&frame);
 
-    // For a device that has no files.
+    // For a device that has no files. No fact says what open and the other file
+    // services do on such a device; it has been asked of the describer. Until it is
+    // known: they fail with `10h`, the general error of PSF-1817.
     a.label("no files there");
     a.j("file error");
     a.li(A0, GENERAL);
 }
 
 fn devices(a: &mut Assembler) {
-    // Installs the device in `A0`.
+    // Installs the device in `A0`. No fact gives how many devices there can be, or
+    // what adding one to a full list does; both have been asked of the describer.
+    // Until they are known: the list has `DEVICE_COUNT` places, and a device that
+    // finds none is not added, with no error.
     a.label("add device");
     a.li(T0, ram::address(DEVICES));
     a.li(T1, ram::address(DEVICES) + 4 * DEVICE_COUNT);
@@ -480,7 +487,8 @@ mod tests {
         ask(0xB0, 0x54, &[])
     }
 
-    /// PSF-1712, PSF-1802, PSF-1816, PSF-1817.
+    /// PSF-1712, PSF-1802, PSF-1816, PSF-1817. That a mode of 0 fails is a fact; that
+    /// its error is `10h` is a choice.
     #[test]
     fn names_that_can_be_opened_and_names_that_cannot() {
         for (name, mode, handle, number) in [
@@ -574,7 +582,9 @@ mod tests {
     }
 
     /// PSF-1809, PSF-1810, PSF-1814 to PSF-1816, with a device that has no files
-    /// and one that is not there. The result of testdevice is a choice.
+    /// and one that is not there. The result of testdevice is a choice. No fact says
+    /// what the device that has no files does (format gives `10h` here); that has been
+    /// asked of the describer.
     #[test]
     fn services_that_take_a_name() {
         let (there, not) = (put(b"tty00:x\0"), put(b"cdrom:\\X\0"));

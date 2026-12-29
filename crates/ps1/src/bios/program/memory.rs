@@ -190,6 +190,9 @@ fn settings(a: &mut Assembler) {
     a.nop();
 
     // Nobody's handlers but the BIOS's own (PSF-2102).
+    // Own choice: the facts leave the order inside one chain unknown, beyond that a
+    // game's element goes in front (PSF-2103); in chain 1 the card's handler is put
+    // in last, so it is ahead of the timers and the blank.
     a.li(A0, ram::address(CHAINS));
     a.li(A1, ram::address(CHAINS) + 4 * 4);
     a.call("clear words");
@@ -218,7 +221,9 @@ fn settings(a: &mut Assembler) {
     }
     a.ret();
 
-    // A 9Fh (PSF-1610). Any other size than 2 and 8 changes nothing.
+    // A 9Fh (PSF-1610). PSF-1610 names only the sizes 2 and 8; what another size
+    // does is not in the facts and has been asked of the describer. Until it is
+    // known: another size changes nothing, the plainest harmless thing.
     a.label("SetMem");
     a.li(T0, 2);
     a.beq(A0, T0, "a size there is");
@@ -359,7 +364,8 @@ mod tests {
         assert_eq!(first, ram::address(OF_THE_PADS), "the program's handler is gone");
     }
 
-    /// No fact says what these do.
+    /// PSF-1608, PSF-1611. PSF-1611 leaves unknown what SetConf does with numbers
+    /// there is no room for, so this checks a choice, not a fact.
     #[test]
     fn settings_there_is_no_room_for() {
         let (_, console) = results(&[

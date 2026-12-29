@@ -106,6 +106,9 @@ places! { 0x1000 => END;
 
 /// 256 bytes (PSF-1312).
 pub(super) const TOKEN_WORDS: u32 = 0x100 / 4;
+/// Places for installed devices. No fact gives their number; it has been asked of
+/// the describer. Until it is known: 8, more than the three devices that
+/// InstallDevices puts in (PSF-1966), so that a full list does not come up there.
 pub(super) const DEVICE_COUNT: u32 = 8;
 /// PSF-1801.
 pub(super) const HANDLE_COUNT: u32 = 16;
@@ -115,6 +118,9 @@ pub(super) const HANDLER_STACK: u32 = 0x2000;
 pub(super) const HANDLER_STACK_SIZE: u32 = 0x1000;
 pub(super) const HANDLER_STACK_TOP: u32 = HANDLER_STACK + HANDLER_STACK_SIZE;
 const _: () = assert!(END <= HANDLER_STACK);
+/// The stack pointer a handler starts with: below the top by the room a caller
+/// leaves for four arguments, `10h` bytes (PSF-1102), since handlers call services.
+pub(super) const HANDLER_STACK_START: u32 = HANDLER_STACK_TOP - 0x10;
 
 /// The pool behind B 00h, from which the events and threads come too.
 /// Own choice: PSF-1607 leaves its size unknown; 24 KB.

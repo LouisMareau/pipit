@@ -30,10 +30,15 @@ const RUNNING: u32 = 1 << 24;
 /// From memory, started, in blocks or as a list.
 const SEND_BLOCKS: u32 = 0x0100_0201;
 const SEND_LIST: u32 = 0x0100_0401;
+/// Words in a DMA block: PSF-1902 sends the picture in pieces of 32 pixels, and
+/// two pixels go in a word, so a piece is 16 words.
 const BLOCK: u32 = 16;
 
-/// Turns of a waiting loop before it gives up. PSF-1907 only calls the limit long;
-/// this is a choice, about a second.
+/// Turns of a waiting loop before it gives up.
+/// Own choice: PSF-1907 calls the time limit only long, so its length is unknown;
+/// 2^20 turns. With Pipit's costs a turn of either loop below takes about 14
+/// cycles, the read of a device register included, so the wait is
+/// about 15 million cycles, a little under half a second at the processor's clock.
 const PATIENCE: u32 = 1 << 20;
 
 pub(super) fn write(a: &mut Assembler) {

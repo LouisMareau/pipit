@@ -105,7 +105,7 @@ fields! { UPPER + super::ram::POOL_START + super::ram::POOL_SIZE => END;
     /// The slot of the operation that ended last, 0 or 1 (PSF-4223).
     LAST_SLOT: 1;
     /// Events still to deliver: class and spec, up to a class of 0.
-    NEWS: 2 * 4 + 1;
+    NEWS: 2 * MOST_NEWS + 1;
 
     /// The search of firstfile2: its device, port, the next frame and the pattern.
     SEARCH_DEVICE: 1;
@@ -116,7 +116,18 @@ fields! { UPPER + super::ram::POOL_START + super::ram::POOL_SIZE => END;
     SLOTS: 2 * slot::SIZE / 4;
 }
 
-pub(in crate::bios) const SEARCH_ROOM: u32 = 64;
+/// The most events the end of one exchange leaves in [`NEWS`]. A sector a program
+/// asked for gives at most three: one for the lower class, a second for an earlier
+/// write that failed (PSF-4210), and one for the higher class. A sector of a job
+/// tells no class itself (`begin` clears its bits), and the end of a job gives at
+/// most two: the file's handle and the higher class (PSF-4207). One slot has one
+/// exchange at a time, and the list is emptied before each end.
+pub(in crate::bios) const MOST_NEWS: u32 = 3;
+
+/// Bytes kept of a name or a pattern a program gives for a card file. A name on a
+/// card has at most 20 characters (PSF-4104); with room for one more, a longer name
+/// is still seen to be too long, with its ending zero, and three to fill a word.
+pub(in crate::bios) const SEARCH_ROOM: u32 = 24;
 pub(in crate::bios) const NOWHERE: u32 = u32::MAX;
 const _: () = assert!(END <= UPPER + super::ram::PROGRAMS);
 

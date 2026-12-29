@@ -457,8 +457,8 @@ mod tests {
         assert_eq!(printed(&[ask(0xB0, 0x49, &[])]), "text, not connected: tty\r\n");
     }
 
-    /// PSF-1703, PSF-1704. Handle 0 gets a device of the test's own, which reads
-    /// from a text.
+    /// PSF-1703, PSF-1704, PSF-1718. Handle 0 gets a device of the test's own, which
+    /// reads from a text.
     #[test]
     fn typed_text() {
         for (typed, got, echo) in [
@@ -495,7 +495,8 @@ mod tests {
             assert_eq!(word(&console, KEPT + 4), KEPT + 0x100);
             assert_eq!(console.take_text(), echo);
         }
-        // With nothing to read, which no fact describes, both come back.
+        // PSF-1718 leaves unknown whether getchar and gets return with no terminal
+        // connected; this checks a choice, not a fact: both come back.
         let (results, console) = results(&[ask(0xA0, 0x3B, &[]), ask(0xA0, 0x3D, &[put(b"xx")])]);
         assert_eq!(results[0], 0x7F, "-1 without its upper bits");
         assert_eq!(bytes(&console, results[1], 2), b"\0x");
