@@ -28,7 +28,7 @@ The form and the rules are in [../../ps1-bios/rules.md](../../ps1-bios/rules.md)
 | Model and version | |
 | Date | |
 | Commit checked | |
-| Unexplained-values search | |
+| Unexplained-values search | See the last "Check" table of this record |
 | Versions compared | |
 | Answer | |
 
@@ -65,6 +65,6 @@ The procedure is in `docs/ps1-bios/checking.md`.
 | Model and version | |
 | Date | |
 | Commit checked | |
-| Unexplained-values search | |
+| Unexplained-values search | Iris, 2026-12-29. All new PlayStation code searched at `403bfa7`; this record's code has not been changed since, up to `a72e472`. Nothing is left without an origin |
 | Versions compared | |
 | Answer | |

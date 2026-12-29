@@ -164,6 +164,6 @@ The procedure is in `docs/ps1-bios/checking.md`.
 | Model and version | |
 | Date | |
 | Commit checked | |
-| Unexplained-values search | |
+| Unexplained-values search | Iris, 2026-12-29. All new PlayStation code searched at `403bfa7`, and the places fixed after it read again at `a72e472` and `7f336c3`. Nothing is left without an origin. Rename on a device that has no files is marked as a choice under PSF-1818, which does not name rename; the describer is to add it to the fact |
 | Versions compared | |
 | Answer | |

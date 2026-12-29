@@ -164,6 +164,6 @@ The procedure is in `docs/ps1-bios/checking.md`.
 | Model and version | |
 | Date | |
 | Commit checked | |
-| Unexplained-values search | |
+| Unexplained-values search | Iris, 2026-12-29. All new PlayStation code searched at `403bfa7`, and the places fixed after it read again at `a72e472` and `7f336c3`. Nothing is left without an origin |
 | Versions compared | |
 | Answer | |
