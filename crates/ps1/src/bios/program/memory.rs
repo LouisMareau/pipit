@@ -85,7 +85,15 @@ fn heaps(a: &mut Assembler) {
     a.mov(V0, ZERO);
     a.leave(&frame);
 
-    // A 39h (PSF-1601).
+    // C 08h (PSF-1964). Own choice: the result is unknown; 0. The threads and events
+    // stay where they are.
+    a.label("SysInitMemory");
+    a.mov(A2, A1);
+    a.mov(A1, A0);
+    a.li(A0, ram::address(POOL));
+    a.go("new heap");
+
+    // A 39h (PSF-1601). Own choice: PSF-1612 leaves the result unknown; 0.
     a.label("InitHeap");
     a.mov(A2, A1);
     a.mov(A1, A0);
@@ -110,12 +118,12 @@ fn heaps(a: &mut Assembler) {
     a.addiu(T1, T1, -4);
     a.sw(T1, 0, T0);
     a.label("heap made");
-    a.ret();
+    a.ret_with(0);
 }
 
 fn settings(a: &mut Assembler) {
-    // A 9Ch (PSF-1608). No fact says what happens with numbers there is no room
-    // for: nothing changes, and the request goes to the log.
+    // A 9Ch (PSF-1608). Own choice: PSF-1611 leaves unknown what happens with
+    // numbers there is no room for; nothing changes, and the request goes to the log.
     a.label("SetConf");
     a.sltiu(T0, A0, TOO_MANY_EVENTS as i16);
     a.if_zero(T0, "no such settings");
@@ -185,9 +193,13 @@ fn settings(a: &mut Assembler) {
     a.li(A0, ram::address(CHAINS));
     a.li(A1, ram::address(CHAINS) + 4 * 4);
     a.call("clear words");
-    for (chain, name) in
-        [(0, "EnqueueSyscallHandler"), (1, "EnqueueTimerAndVblankIrqs"), (3, "InitDefInt")]
-    {
+    for (chain, name) in [
+        (0, "EnqueueSyscallHandler"),
+        (1, "EnqueueTimerAndVblankIrqs"),
+        (1, "enqueue the card"),
+        (2, "enqueue the controllers"),
+        (3, "InitDefInt"),
+    ] {
         a.li(A0, chain);
         a.call(name);
     }
@@ -280,6 +292,22 @@ mod tests {
         assert_eq!(moved, [0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x5A, 0x5A]);
     }
 
+    /// PSF-1964, PSF-1607: another pool. That it and InitHeap (PSF-1612) give 0 is a
+    /// choice.
+    #[test]
+    fn the_pool_can_be_put_elsewhere() {
+        let (results, _) = results(&[
+            ask(0xC0, 0x08, &[KEPT + 0x1000, 0x100]),
+            ask(0xB0, 0x00, &[0x20]),
+            ask(0xB0, 0x00, &[0x200]),
+            ask(0xA0, 0x39, &[KEPT + 0x2000, 0x100]),
+            // Events are still where they were.
+            ask(0xB0, 0x08, &[1, 2, 0x2000, 0]),
+        ]);
+        assert!((KEPT + 0x1000..KEPT + 0x1100).contains(&results[1]), "{results:X?}");
+        assert_eq!([results[0], results[2], results[3], results[4]], [0, 0, 0, 0xF100_0005]);
+    }
+
     /// PSF-1607. That it gives 0 when it fails is a choice.
     #[test]
     fn the_pool_is_ready() {
@@ -327,7 +355,8 @@ mod tests {
         assert_eq!(at(&console), [7, 2, 0x801F_0000]);
         let opened = [0xF100_0005, 0xF100_0006, u32::MAX, 0xFF00_0001, u32::MAX];
         assert_eq!(results[6..], opened);
-        assert_eq!(word(&console, ram::address(CHAINS + 8)), 0, "the program's handler is gone");
+        let first = word(&console, ram::address(CHAINS + 8));
+        assert_eq!(first, ram::address(OF_THE_PADS), "the program's handler is gone");
     }
 
     /// No fact says what these do.

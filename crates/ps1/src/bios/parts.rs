@@ -1,10 +1,12 @@
-//! The slow parts of the BIOS, in Rust: work on memory and text, byte by byte.
+//! The slow parts of the BIOS, in Rust: work on memory and text, byte by byte,
+//! and what a memory card says and holds.
 //! The rules for them are in `docs/ps1-bios/building.md`. All they remember is in
 //! the console's memory and registers, and a long job is done in pieces: a part
 //! leaves something other than 0 in `T8` to be called again, and finds 0 in `T9`
 //! when a job begins.
 
 mod bytes;
+mod cards;
 mod devices;
 mod format;
 mod heap;
@@ -70,6 +72,11 @@ parts! {
     0x48 FIND_DEVICE devices::find;
     0x49 NAME_DEVICE devices::named;
     0x50 EMPTY_CACHE empty_cache;
+    0x58 CARD_START cards::start;
+    0x59 CARD_BYTE cards::byte;
+    0x5A CARD_OVER cards::over;
+    0x5B CARD_STOP cards::stop;
+    0x5C CARD_SERVICE cards::service;
 }
 
 /// Runs part `service`, from `FIRST_PART` on, and returns the cycles it takes, or

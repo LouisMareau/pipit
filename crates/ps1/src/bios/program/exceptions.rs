@@ -13,6 +13,9 @@ const POSITION: u32 = 14;
 /// Codes in the cause register (IDT).
 const INTERRUPT: u32 = 0;
 const SYSTEM_CALL: i16 = 8;
+/// The upper bits of every command to coprocessor 2: `COP2` with bit 25 (IDT).
+const GEOMETRY_BITS: u32 = 7;
+const GEOMETRY_COMMAND: i16 = 0x12 << 1 | 1;
 
 /// The interrupt registers are at `1F801070h` and `1F801074h` (PSF-2001, PSF-2002).
 pub(super) const DEVICES_AT: u16 = 0x1F80;
@@ -68,6 +71,21 @@ fn exception(a: &mut Assembler) {
     a.mfc0(T1, POSITION);
     a.sw(T0, block::STATUS, K0);
     a.sw(T1, block::POSITION, K0);
+    // An interrupt at a command of the geometry processor comes when the command is
+    // already on its way, so the program goes on behind it (PSF-2114). In a branch's
+    // delay slot the position is the branch's, and nothing can be done. `T0` keeps
+    // the cause.
+    a.mfc0(T0, CAUSE);
+    a.nop();
+    a.andi(T0, T0, 0x1F << 2);
+    a.unless_zero(T0, "position known");
+    a.get(T2, 0, T1);
+    a.srl(T2, T2, 32 - GEOMETRY_BITS);
+    a.addiu(T2, T2, -GEOMETRY_COMMAND);
+    a.unless_zero(T2, "position known");
+    a.addiu(T1, T1, 4);
+    a.sw(T1, block::POSITION, K0);
+    a.label("position known");
 
     // Exceptions cannot be nested (PSF-2109). Whoever is on the handlers' stack is a
     // handler, and there is no way back for it: what was kept is overwritten. The
@@ -317,7 +335,8 @@ fn chains(a: &mut Assembler) {
     a.ret_with(0);
 
     // C 00h, 01h and 0Ch: the BIOS's own elements, into the chain in `A0`
-    // (PSF-2113). Each is taken out first, so that none is there twice.
+    // (PSF-2113). Each is taken out first, so that none is there twice. The last two
+    // have no number.
     let timers: Vec<_> =
         (0..4).map(|t| (OF_TIMERS + 4 * 4 * t, format!("handle timer {t}"))).rev().collect();
     let system = vec![(OF_SYSTEM_CALLS, "handle a system call".to_string())];
@@ -326,6 +345,8 @@ fn chains(a: &mut Assembler) {
         ("EnqueueTimerAndVblankIrqs", timers),
         ("EnqueueSyscallHandler", system),
         ("InitDefInt", rest),
+        ("enqueue the card", vec![(OF_THE_CARDS, "handle the card".to_string())]),
+        ("enqueue the controllers", vec![(OF_THE_PADS, "handle the controllers".to_string())]),
     ] {
         let frame = a.enter(name, &[S0], 0);
         a.mov(S0, A0);
@@ -441,6 +462,9 @@ mod tests {
             }
             let mut wanted: Vec<_> = own.into_iter().map(ram::address).collect();
             wanted.push(element);
+            if chain == 1 {
+                wanted.push(ram::address(OF_THE_CARDS));
+            }
             assert_eq!(found, wanted, "C {number:02X}h");
         }
     }
@@ -473,6 +497,37 @@ mod tests {
         }
         assert_eq!([32, 33].map(|i| word(&console, KEPT + 4 * i)), [0x1234, 0x5678]);
         assert!(console.machine.cpu.epc >= LOAD, "there was one");
+    }
+
+    /// PSF-2114: after an interrupt at a command of the geometry processor the program
+    /// goes on behind it, and at any other instruction with that instruction.
+    #[test]
+    fn a_geometry_command_runs_once() {
+        for (instruction, further) in [(0x4A00_0001, 4), (0, 0)] {
+            let console = run(|a| {
+                call(a, &ask(0xC0, 0x0A, &[2, 0]));
+                a.la(A1, "element");
+                a.li(A0, 3);
+                ask_with_registers(a, 0xC0, 0x02);
+                start_timer_2(a);
+                (0..2000).for_each(|_| a.word(instruction));
+                a.beq(ZERO, ZERO, "over");
+                a.nop();
+                a.label("where it was");
+                a.mfc0(T0, POSITION);
+                keep(a, T0, 0);
+                a.var(T0, CURRENT);
+                a.get(T0, block::POSITION, T0);
+                keep(a, T0, 1);
+                acknowledge_timer_2(a);
+                a.ret_with(0);
+                element(a, "element", "where it was", None);
+                a.label("over");
+            });
+            let [came, goes_on] = [0, 4].map(|i| word(&console, KEPT + i));
+            assert_eq!(word(&console, came), instruction, "the interrupt met one");
+            assert_eq!(goes_on, came + further);
+        }
     }
 
     /// PSF-2101, PSF-2103, PSF-2106, PSF-2109: the order of the chains and inside

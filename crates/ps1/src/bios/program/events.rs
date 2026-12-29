@@ -148,6 +148,7 @@ fn deliver(a: &mut Assembler) {
     a.label("event done");
     a.j("next event");
     a.addiu(S0, S0, SIZE as i16);
+    // Own choice: PSF-2310 leaves the result unknown; 0.
     a.label("all delivered");
     a.mov(V0, ZERO);
     a.leave(&frame);

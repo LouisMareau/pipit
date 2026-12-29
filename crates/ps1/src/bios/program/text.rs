@@ -30,6 +30,7 @@ pub(super) fn write(a: &mut Assembler) {
     a.bytes(b"%s: %s\n\0");
 }
 
+/// Own choice: PSF-1716 leaves the results of putchar, puts and printf unknown; 0.
 fn putting(a: &mut Assembler) {
     // A 3Ch and B 3Dh (PSF-1701).
     let frame = a.enter("putchar", &[S0], 0);
@@ -43,6 +44,7 @@ fn putting(a: &mut Assembler) {
     a.li(A0, LINE_FEED as u32);
     a.label("put it as it is");
     a.call("put on the terminal");
+    a.mov(V0, ZERO);
     a.leave(&frame);
     a.label("put a tab");
     a.var(S0, COLUMN);
@@ -53,6 +55,7 @@ fn putting(a: &mut Assembler) {
     a.addiu(S0, S0, 1);
     a.slti(T0, S0, 8);
     a.unless_zero(T0, "next space");
+    a.mov(V0, ZERO);
     a.leave(&frame);
 
     // Writes the byte in `A0` and keeps count of the column.
@@ -92,6 +95,7 @@ fn putting(a: &mut Assembler) {
     a.call("putchar");
     a.go("next to put");
     a.label("all put");
+    a.mov(V0, ZERO);
     a.leave(&frame);
 
     // A 3Fh (PSF-1705). The three values in registers go into the room the caller
@@ -113,7 +117,7 @@ fn putting(a: &mut Assembler) {
     a.j("next to print");
     a.addiu(S3, S3, 1);
     a.label("printed");
-    a.mov(V0, S3);
+    a.mov(V0, ZERO);
     a.leave(&frame);
     a.service("next character", parts::NEXT_CHARACTER);
 
@@ -128,6 +132,9 @@ fn putting(a: &mut Assembler) {
     a.leave(&frame);
 }
 
+/// Own choice: PSF-1718 leaves unknown what the two give while no terminal is
+/// connected. Reading fails, so that getchar gives the low 7 bits of -1, as getc and
+/// PSF-1703 have it, and gets an empty line.
 fn getting(a: &mut Assembler) {
     // A 3Bh and B 3Ch (PSF-1703).
     let frame = a.enter("getchar", &[], 0);
@@ -232,6 +239,20 @@ fn terminal(a: &mut Assembler) {
     a.call("FlushStdInOutPut");
     a.leave(&frame);
 
+    // A 99h (PSF-1963) and C 12h (PSF-1966), which adds the card too. Own choice:
+    // results, the flag's meaning and adding a device twice are unknown; 0, the flag
+    // is not looked at, and a device is there once. There is no disc drive to add.
+    let frame = a.enter("InstallDevices", &[], 0);
+    a.call("add the memory card");
+    a.call("add the terminal without a line");
+    a.leave(&frame);
+    let frame = a.enter("add the terminal without a line", &[], 0);
+    a.la(A0, "terminal's name");
+    a.call("DelDrv");
+    a.la(A0, "terminal without a line");
+    a.call("add device");
+    a.leave(&frame);
+
     // B 49h (PSF-1711).
     let frame = a.enter("PrintInstalledDevices", &[S0], 0);
     a.li(S0, ram::address(DEVICES));
@@ -260,6 +281,14 @@ fn terminal(a: &mut Assembler) {
         "nothing",
         "write to the terminal",
         "no such command",
+        // Closing has nothing to do, and it has no files.
+        "nothing",
+        "no files there",
+        "no files there",
+        "no files there",
+        "no files there",
+        "no files there",
+        "no files there",
     ] {
         a.address_of(field);
     }
@@ -314,6 +343,24 @@ mod tests {
                 text.bytes().map(|byte| ask(through, number, &[u32::from(byte)])).collect();
             assert_eq!(printed(&asks), "ab      c\r\n        \x08d\x07        e");
         }
+    }
+
+    /// PSF-1716, PSF-1508, PSF-2310, PSF-1718: results that no fact knows, all choices.
+    #[test]
+    fn results_that_are_choices() {
+        let text = put(b"ab\0");
+        let (results, console) = results(&[
+            ask(0xA0, 0x3C, &[u32::from(b'x')]),
+            ask(0xA0, 0x3C, &[9]),
+            ask(0xA0, 0x3E, &[text]),
+            ask(0xA0, 0x3F, &[text]),
+            ask(0xA0, 0x30, &[5]),
+            ask(0xB0, 0x07, &[1, 2]),
+            ask(0xA0, 0x3B, &[]),
+            ask(0xA0, 0x3D, &[KEPT + 0x100]),
+        ]);
+        assert_eq!(results, [0, 0, 0, 0, 0, 0, 0x7F, KEPT + 0x100]);
+        assert_eq!(word(&console, KEPT + 0x100), 0);
     }
 
     /// PSF-1702. That no line end follows is a choice.

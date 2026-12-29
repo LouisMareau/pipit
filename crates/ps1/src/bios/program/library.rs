@@ -86,10 +86,11 @@ pub(super) fn write(a: &mut Assembler) {
 }
 
 /// A 30h and 2Fh (PSF-1501). Own choice: the number before any srand is unknown; 0.
+/// So is srand's result (PSF-1508); 0.
 fn random(a: &mut Assembler) {
     a.label("srand");
     a.set_var(A0, RANDOM);
-    a.ret();
+    a.ret_with(0);
     a.label("rand");
     a.var(T0, RANDOM);
     a.li(T1, TIMES);

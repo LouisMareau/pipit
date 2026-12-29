@@ -2,6 +2,7 @@
 //! their interrupts.
 
 use super::super::asm::{reg::*, Assembler};
+use super::card_ram::{CARDS_ON, PADS_ON};
 use super::exceptions::{DEVICES_AT, MASK, REQUESTS};
 use super::ram::{self, *};
 
@@ -35,6 +36,16 @@ pub(super) fn write(a: &mut Assembler) {
         a.call("DeliverEvent");
         a.var(T0, ENDS_AT_ONCE + 4 * t);
         a.if_zero(T0, &not);
+        if t == 3 {
+            // The controllers and cards, if they are read, still need this blank
+            // (PSF-3203); their handler in chain 2 does the rest.
+            a.li(T1, PADS_ON);
+            a.lw(T0, 0, T1);
+            a.lw(T1, (CARDS_ON - PADS_ON) as i16, T1);
+            a.nop();
+            a.or(T0, T0, T1);
+            a.unless_zero(T0, &not);
+        }
         a.lui(T2, DEVICES_AT);
         a.li(T0, !u32::from(bit));
         a.sw(T0, REQUESTS, T2);
@@ -131,9 +142,9 @@ fn services(a: &mut Assembler) {
     a.sw(A1, ram::lower(ENDS_AT_ONCE), T0);
 
     // B 5Bh. Own choice: PSF-2507 leaves unknown which value does what and what is
-    // returned; the value is kept for the controllers' handler, and 0.
+    // returned; as with ChangeClearRCnt 0 is the one that stops it, and 0.
     a.label("ChangeClearPAD");
-    a.set_var(A0, PAD_LEAVES_VBLANK);
+    a.set_var(A0, PADS_ACKNOWLEDGE);
     a.ret_with(0);
 }
 

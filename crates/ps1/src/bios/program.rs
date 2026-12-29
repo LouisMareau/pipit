@@ -9,6 +9,8 @@
 //!
 //! `Own choice:` marks what a fact leaves unknown.
 
+pub(super) mod card_ram;
+mod cards;
 mod code;
 mod events;
 mod exceptions;
@@ -16,6 +18,7 @@ mod files;
 mod graphics;
 mod library;
 mod memory;
+mod pads;
 mod ram;
 mod running;
 mod services;
@@ -33,6 +36,9 @@ use super::{host, ROM, ROM_PHYSICAL};
 /// there can be.
 pub(super) const TOKEN_ROOM: u32 = 4 * ram::TOKEN_WORDS;
 pub(super) const DEVICE_PLACES: u32 = ram::DEVICE_COUNT;
+/// Likewise the open files and the last error, for the memory card's.
+pub(super) const HANDLES_AT: u32 = ram::address(ram::HANDLES);
+pub(super) const ERROR_AT: u32 = ram::address(ram::ERROR);
 
 /// The ROM as the cache covers it (IDT: 80000000h to 9FFFFFFFh is cached, the
 /// same memory from A0000000h on is not).
@@ -64,6 +70,8 @@ pub(super) fn assemble() -> Vec<u32> {
     library::write(&mut a);
     text::write(&mut a);
     files::write(&mut a);
+    pads::write(&mut a);
+    cards::write(&mut a);
     running::write(&mut a);
     graphics::write(&mut a);
     system::write(&mut a);

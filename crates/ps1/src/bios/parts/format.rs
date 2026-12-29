@@ -151,6 +151,10 @@ enum Place {
 /// The next character of a text: the format at `S0`, its values at `S1`, in `S2`
 /// how many characters of the conversion there have been and in `S3` how many in
 /// all. The result is the character or [`NO_MORE`] (PSF-1705 to PSF-1708).
+///
+/// Own choice: PSF-1717 leaves unknown what `+` and space do beside signed decimal,
+/// what `%%` and an unknown conversion write, and what a precision does to a number;
+/// nothing, the character itself, and nothing.
 pub(super) fn next_character(call: &mut Call) {
     while call.goes_on() {
         call.cycles += CHARACTER;

@@ -1,25 +1,28 @@
-//! File services on any device. There is one device so far, the terminal without a
-//! line (`text.rs`); the memory card and the disc bring theirs. A name without an
-//! installed device fails as PSF-1817 says.
+//! File services on any device. There are two so far, the terminal without a line
+//! (`text.rs`) and the memory card (`cards.rs`); the disc brings its own. A name
+//! without an installed device fails as PSF-1817 says.
 
 use super::super::asm::{reg::*, Assembler};
 use super::super::parts;
+use super::card_ram::{file, SEARCH_DEVICE};
 use super::exceptions::JUMP_REGISTERS;
 use super::ram::{self, *};
 
 /// An open file, or a free place if its mode is 0, with which no file can be opened
 /// (PSF-1802).
-const MODE: i16 = 0;
-pub(super) const DEVICE: i16 = 4;
-pub(super) const PORT: i16 = 8;
-const POSITION: i16 = 0xC;
-const LAST_ERROR: i16 = 0x10;
-const SIZE: u32 = 0x14;
+const MODE: i16 = file::MODE as i16;
+pub(super) const DEVICE: i16 = file::DEVICE as i16;
+pub(super) const PORT: i16 = file::PORT as i16;
+const POSITION: i16 = file::POSITION as i16;
+const LAST_ERROR: i16 = file::LAST_ERROR as i16;
+const SIZE: u32 = file::SIZE;
 
 /// A device: the addresses of its names and of its routines. Each routine gets the
 /// open file in `A0`. `OPEN` gets the rest of the name in `A1` and the mode in
-/// `A2`, the others what the program gave behind the handle. The result is -1 for
-/// a failure, after a jump to "file error".
+/// `A2`, the others what the program gave behind the handle. From `FORMAT` on they
+/// get the port in `A0` instead and the rest of the name in `A1`, `RENAME` also the
+/// rest of the new name in `A2`, and `FIRST` and `NEXT` the entry buffer there. The
+/// result is -1 for a failure, after a jump to "file error".
 pub(super) mod device {
     pub const NAME: i16 = 0;
     pub const LONG_NAME: i16 = 4;
@@ -27,12 +30,20 @@ pub(super) mod device {
     pub const READ: i16 = 0xC;
     pub const WRITE: i16 = 0x10;
     pub const COMMAND: i16 = 0x14;
+    pub const CLOSE: i16 = 0x18;
+    pub const FORMAT: i16 = 0x1C;
+    pub const ERASE: i16 = 0x20;
+    pub const UNDELETE: i16 = 0x24;
+    pub const RENAME: i16 = 0x28;
+    pub const FIRST: i16 = 0x2C;
+    pub const NEXT: i16 = 0x30;
 }
 
 /// Error numbers (PSF-1817).
 pub(super) const BAD_PORT: u32 = 0x06;
 const BAD_HANDLE: u32 = 0x09;
 const GENERAL: u32 = 0x10;
+const TWO_DEVICES: u32 = 0x12;
 const NO_DEVICE: u32 = 0x13;
 pub(super) const BAD_USE: u32 = 0x16;
 const NO_HANDLE: u32 = 0x18;
@@ -58,9 +69,8 @@ fn helpers(a: &mut Assembler) {
     a.label("file of a handle");
     a.sltiu(V0, A0, HANDLE_COUNT as i16);
     a.if_zero(V0, "no such file");
-    a.sll(V1, A0, 4);
-    a.sll(T0, A0, 2);
-    a.addu(V1, V1, T0);
+    const _: () = assert!(SIZE == 1 << 5);
+    a.sll(V1, A0, 5);
     a.li(T0, ram::address(HANDLES));
     a.addu(V1, V1, T0);
     a.lw(V0, MODE, V1);
@@ -108,8 +118,9 @@ fn helpers(a: &mut Assembler) {
     a.call("file error");
     a.go("device is done");
 
-    // A B2h (PSF-1507). While no device is at work there is no place to jump back
-    // to, and nothing happens.
+    // A B2h (PSF-1507). Own choice: PSF-1509 leaves unknown what it does while no
+    // device is at work; nothing. Above, a service cut short fails, which is unknown
+    // as well.
     a.label("_ioabort_raw");
     a.var(T0, GIVES_UP_TO);
     a.if_zero(T0, "nothing");
@@ -144,12 +155,18 @@ fn with_handles(a: &mut Assembler) {
         a.leave(&frame);
     }
 
-    // A 04h, B 36h (PSF-1806).
-    let frame = a.enter("close", &[], 0);
+    // A 04h, B 36h (PSF-1806). The device may still be busy with the file.
+    let frame = a.enter("close", &[S0, S1], 0);
     a.call("file of a handle");
     a.if_zero(V0, "nothing to close");
-    a.sw(ZERO, MODE, V1);
-    a.mov(V0, A0);
+    a.mov(S0, A0);
+    a.mov(S1, V1);
+    a.mov(A0, V1);
+    a.get(T0, DEVICE, V1);
+    a.get(T0, device::CLOSE, T0);
+    a.call("let the device work");
+    a.sw(ZERO, MODE, S1);
+    a.mov(V0, S0);
     a.leave(&frame);
     a.label("nothing to close");
     a.li(A0, BAD_HANDLE);
@@ -160,7 +177,7 @@ fn with_handles(a: &mut Assembler) {
     // counting from the end is wrong, but not how; 0, and the position stays.
     let frame = a.enter("lseek", &[], 0);
     a.call("file of a handle");
-    a.if_zero(V0, "nothing to close");
+    a.if_zero(V0, "nothing to move in");
     a.sltiu(T0, A2, 3);
     a.if_zero(T0, "no such kind");
     a.li(T0, 2);
@@ -177,6 +194,10 @@ fn with_handles(a: &mut Assembler) {
     a.li(T0, BAD_USE);
     a.sw(T0, LAST_ERROR, V1);
     a.mov(A0, T0);
+    a.call("file error");
+    a.leave(&frame);
+    a.label("nothing to move in");
+    a.li(A0, BAD_HANDLE);
     a.call("file error");
     a.leave(&frame);
 
@@ -269,20 +290,83 @@ fn by_name(a: &mut Assembler) {
     a.li(V0, 1);
     a.leave(&frame);
 
-    // B 41h, 44h, 45h and 46h (PSF-1801, PSF-1814): no device has files yet.
-    let frame = a.enter("change a file by name", &[], 0);
+    // B 41h, 45h and 46h (PSF-1801, PSF-1814).
+    for (name, routine) in
+        [("format", device::FORMAT), ("erase", device::ERASE), ("undelete", device::UNDELETE)]
+    {
+        a.label(name);
+        a.j("change a file by name");
+        a.li(T0, routine as u32);
+    }
+    // The device's routine is at `T0` in its list. `S0` is the device, `S1` the
+    // port, `S2` the rest of the name and `S3` that place.
+    let frame = a.enter("change a file by name", &[S0, S1, S2, S3], 0);
+    a.mov(S3, T0);
     a.li(A1, ram::address(DEVICES));
     a.call("find device");
-    a.if_zero(V0, "not by this name");
+    a.if_zero(V0, "change, no device");
+    a.mov(S0, V0);
+    a.mov(S1, V1);
+    a.mov(S2, A0);
     a.call("free handle");
-    a.li(A0, NO_HANDLE);
-    a.bltz(V0, "not changed");
+    a.bltz(V0, "change, no handle");
     a.nop();
-    a.li(A0, GENERAL);
-    a.label("not changed");
-    a.call("file error");
-    a.mov(V0, ZERO);
+    a.mov(A0, S1);
+    a.mov(A1, S2);
+    a.addu(T0, S0, S3);
+    a.get(T0, 0, T0);
+    a.call("let the device work");
+    a.label("changed or not");
+    // 1 or -1 becomes 1 or 0.
+    a.slt(V0, ZERO, V0);
     a.leave(&frame);
+    for (label, error) in [("change, no device", NO_DEVICE), ("change, no handle", NO_HANDLE)] {
+        a.label(label);
+        a.li(A0, error);
+        a.call("file error");
+        a.go("changed or not");
+    }
+
+    // B 44h (PSF-1801, PSF-1814, PSF-1817): both names on the same device and port.
+    // `S0` is the first device, `S1` its port, `S2` the rest of the old name and
+    // `S3` the new one.
+    let frame = a.enter("rename", &[S0, S1, S2, S3], 0);
+    a.mov(S3, A1);
+    a.li(A1, ram::address(DEVICES));
+    a.call("find device");
+    a.if_zero(V0, "rename, no device");
+    a.mov(S0, V0);
+    a.mov(S1, V1);
+    a.mov(S2, A0);
+    a.mov(A0, S3);
+    a.li(A1, ram::address(DEVICES));
+    a.call("find device");
+    a.if_zero(V0, "rename, no device");
+    a.bne(V0, S0, "rename, two devices");
+    a.nop();
+    a.bne(V1, S1, "rename, two devices");
+    a.mov(S3, A0);
+    a.call("free handle");
+    a.bltz(V0, "rename, no handle");
+    a.nop();
+    a.mov(A0, S1);
+    a.mov(A1, S2);
+    a.mov(A2, S3);
+    a.get(T0, device::RENAME, S0);
+    a.call("let the device work");
+    a.label("renamed or not");
+    a.slt(V0, ZERO, V0);
+    a.leave(&frame);
+    for (label, error) in [
+        ("rename, no device", NO_DEVICE),
+        ("rename, two devices", TWO_DEVICES),
+        ("rename, no handle", NO_HANDLE),
+    ] {
+        a.label(label);
+        a.li(A0, error);
+        a.call("file error");
+        a.go("renamed or not");
+    }
 
     // B 59h. Own choice: PSF-1815 leaves the result unknown; 0.
     let frame = a.enter("testdevice", &[], 0);
@@ -292,14 +376,66 @@ fn by_name(a: &mut Assembler) {
     a.mov(V0, ZERO);
     a.leave(&frame);
 
-    // All three have nothing on the stack but the way back.
+    // Both have nothing on the stack but the way back.
     a.label("not by this name");
     a.li(A0, NO_DEVICE);
-    a.go("not changed");
+    a.call("file error");
+    a.mov(V0, ZERO);
+    a.leave(&frame);
 
-    // B 42h and 43h (PSF-1810, PSF-1816): no match, and no error noted.
-    a.label("find no file");
-    a.ret_with(0);
+    // B 42h and 43h (PSF-1801, PSF-1810, PSF-1812, PSF-1816). They note no error, so
+    // the last one is put back. `S0` keeps it, `S1` is the entry buffer.
+    let frame = a.enter("firstfile2", &[S0, S1, S2, S3], 0);
+    a.var(S0, ERROR);
+    a.mov(S1, A1);
+    a.li(T0, SEARCH_DEVICE);
+    a.sw(ZERO, 0, T0);
+    a.li(A1, ram::address(DEVICES));
+    a.call("find device");
+    a.if_zero(V0, "no file found");
+    a.mov(S2, V0);
+    a.mov(S3, V1);
+    a.mov(A1, A0);
+    a.call("free handle");
+    a.bltz(V0, "no file found");
+    a.li(T0, SEARCH_DEVICE);
+    a.sw(S2, 0, T0);
+    a.mov(A0, S3);
+    a.mov(A2, S1);
+    a.get(T0, device::FIRST, S2);
+    a.call("let the device work");
+    a.bne(V0, S1, "no file found");
+    a.nop();
+    a.set_var(S0, ERROR);
+    a.leave(&frame);
+    a.label("no file found");
+    a.set_var(S0, ERROR);
+    a.mov(V0, ZERO);
+    a.leave(&frame);
+
+    let frame = a.enter("nextfile", &[S0, S1], 0);
+    a.var(S0, ERROR);
+    a.mov(S1, A0);
+    a.li(T0, SEARCH_DEVICE);
+    a.get(T0, 0, T0);
+    a.mov(V0, ZERO);
+    a.if_zero(T0, "next file or not");
+    a.li(A0, super::card_ram::SEARCH_PORT);
+    a.get(A0, 0, A0);
+    a.mov(A2, S1);
+    a.get(T0, device::NEXT, T0);
+    a.call("let the device work");
+    a.beq(V0, S1, "next file or not");
+    a.nop();
+    a.mov(V0, ZERO);
+    a.label("next file or not");
+    a.set_var(S0, ERROR);
+    a.leave(&frame);
+
+    // For a device that has no files.
+    a.label("no files there");
+    a.j("file error");
+    a.li(A0, GENERAL);
 }
 
 fn devices(a: &mut Assembler) {
@@ -446,7 +582,8 @@ mod tests {
             (0x40, there, 1, 0),
             (0x40, not, 0, 0x13),
             (0x41, not, 0, 0x13),
-            (0x44, there, 0, 0x10),
+            (0x41, there, 0, 0x10),
+            (0x42, there, 0, 0),
             (0x46, not, 0, 0x13),
             (0x42, not, 0, 0),
             (0x43, not, 0, 0),
@@ -455,6 +592,19 @@ mod tests {
         ] {
             let (results, _) = results(&[ask(0xB0, number, &[name, KEPT]), error()]);
             assert_eq!(results, [result, number_of_error], "{number:X}h");
+        }
+    }
+
+    /// PSF-1814, PSF-1817: rename needs both names on one device.
+    #[test]
+    fn renaming_across_devices() {
+        let (there, not) = (put(b"tty00:x\0"), put(b"cdrom:\\X\0"));
+        let card = put(b"bu00:X\0");
+        for (old, new, number) in
+            [(there, there, 0x10), (there, not, 0x13), (not, there, 0x13), (there, card, 0x12)]
+        {
+            let asks = [ask(0xA0, 0x70, &[]), ask(0xB0, 0x44, &[old, new]), error()];
+            assert_eq!(results(&asks).0, [0, 0, number]);
         }
     }
 
@@ -471,7 +621,7 @@ mod tests {
     #[test]
     fn a_device_that_gives_up() {
         let mut console = run(|a| {
-            let device = put_words(&[0; 6]);
+            let device = put_words(&[0; 13]);
             a.la(T0, "gives up");
             a.li(T1, device);
             a.sw(T0, device::READ, T1);

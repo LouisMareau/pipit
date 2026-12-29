@@ -57,6 +57,8 @@ fn start(a: &mut Assembler) {
     a.li(T0, TO_THE_ROM);
     a.mtc0(T0, STATUS);
     a.lui(T0, DEVICES_AT);
+    // Own choice: PSF-2115 leaves unknown what the mask is when the first program
+    // starts; 0, so no interrupt comes that nobody asked for.
     a.sw(ZERO, MASK, T0);
     a.sw(ZERO, REQUESTS, T0);
     // The handlers' stack does for the start, while no exception can come.
@@ -85,6 +87,9 @@ fn start(a: &mut Assembler) {
     for t in 0..4 {
         a.set_var(T1, ENDS_AT_ONCE + 4 * t);
     }
+    // Likewise PSF-2507: the controllers' handler acknowledges the blank.
+    a.set_var(T1, PADS_ACKNOWLEDGE);
+    a.call("cards are ready");
     a.call("ResetEntryInt");
     // There is no start-up file, and so the settings are the default ones.
     a.li(A0, DEFAULT_EVENTS);
@@ -183,6 +188,7 @@ mod tests {
         assert_eq!([A0, A1, GP].map(|r| cpu.gpr[r as usize]), [1, 0, 0x1234]);
         assert_eq!([SP, FP].map(|r| cpu.gpr[r as usize]), [0x801F_FF00; 2]);
         assert_eq!(cpu.sr, START_STATUS);
+        assert_eq!(console.machine.bus.irq.mask, 0, "a choice (PSF-2115)");
         let there = [0x1C, 0x20, 0x24, 0x28].map(|at| word(&console, LOAD + at));
         assert_eq!(there, [0xAAAA_AAAA, 0, 0, 0xAAAA_AAAA]);
         assert_ne!(word(&console, 0) & 0xFFFF, 0);

@@ -1,6 +1,6 @@
 # Provenance records
 
-This folder holds the records of how Pipit is made, so that anyone can read them. **No routine has a record yet:** there is no PlayStation BIOS code. The facts, rules and checking behind it are in [../ps1-bios/](../ps1-bios/README.md).
+This folder holds the records of how Pipit is made, so that anyone can read them. Every routine of the PlayStation BIOS has a record; the check has not been done yet. The facts, rules and checking behind it are in [../ps1-bios/](../ps1-bios/README.md).
 
 | Where | What goes there |
 |-------|-----------------|

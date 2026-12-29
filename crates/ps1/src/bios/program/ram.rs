@@ -63,6 +63,8 @@ places! { 0x1000 => END;
     OF_SYSTEM_CALLS: 4;
     OF_TIMERS: 4 * 4;
     OF_THE_REST: 4;
+    OF_THE_CARDS: 4;
+    OF_THE_PADS: 4;
     /// Where the structure is that says what runs after the chains (PSF-2107).
     AFTER_CHAINS: 1;
     /// The BIOS's own such structure (PSF-2108).
@@ -72,8 +74,9 @@ places! { 0x1000 => END;
     /// For the three timers and the vertical blank, whether handling it ends the
     /// exception (PSF-2506).
     ENDS_AT_ONCE: 4;
-    /// What ChangeClearPAD was given last (PSF-2507).
-    PAD_LEAVES_VBLANK: 1;
+    /// What ChangeClearPAD was given last: whether the controllers' handler
+    /// acknowledges the vertical blank (PSF-2507).
+    PADS_ACKNOWLEDGE: 1;
 
     /// Beginning and end of the program's heap and of the BIOS's own pool.
     HEAP: 2;
@@ -91,8 +94,8 @@ places! { 0x1000 => END;
     ERROR: 1;
     /// The installed devices, 0 for a free place.
     DEVICES: DEVICE_COUNT;
-    /// The open files. See `files.rs`.
-    HANDLES: 5 * HANDLE_COUNT;
+    /// The open files. See `card_ram::file`.
+    HANDLES: super::card_ram::file::SIZE / 4 * HANDLE_COUNT;
     /// While a device is at work, where the registers are to go on with if it gives
     /// up, as setjmp keeps them; otherwise 0 (PSF-1507).
     GIVES_UP_TO: 1;
@@ -118,7 +121,8 @@ const _: () = assert!(END <= HANDLER_STACK);
 pub(super) const POOL_START: u32 = HANDLER_STACK_TOP;
 pub(super) const POOL_SIZE: u32 = 0x6000;
 
-/// Where programs begin (PSF-1017). What is between the pool and here is free.
+/// Where programs begin (PSF-1017). Between the pool and here is what
+/// `card_ram.rs` places.
 pub(super) const PROGRAMS: u32 = 0x1_0000;
 const _: () = assert!(POOL_START + POOL_SIZE <= PROGRAMS);
 

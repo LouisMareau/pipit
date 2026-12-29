@@ -12,8 +12,9 @@ pub(super) const COMPARE: u32 = LOAD + 8;
 pub(super) const KEPT: u32 = 0x8003_0000;
 /// Where [`put`] puts things.
 const DATA: u32 = 0x8002_0000;
-/// Far more than any of the programs needs.
-const PLENTY: u64 = 20_000_000;
+/// Far more than any of the programs needs, writing two blocks to a card included: about
+/// 330 picture frames.
+const PLENTY: u64 = 150_000_000;
 
 thread_local! {
     /// The data of the program being written. Every test has a thread of its own.
@@ -112,6 +113,14 @@ pub(super) fn stopped(write: impl FnOnce(&mut Assembler)) -> (Stop, Ps1) {
     (console.run(PLENTY), console)
 }
 
+/// Runs a program that returns on a console that `prepare` was at first.
+pub(super) fn run_on(prepare: impl FnOnce(&mut Ps1), write: impl FnOnce(&mut Assembler)) -> Ps1 {
+    let mut console = Ps1::with_bios(&program(write)).unwrap();
+    prepare(&mut console);
+    assert_eq!(console.run(PLENTY), Stop::Returned, "{}", console.registers());
+    console
+}
+
 /// Runs a program that returns.
 pub(super) fn run(write: impl FnOnce(&mut Assembler)) -> Ps1 {
     let (stop, console) = stopped(write);
@@ -121,9 +130,14 @@ pub(super) fn run(write: impl FnOnce(&mut Assembler)) -> Ps1 {
 
 /// Makes the requests one after the other and returns their results.
 pub(super) fn results(asks: &[Ask]) -> (Vec<u32>, Ps1) {
+    results_on(|_| {}, asks)
+}
+
+/// The same on a console that `prepare` was at first.
+pub(super) fn results_on(prepare: impl FnOnce(&mut Ps1), asks: &[Ask]) -> (Vec<u32>, Ps1) {
     // What the arguments point to was put before the program is written.
     let data = PUT.with_borrow(Vec::clone);
-    let console = run(|a| {
+    let console = run_on(prepare, |a| {
         PUT.with_borrow_mut(|put| put.clone_from(&data));
         for (i, ask) in asks.iter().enumerate() {
             call(a, ask);

@@ -89,11 +89,18 @@ fn a_routine(number: u32) -> &'static str {
         0x4D => "GetGPUStatus",
         0x4E => "gpu_sync",
         0x51 => "LoadExec",
+        0x55 | 0x70 => "_bu_init",
+        0x97 => "add the memory card",
+        0x99 => "add the terminal without a line",
         0x9C => "SetConf",
         0x9D => "GetConf",
         0x9F => "SetMem",
         0xA0 => "start",
         0xA1 => "SystemError",
+        0xAB => "_card_info",
+        0xAC => "_card_load",
+        0xAD => "_card_auto",
+        0xAF => "card_write_test",
         0xB2 => "_ioabort_raw",
         0xB4 => "GetSystemInfo",
         0x57..=0x5A | 0x73..=0x77 | 0x79..=0x7B | 0x7D | 0x7F | 0x80 | 0x82..=0x8F => NOTHING,
@@ -101,8 +108,10 @@ fn a_routine(number: u32) -> &'static str {
         // atof and strtod (PSF-1408), and SystemError (PSF-1952).
         0x0B | 0x32 | 0x4F | 0x50 | 0x53 | 0x9A | 0x9B => "stop, A",
         0xB5..=0xBF => "no service, A",
-        // Loading by name, the disc, the card, and names without a described
-        // behaviour.
+        // Loading by name, the disc, the serial terminal, and names without a
+        // described behaviour. Own choice: PSF-1962 leaves unknown what GetSysSp
+        // (52h) gives; 0. The card's own routines (65h to 6Eh, A7h to AAh, AEh) have
+        // no stated use for programs (PSF-4218).
         _ => "not built, A",
     }
 }
@@ -127,6 +136,11 @@ fn b_routine(number: u32) -> &'static str {
         0x0E => "OpenTh",
         0x0F => "CloseTh",
         0x10 => "ChangeTh",
+        0x12 => "InitPAD2",
+        0x13 => "StartPAD2",
+        0x14 => "StopPAD2",
+        0x15 => "PAD_init2",
+        0x16 => "PAD_dr",
         0x17 => "ReturnFromException",
         0x18 => "ResetEntryInt",
         0x19 => "HookEntryInt",
@@ -134,10 +148,21 @@ fn b_routine(number: u32) -> &'static str {
         0x32..=0x3B => a_routine(number - 0x32),
         0x3C..=0x3F => a_routine(number - 0x3C + 0x3B),
         0x40 => "cd",
-        0x41 | 0x44..=0x46 => "change a file by name",
-        0x42 | 0x43 => "find no file",
+        0x41 => "format",
+        0x42 => "firstfile2",
+        0x43 => "nextfile",
+        0x44 => "rename",
+        0x45 => "erase",
+        0x46 => "undelete",
         0x48 => "DelDrv",
         0x49 => "PrintInstalledDevices",
+        0x4A => "InitCARD2",
+        0x4B => "StartCARD2",
+        0x4C => "StopCARD2",
+        0x4D => "_card_info_subfunc",
+        0x4E => "_card_write",
+        0x4F => "_card_read",
+        0x50 => "_new_card",
         0x51 => "Krom2RawAdd",
         0x53 => "Krom2Offset",
         0x54 => "_get_errno",
@@ -145,11 +170,13 @@ fn b_routine(number: u32) -> &'static str {
         0x56 => "GetC0Table",
         0x57 => "GetB0Table",
         0x59 => "testdevice",
+        0x58 => "_card_chan",
         0x5B => "ChangeClearPAD",
+        0x5C => "_card_status",
+        0x5D => "_card_wait",
         0x1A..=0x1F | 0x21..=0x23 | 0x2A | 0x2B | 0x52 | 0x5A => "stop, B",
         0x11 | 0x24..=0x29 | 0x2C..=0x31 => "no service, B",
-        // Controllers, the card, and AddDrv, of which PSF-1713 leaves unknown what
-        // it is given.
+        // AddDrv, of which PSF-1713 leaves unknown what it is given.
         _ => "not built, B",
     }
 }
@@ -165,14 +192,20 @@ fn c_routine(number: u32) -> &'static str {
         0x05 => "get_free_TCB_slot",
         0x06 => "exception",
         0x07 => "install the exception jump",
+        0x08 => "SysInitMemory",
         0x0A => "ChangeClearRCnt",
         0x0B => "stop, C",
         0x0C => "InitDefInt",
         0x0D => "SetIrqAutoAck",
         0x0E..=0x11 | 0x14 => NOTHING,
+        0x12 => "InstallDevices",
         0x13 => "FlushStdInOutPut",
         0x19 => "_ioabort",
+        0x1A => "set_card_find_mode",
         0x1B => "KernelRedirect",
+        0x1D => "get_card_find_mode",
+        // Own choice: PSF-1965 and PSF-1967 leave unknown what 09h, 15h to 18h and
+        // 1Ch do for a program; nothing, and 0.
         _ => "not built, C",
     }
 }
