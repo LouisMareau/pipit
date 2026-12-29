@@ -190,7 +190,13 @@ fn line(vram: &mut Vram, ends: &[Corner; 2], paint: &Paint) {
     }
 }
 
-/// Fraction bits of a value that changes across a triangle.
+/// Fraction bits of a value that changes across a triangle or along a line.
+///
+/// Own choice: no source or measurement is recorded for it, nor why it
+/// was picked. What can be said for it: a slope is cut off by less
+/// than one unit of the last bit, and a triangle is at most 1023 pixels wide and 511
+/// high, so the error stays below 1534 units. That is less than [`HALF`], 2048, so a
+/// value that should be whole comes out right. With 11 bits that would not be sure.
 const FRACTION: u32 = 12;
 const HALF: i64 = 1 << (FRACTION - 1);
 

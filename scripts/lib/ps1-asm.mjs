@@ -94,7 +94,7 @@ export class Assembler {
   sra(rd, rt, shift) {
     this.#register(0x03, rd, 0, rt, shift);
   }
-  /** Multiplies, which takes 6 to 13 cycles; `mflo` waits for the rest of them. */
+  /** Multiplies, which takes 6 to 13 cycles (psx-spx); `mflo` waits for the rest of them. */
   mult(rs, rt) {
     this.#register(0x18, 0, rs, rt);
   }
@@ -123,7 +123,8 @@ export class Assembler {
   }
 
   // The 3D unit, coprocessor 2. What it is given needs up to two more
-  // instructions to arrive before a command may use it: put `nop`s there.
+  // instructions to arrive before a command may use it (nugget `write-to-use`,
+  // measured on consoles): put `nop`s there.
   /** Moves a register to one of its data registers. */
   mtc2(rt, data) {
     this.#register(0, data, (0x12 << 5) | 0x04, rt);

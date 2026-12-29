@@ -314,6 +314,9 @@ export function ps1Scene() {
   a.subu(T1, ZERO, T1);
   a.addu(T0, T0, T1);
   a.label("inside");
+  // The next lot. The shifts 13, 17 and 5 are not Pipit's own: they are the 32-bit
+  // xorshift generator of George Marsaglia ("Xorshift RNGs", 2003), known from
+  // memory, not looked up (docs/sources.md).
   a.sll(T3, T2, 13);
   a.xor(T2, T2, T3);
   a.srl(T3, T2, 17);
@@ -377,6 +380,11 @@ export function ps1Scene() {
     a.data(name, faces);
   }
   a.data("sines", Array.from({ length: TURN }, (_, i) => fixed(sin(i / TURN))));
+  // Place, speed, lot and result of each. Own choice, no source is recorded: 4001 sets
+  // the places apart, 37 mixes speeds from -100 to 99, and 2654435 keeps
+  // the first lots apart, with the 1 because a lot of 0 would stay 0. 2654435 has the
+  // first digits of 2^32 divided by the golden ratio (2654435769), a usual number for
+  // spreading values; whether it was taken from there was not recorded.
   a.data("things", Array.from({ length: THINGS }, (_, i) => [i * 4001, ((i * 37) % 200) - 100, i * 2654435 + 1, 0]).flat());
   a.label("textures");
   for (const words of [upload(CLOTH, 16, 64, cloth()), upload(WALL, 64, 64, stones()), upload(COLORS, 16, 1, colorTable(false)), upload(GLASS, 16, 1, colorTable(true))]) {

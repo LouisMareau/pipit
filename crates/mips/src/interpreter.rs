@@ -23,6 +23,9 @@ pub struct Step {
 }
 
 /// The most instructions in a block, not counting a last delay slot.
+///
+/// Own choice, set in `docs/research/ps1-core-design.md`, which gives no reason for
+/// the number; it is not a fact about the processor.
 const BLOCK_LENGTH: u32 = 64;
 
 /// Whether a block ends after `step`, its `length`th instruction, which left the

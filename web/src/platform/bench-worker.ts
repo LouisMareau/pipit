@@ -7,6 +7,7 @@ import { timesOf, type Measured } from "../features/speed";
 
 export type FromBench = { type: "progress"; part: number } | { type: "done"; measured: Measured } | { type: "error"; message: string };
 
+// In video frames. Own choice, set in docs/research/ps1-3d-design.md, 5.2.
 const WARM_UP = 120;
 const FRAMES = 600;
 const PLAYSTATION = 3;

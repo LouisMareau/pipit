@@ -320,12 +320,13 @@ These are other programs' behaviour or code, or have no named origin. They are l
 
 ## Pipit's own pictures, letters and programs
 
-No outside source: these were drawn and written for Pipit, and show no logo.
+No outside source, except where a line below names one: these were drawn and written for Pipit, and show no logo.
 
 - **Button pictures:** cross, circle, square and triangle in `web/src/ui/icons.ts`, plain shapes made of lines. The console maker's artwork was not looked at.
 - **The other icons in that file:** older, and where they come from was not recorded
 - **Letters and button pictures in the test program:** the 5 by 7 letters and the shapes in `scripts/lib/ps1-save-demo.mjs`
 - **PlayStation programs:** `scripts/lib/ps1-demo.mjs`, `ps1-save-demo.mjs`, `ps1-cube.mjs` and `ps1-scene.mjs`, put together by `ps1-asm.mjs`. Encodings are from the [IDT instruction reference](#idt-instruction-reference), those of the 3D unit from [psx-spx](#psx-spx-stable-branch), and BIOS services, the pad and the memory card from the numbered [BIOS facts](ps1-bios/README.md). The graphics registers, commands, shown area and pixel formats are from [psx-spx](#psx-spx-stable-branch).
+- **Random numbers in the speed scene:** `ps1-scene.mjs` uses the 32-bit xorshift generator with the shifts 13, 17 and 5, published by George Marsaglia ("Xorshift RNGs", Journal of Statistical Software, 2003). Named from memory on 2026-12-29: the paper was not opened, and where the shifts were taken from when the scene was written was not recorded. The numbers it starts from are Pipit's own choice; the scene's comment says what is known of them.
 - **The BIOS image in the web check:** made by `scripts/lib/ps1-control-check.mjs`, and it only fills the screen with one colour, with registers and commands from the same page. No real BIOS file was used for any check.
 
 ## Games used by hand

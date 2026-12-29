@@ -31,6 +31,8 @@ fn turns(path: &str, script: &str) {
         let pixels = &console.picture().pixels;
         let background = pixels[0];
         let drawn = pixels.iter().filter(|&&pixel| pixel != background).count();
+        // Own choice, no measurement is recorded: a fiftieth is more than a few stray
+        // pixels.
         assert!(drawn > pixels.len() / 50, "{path}: {drawn} pixels drawn in frame {frame}");
         pictures.insert(pixels.clone());
     }

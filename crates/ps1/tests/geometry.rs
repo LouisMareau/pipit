@@ -10,6 +10,8 @@ use pipit_ps1::{Ps1, Stop};
 
 /// 50 for the registers and 50 for each of the 22 commands.
 const CASES: u32 = 1150;
+/// Own choice, no measurement is recorded: it makes a program that never finishes fail
+/// the test instead of hanging it.
 const MAX_INSTRUCTIONS: u64 = 300_000_000;
 /// It is looked at this often whether the program has printed its last line. After
 /// that it waits for ever.
