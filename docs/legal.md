@@ -47,12 +47,12 @@ Pipit's PlayStation BIOS was **independently written, with recorded sources**, b
 
 - A **describer** wrote numbered facts in its own words, each with its source ([the fact files](ps1-bios/README.md#the-facts)). No code. None of the facts is confirmed on a console yet.
 - **Writers** wrote the code from those facts, the processor's manual and Pipit's own code, several of them one after another, each new to the BIOS. None was given Sony's BIOS, a disassembly of it or the source of another BIOS. Where a fact says `unknown`, the writer chose the plainest harmless behaviour, and the code and the record mark it as Pipit's own choice.
-- A **checker** that had written no facts and no BIOS code compared the result with OpenBIOS, PCSX-Redux, Mednafen (with Beetle PSX) and DuckStation. Its answer was `fine`: for each of the 166 routine records, and for the other PlayStation files listed in [provenance/ps1-checks.md](provenance/ps1-checks.md).
+- **Checkers** that had written no facts and no BIOS code compared the result with OpenBIOS, PCSX-Redux, Mednafen (with Beetle PSX) and DuckStation. The answer was `fine`: for each of the 166 routine records, and in the two checks of other PlayStation files recorded in [provenance/ps1-checks.md](provenance/ps1-checks.md).
 
 What this does and does not show:
 
 - **The writers were kept apart by instructions, not by a technical barrier.** The tool that runs them handed each writer shared material it was meant not to have, such as the task card's notes and results, note titles and team chat, and some writers saw the titles of recent changes. Each [record](provenance/ps1-bios/) says what was seen and that none of it was acted on.
-- **A `fine` is one checker's answer on one version** (commit `bd47c7e29e735501e751d7389f61f01b9689deaf`). It is not proof and not a legal conclusion. Code added after that version, the web app's PlayStation parts and its test programs among it, was not compared. Nor were parts built in earlier stages that this stage did not change, such as the processor and drawing.
+- **A `fine` is one checker's answer on one version.** It is not proof and not a legal conclusion. The first check was on commit `bd47c7e29e735501e751d7389f61f01b9689deaf`. The second, on commit `20cec77670f967f5b1ddf053b7bea9c4df41cdca`, covered files that include the web app's PlayStation parts and test programs. Each check covers only the files it lists, as they were at that commit.
 - **Training:** what an AI model saw during its training cannot be checked. The rules controlled what each role was given, not what it may remember.
 - **Records:** [the rules](ps1-bios/rules.md), the record of each routine, the prompts and [the decisions people made](provenance/decisions.md) are in [provenance/](provenance/README.md).
 
