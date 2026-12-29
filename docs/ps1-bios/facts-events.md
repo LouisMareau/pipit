@@ -217,6 +217,19 @@ In these services `t` 0 to 2 is a timer and 3 is the vertical blank. The BIOS do
 > **PSF-2508** A way games wait for the vertical blank with the controller service running (InitPAD2 with buffers of `22h` bytes): set the first byte of the first buffer to `55h` and wait until it reads `00h` or `FFh`. The buffers are described in `facts-pad-card.md`.
 > Source: psx-spx `stable`, page `kernelbios.md`, section "Vblank". Confirmed on a console: no.
 
+## Further points
+
+Added on 2026-12-29, read from the commit named at the top of this file.
+
+> **PSF-2114** An interrupt can arrive at a command of the geometry coprocessor. The command is still carried out, although the kept position is that of the command, so going back there would run it twice. The original, except very old versions, continues after the command, so it runs once. This does not work for a command in a branch delay slot, which games are best to avoid. Games that rely on the command running once include Crash Bandicoot, Jinx and Spyro.
+> Source: psx-spx `stable`, page `cpuspecifications.md`, section "Interrupts vs GTE Commands". Confirmed on a console: no.
+
+> **PSF-2115** The value of the interrupt mask register when the first program starts is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "BIOS File Execute and Flush Cache". Confirmed on a console: no.
+
+> **PSF-2310** The result of DeliverEvent is unknown.
+> Source: psx-spx `stable`, page `kernelbios.md`, section "B(07h) - DeliverEvent(class, spec)". Confirmed on a console: no.
+
 ## Open points
 
 These are needs that are not stated as facts above. They are not for a writer to fill from memory.
